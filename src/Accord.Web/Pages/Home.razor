@@ -1,0 +1,186 @@
+@page "/"
+@using Accord.Shared
+@inject HttpClient Http
+
+<PageTitle>Accord demo</PageTitle>
+
+<header>
+    <div><strong>Accord</strong> <span>Local development demo</span></div>
+    @if (session is not null)
+    {
+        <div>@session.Name (@session.Role) <button class="secondary" @onclick="SignOutAsync">Sign out</button></div>
+    }
+</header>
+
+<main>
+    <div class="notice"><strong>Demo only.</strong> Impersonation is not authentication. Data is fictional, shared locally, and resets when the server restarts.</div>
+    @if (error is not null)
+    {
+        <div class="error" role="alert">@error</div>
+    }
+    @if (loading)
+    {
+        <p>Loading...</p>
+    }
+    else if (session is null)
+    {
+        <h1>Choose a test persona</h1>
+        <p>Sign in locally without Azure to explore the demo. This does not grant access to real institutional data.</p>
+        <label for="persona">Persona</label>
+        <select id="persona" @bind="selectedPersona">
+            @foreach (var persona in personas)
+            {
+                <option value="@persona.Id">@persona.Name (@persona.Role)</option>
+            }
+        </select>
+        <button @onclick="SignInAsync" disabled="@(personas.Count == 0)">Sign in as persona</button>
+    }
+    else if (status is not null)
+    {
+        <h1>Service status</h1>
+        <p>A fixed example of a database outage propagating to downstream services. The course catalogue has a soft dependency; the other dependencies are hard.</p>
+        <section aria-labelledby="outage-heading">
+            <h2 id="outage-heading">Demo outage</h2>
+            <p>Database outage: <strong>@(status.OutageActive ? "Active" : "Resolved")</strong></p>
+            @if (session.Role is "SystemAdmin" or "IncidentAdmin")
+            {
+                <button @onclick="ToggleOutageAsync">@(status.OutageActive ? "Resolve outage" : "Declare outage")</button>
+            }
+            else
+            {
+                <p>Switch to an administrator persona to change the demo outage.</p>
+            }
+        </section>
+        <section aria-labelledby="services-heading">
+            <h2 id="services-heading">Demo services</h2>
+            <div class="table-container">
+                <table>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
+                    <tbody>
+                        @foreach (var service in status.Services)
+                        {
+                            <tr><td>@service.Name</td><td>@service.Kind</td><td>@service.DirectStatus</td><td>@service.EffectiveStatus</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <button class="secondary" @onclick="LoadStatusAsync">Refresh status</button>
+        </section>
+    }
+</main>
+
+@code {
+    private List<DemoPersona> personas = [];
+    private string selectedPersona = "";
+    private DemoSession? session;
+    private DemoStatus? status;
+    private string? error;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            personas = await Http.GetFromJsonAsync<List<DemoPersona>>("api/demo/personas") ?? [];
+            selectedPersona = personas.FirstOrDefault()?.Id ?? "";
+            using var response = await Http.GetAsync("api/demo/session");
+            if (response.IsSuccessStatusCode)
+            {
+                session = await response.Content.ReadFromJsonAsync<DemoSession>();
+                await LoadStatusAsync();
+            }
+            else if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized)
+            {
+                error = $"Unable to load session (HTTP {(int)response.StatusCode}).";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to connect to the demo server. Check that it is running and refresh the page.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        error = null;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/demo/session", new SignInRequest(selectedPersona));
+            if (!response.IsSuccessStatusCode)
+            {
+                error = $"Sign-in failed (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            session = await response.Content.ReadFromJsonAsync<DemoSession>();
+            await LoadStatusAsync();
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to connect to the demo server.";
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        error = null;
+        try
+        {
+            using var response = await Http.PostAsync("api/demo/sign-out", null);
+            if (!response.IsSuccessStatusCode)
+            {
+                error = $"Sign-out failed (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            session = null;
+            status = null;
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to connect to the demo server.";
+        }
+    }
+
+    private async Task LoadStatusAsync()
+    {
+        error = null;
+        try
+        {
+            using var response = await Http.GetAsync("api/status/summary");
+            if (!response.IsSuccessStatusCode)
+            {
+                error = $"Unable to load status (HTTP {(int)response.StatusCode}).";
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized) session = null;
+                return;
+            }
+            status = await response.Content.ReadFromJsonAsync<DemoStatus>();
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to connect to the demo server.";
+        }
+    }
+
+    private async Task ToggleOutageAsync()
+    {
+        if (status is null) return;
+        error = null;
+        try
+        {
+            using var response = await Http.PostAsync(status.OutageActive ? "api/demo/resolve" : "api/demo/outage", null);
+            if (!response.IsSuccessStatusCode)
+            {
+                error = $"Unable to update outage (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            status = await response.Content.ReadFromJsonAsync<DemoStatus>();
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to connect to the demo server.";
+        }
+    }
+}
