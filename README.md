@@ -2,25 +2,59 @@
 
 This repository contains an initial .NET 10 Blazor WebAssembly and ASP.NET Core
 demo. It is not the completed Accord product. It demonstrates local persona
-impersonation, a fixed service-status example, and a role-gated outage toggle.
-The example's state is shared by local sessions and lost on restart.
+impersonation, a PostgreSQL-backed demo dependency graph, and role-gated
+incidents. Demo data is shared by local sessions and persists between restarts.
 
 ## Run
 
-Install the .NET 10 SDK (or a newer SDK able to target .NET 10), then run:
+Install the .NET 10 SDK (or a newer SDK able to target .NET 10) and PostgreSQL
+16 or later. Create a dedicated empty demo database and user. Run the schema
+script once using an account authorized to create tables:
 
 ```powershell
+psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\001-demo.sql
+psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\002-demo-outages.sql
+psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\003-demo-version.sql
+```
+
+If the database was already initialized with `001-demo.sql`, apply only
+`002-demo-outages.sql` and `003-demo-version.sql` once; they preserve existing
+demo data. If `002-demo-outages.sql` was already applied, apply only `003`.
+
+Set the connection string in your environment, using the credentials and port
+for that database. Do not commit credentials. Then start the API:
+
+```powershell
+$env:ConnectionStrings__Demo = 'Host=127.0.0.1;Database=accord_demo;Username=accord_demo;Password=<password>'
 dotnet run --project src\Accord.Api
 ```
 
 Open [http://127.0.0.1:5187](http://127.0.0.1:5187), choose a demo persona, and
 sign in. SystemAdmin and IncidentAdmin can declare or resolve the example
-outage; the other personas have read-only access. Sign out to switch personas.
+outage; the ServiceDesk persona has read-only access. Sign out to switch personas.
+SystemAdmin and FederatedPartner personas can register demo services and add
+hard or soft provider-to-consumer dependencies. The server rejects duplicate,
+cyclic, and backwards-layer dependencies. A simulated database outage propagates
+through the graph, capped at degraded across soft edges. Incident administrators
+can also declare and resolve overlapping degraded or outage incidents on any
+demo service. The dashboard shows all active and the 20 most recently resolved
+incidents.
+The dashboard refreshes every 30 seconds while visible and immediately when
+the browser tab regains focus.
+The demo service-desk triage view at `/triage` supports searching service
+names, kinds, and statuses; owner/contact and ticket-routing fields are not
+implemented.
+Local `/health/live` and `/health/ready` endpoints report process liveness and
+database/schema readiness respectively.
 To exercise the API checks while the application is running:
 
 ```powershell
 .\tests\demo-smoke.ps1
 ```
+
+For the restart/persistence check, stop the application first and run
+`.\tests\persistence-smoke.ps1` with `ConnectionStrings__Demo` set. Both
+scripts create synthetic records in the dedicated demo database.
 
 ## Safety and scope
 
@@ -30,8 +64,10 @@ only on IPv4 loopback, checks the host and POST origin, and uses a same-site
 HTTP-only cookie. Do not expose it through a proxy or use real or sensitive
 data. HTTP is used only for the loopback demo.
 
-The fixed examples are not a general dependency graph or outage engine.
-PostgreSQL persistence, Entra ID, node-level authorization, production
+The demo graph and incident workflow do not implement the full inventory
+and outage requirements. The script creates separate demo tables; it is not the
+production schema, and the API never creates or migrates tables at runtime.
+Entra ID, node-level authorization, production
 deployment, and the remaining requirements in `docs` are not implemented.
 Production authentication and server-side authorization must be implemented
 before this application can be deployed or used with institutional data.

@@ -1,0 +1,90 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Accord.Infrastructure;
+
+public sealed class DemoDbContext(DbContextOptions<DemoDbContext> options) : DbContext(options)
+{
+    public DbSet<DemoNode> Nodes => Set<DemoNode>();
+    public DbSet<DemoDependency> Dependencies => Set<DemoDependency>();
+    public DbSet<DemoSettings> Settings => Set<DemoSettings>();
+    public DbSet<DemoOutage> Outages => Set<DemoOutage>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<DemoNode>(entity =>
+        {
+            entity.ToTable("demo_nodes");
+            entity.HasKey(node => node.Id);
+            entity.Property(node => node.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(node => node.Name).HasColumnName("name").HasMaxLength(200);
+            entity.Property(node => node.Kind).HasColumnName("kind").HasMaxLength(40);
+            entity.Property(node => node.Layer).HasColumnName("layer");
+            entity.Property(node => node.IsDatabase).HasColumnName("is_database");
+        });
+        modelBuilder.Entity<DemoDependency>(entity =>
+        {
+            entity.ToTable("demo_dependencies");
+            entity.HasKey(edge => new { edge.SourceId, edge.TargetId });
+            entity.Property(edge => edge.SourceId).HasColumnName("source_id");
+            entity.Property(edge => edge.TargetId).HasColumnName("target_id");
+            entity.Property(edge => edge.Severity).HasColumnName("severity").HasMaxLength(4);
+            entity.HasOne<DemoNode>().WithMany().HasForeignKey(edge => edge.SourceId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<DemoNode>().WithMany().HasForeignKey(edge => edge.TargetId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<DemoSettings>(entity =>
+        {
+            entity.ToTable("demo_settings");
+            entity.HasKey(settings => settings.Id);
+            entity.Property(settings => settings.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(settings => settings.OutageActive).HasColumnName("outage_active");
+        });
+        modelBuilder.Entity<DemoOutage>(entity =>
+        {
+            entity.ToTable("demo_outages");
+            entity.HasKey(outage => outage.Id);
+            entity.Property(outage => outage.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(outage => outage.NodeId).HasColumnName("node_id");
+            entity.Property(outage => outage.Title).HasColumnName("title").HasMaxLength(160);
+            entity.Property(outage => outage.Severity).HasColumnName("severity").HasMaxLength(8);
+            entity.Property(outage => outage.CreatedAt).HasColumnName("created_at");
+            entity.Property(outage => outage.CreatedBy).HasColumnName("created_by").HasMaxLength(40);
+            entity.Property(outage => outage.ResolvedAt).HasColumnName("resolved_at");
+            entity.Property(outage => outage.ResolvedBy).HasColumnName("resolved_by").HasMaxLength(40);
+            entity.HasOne<DemoNode>().WithMany().HasForeignKey(outage => outage.NodeId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+}
+
+public sealed class DemoNode
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public int Layer { get; set; }
+    public bool IsDatabase { get; set; }
+}
+
+public sealed class DemoDependency
+{
+    public Guid SourceId { get; set; }
+    public Guid TargetId { get; set; }
+    public string Severity { get; set; } = "";
+}
+
+public sealed class DemoSettings
+{
+    public int Id { get; set; }
+    public bool OutageActive { get; set; }
+}
+
+public sealed class DemoOutage
+{
+    public Guid Id { get; set; }
+    public Guid NodeId { get; set; }
+    public string Title { get; set; } = "";
+    public string Severity { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset? ResolvedAt { get; set; }
+    public string? ResolvedBy { get; set; }
+}

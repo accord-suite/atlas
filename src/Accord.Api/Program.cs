@@ -1,9 +1,12 @@
 using System.Net;
 using System.Security.Claims;
 using Accord.Api;
+using Accord.Infrastructure;
 using Accord.Shared;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,7 +16,11 @@ if (!builder.Environment.IsDevelopment())
 }
 
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 5187));
-builder.Services.AddSingleton<DemoState>();
+var connectionString = builder.Configuration.GetConnectionString("Demo")
+    ?? throw new InvalidOperationException("Set ConnectionStrings__Demo to a dedicated PostgreSQL demo database.");
+builder.Services.AddDbContext<DemoDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddScoped<DemoState>();
+builder.Services.AddHealthChecks().AddCheck<DemoReadinessCheck>("demo-database", tags: ["ready"]);
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -58,8 +65,10 @@ app.Use(async (context, next) =>
 });
 app.UseBlazorFrameworkFiles();
 app.UseStaticFiles();
+app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapStaticAssets();
 
 var personas = new[]
 {
@@ -93,12 +102,40 @@ app.MapPost("/api/demo/sign-out", async (HttpContext context) =>
     await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.NoContent();
 }).RequireAuthorization();
-app.MapGet("/api/status/summary", (DemoState state) => state.GetStatus()).RequireAuthorization();
-app.MapPost("/api/demo/outage", (DemoState state) => state.SetOutage(true))
+app.MapGet("/api/status/summary", (DemoState state, CancellationToken cancellationToken) => state.GetStatusAsync(cancellationToken)).RequireAuthorization();
+app.MapPost("/api/demo/outage", (DemoState state, CancellationToken cancellationToken) => state.SetOutageAsync(true, cancellationToken))
     .RequireAuthorization(policy => policy.RequireRole("SystemAdmin", "IncidentAdmin"));
-app.MapPost("/api/demo/resolve", (DemoState state) => state.SetOutage(false))
+app.MapPost("/api/demo/resolve", (DemoState state, CancellationToken cancellationToken) => state.SetOutageAsync(false, cancellationToken))
     .RequireAuthorization(policy => policy.RequireRole("SystemAdmin", "IncidentAdmin"));
+app.MapPost("/api/demo/incidents", async (CreateDemoIncidentRequest request, ClaimsPrincipal user, DemoState state, CancellationToken cancellationToken) =>
+{
+    var error = await state.AddIncidentAsync(request, user.FindFirstValue(ClaimTypes.NameIdentifier)!, cancellationToken);
+    return error is null ? Results.Ok(await state.GetStatusAsync(cancellationToken)) : Results.Problem(error, statusCode: 400);
+}).RequireAuthorization(policy => policy.RequireRole("SystemAdmin", "IncidentAdmin"));
+app.MapPost("/api/demo/incidents/{id:guid}/resolve", async (Guid id, ClaimsPrincipal user, DemoState state, CancellationToken cancellationToken) =>
+{
+    var result = await state.ResolveIncidentAsync(id, user.FindFirstValue(ClaimTypes.NameIdentifier)!, cancellationToken);
+    return result switch
+    {
+        DemoIncidentResolution.Resolved => Results.Ok(await state.GetStatusAsync(cancellationToken)),
+        DemoIncidentResolution.NotFound => Results.Problem("Incident not found.", statusCode: 404),
+        DemoIncidentResolution.AlreadyResolved => Results.Problem("Incident is already resolved.", statusCode: 409),
+        _ => throw new InvalidOperationException("Unexpected incident resolution result.")
+    };
+}).RequireAuthorization(policy => policy.RequireRole("SystemAdmin", "IncidentAdmin"));
+app.MapPost("/api/demo/services", async (CreateDemoServiceRequest request, ClaimsPrincipal user, DemoState state, CancellationToken cancellationToken) =>
+{
+    var error = await state.AddNodeAsync(request, user.IsInRole("SystemAdmin"), cancellationToken);
+    return error is null ? Results.Ok(await state.GetStatusAsync(cancellationToken)) : Results.Problem(error, statusCode: 400);
+}).RequireAuthorization(policy => policy.RequireRole("SystemAdmin", "FederatedPartner"));
+app.MapPost("/api/demo/dependencies", async (CreateDemoEdgeRequest request, DemoState state, CancellationToken cancellationToken) =>
+{
+    var error = await state.AddEdgeAsync(request, cancellationToken);
+    return error is null ? Results.Ok(await state.GetStatusAsync(cancellationToken)) : Results.Problem(error, statusCode: 400);
+}).RequireAuthorization(policy => policy.RequireRole("SystemAdmin", "FederatedPartner"));
 
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapFallback("/api/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 app.Run();
