@@ -18,6 +18,9 @@
   - [x] Connect inventory status, dependency selection, and graph-aware retirement.
   - [x] Verify concurrency, authorization, migrations, and performance.
 - [ ] [5. Incident and maintenance workflows](#5-incident-and-maintenance-workflows)
+  - [x] Implement persisted outage, impact, maintenance-preview, and health-check workflows.
+  - [x] Add transactional notification intent and PostgreSQL workflow tests.
+  - [ ] Confirm the severity/frequency status matrix with the product owner.
 - [ ] [6. Durable notifications and background worker](#6-durable-notifications-and-background-worker)
 - [ ] [7. Public status and out-of-band publication](#7-public-status-and-out-of-band-publication)
 - [ ] [8. Operational views and usability](#8-operational-views-and-usability)
@@ -248,6 +251,31 @@ remain visible only to authorized users. Integration tests cover overlapping
 incidents, health-check authorization, and maintenance conflicts; end-to-end
 delivery of health-check requests is verified in task 6.
 
+**Implemented and verified (task 5 baseline):** Production inventory now has
+planned and unplanned outage creation, versioned edits, activation and
+resolution, timeline updates, severity/frequency-driven status sources,
+persisted impact snapshots, source-specific "Not Actually Affected"
+corrections, maintenance conflict preview, owner health-check requests and
+responses, and authorized incident views. Migration `014` adds the domain and
+dispatch-control tables. The control record is inserted atomically with each
+relevant change; task 6 is still required to deliver it. Fresh installation,
+idempotent rerun, and upgrade preserving the fixture's three nodes and four
+users passed on an isolated PostgreSQL 18.7 database. All 21 PostgreSQL
+integration tests, including overlapping outage correction, status history,
+health-check authorization, and maintenance conflict scoping, passed. The full
+solution build passed with zero warnings, and EF reports no pending model
+changes. The browser/API smoke host at `127.0.0.1:5187` was already active, so
+it was not disturbed and those smoke scripts were not run against it.
+
+Task 5 remains open because the source requirements specify a 3-by-3
+severity/frequency picker but no status mapping. The implementation provisionally
+maps `severity * frequency < 4` to `Degraded` and `>= 4` to `Outage`; the
+product owner must confirm or replace this policy before the task is declared
+complete. Future planned outages currently require explicit administrator
+activation and resolution; task 6 must add reliable scheduled start/end
+processing. This policy gate does not block work on durable notification
+dispatch.
+
 ### 6. Durable notifications and background worker
 
 Add the worker and extend the control records established in task 5. Persist a
@@ -256,8 +284,10 @@ workers, deduplicate, retry with backoff, recover stuck jobs, and record
 outcomes. Send consolidated outage notifications to affected owners,
 respecting subscriptions and mutes.
 Dispatch health-check broadcasts and other required messages through the
-same durable mechanism. Verify transaction boundaries with the task 5
-outage and health-check flows rather than treating enqueue as delivery.
+same durable mechanism. Process due planned-outage starts and ends so
+scheduled status transitions do not depend on a user request. Verify
+transaction boundaries with the task 5 outage and health-check flows rather
+than treating enqueue as delivery.
 
 **Depends on:** 3-5. **Exit:** Integration tests demonstrate atomic enqueue,
 concurrent claiming, retries, deduplication, recovery after worker restart,
@@ -341,6 +371,10 @@ These are decisions for the product owner and stakeholders, not completed
 implementation tasks. Record the selected approach and evidence before
 starting the dependent work.
 
+- [ ] **Severity/frequency matrix:** The requirements provide a 3-by-3 picker
+  but no cell values or mapping to `Degraded`/`Outage`. Task 5 currently uses
+  the provisional product threshold documented above. Confirm the mapping with
+  incident-management stakeholders before treating task 5 as complete.
 - [ ] **Taxonomy defaults:** Re-analyze whether production defaults are needed
   and define an original or appropriately licensed set of dropdown values and
   label overrides that can be distributed. Record the provenance and rights
