@@ -63,7 +63,7 @@ The graph engine provides two distinct analytical projections across the same to
   * Focuses on provider-to-consumer operational dependency.
   * **Hard Edge:** Rendered as a solid stroke. Outages on provider nodes cascade fully to consumer nodes, setting their Effective Status to match the provider severity.
   * **Soft Edge:** Rendered as a dashed stroke. Outages on upstream providers cascade partially, capping consumer degradation at `Degraded` to indicate redundant architecture or fallback capacity.
-  * **HostedOn Edge:** Rendered as a distinct thick solid stroke connecting Layer 1B (Hosted Services) down to Layer 1A (Compute/OS Hosts). Carries full Hard propagation characteristics.
+  * **HostedOn Edge:** The hosting node is the provider and the hosted node the consumer for status propagation. The layered view may render the placement relationship from the hosted-service lane toward its compute-host lane; visualization direction does not change graph semantics. Carries full Hard propagation characteristics.
 * **Network / Request View (Traffic & Port Flow):**
   * Focuses on active runtime communication and data flow (caller-to-callee orientation).
   * Edge labels display protocol, destination port, and encryption requirements (e.g., `HTTPS :443`, `SFTP :22`, `SMB :445`, `PostgreSQL :5432`).
@@ -72,6 +72,7 @@ The graph engine provides two distinct analytical projections across the same to
 ### Directed Acyclic Graph (DAG) Validation & Prevention of Cycles
 
 * **Duplicate Edge Prevention:** The UI enforces strict DAG constraints. If an operator attempts to define an edge between two nodes where a relationship already exists, the interface intercepts the action with a validation warning modal.
+* **Dependency Editing:** Authorized writers may edit a relationship's provider, severity, type, request direction, notes, and network details. A stale edit is rejected; a changed relationship returns to Proposed and must be approved again before propagating status.
 * **Bidirectional Constraint Guidance:** Bidirectional operational dependencies are prohibited in the core engine. The dialog informs the user: *"Direct cyclic dependencies are prohibited by the graph topology engine. If system A and system B exchange bilateral data, each interface direction must be modeled as a distinct AutomatedProcess integration node."*
 
 ---

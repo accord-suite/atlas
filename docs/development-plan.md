@@ -11,12 +11,12 @@
     - [x] Implement node-kind profiles, vendor management, and custom framework tags.
     - [x] Provide fictional taxonomy examples for disposable testing.
   - [x] Verify authorized workflows and deployment upgrades.
-- [ ] [4. Dependency graph and status engine](#4-dependency-graph-and-status-engine)
-  - [ ] Define graph, approval, status-source, and retirement rules.
-  - [ ] Persist and authorize dependency relationships; prevent concurrent cycles.
-  - [ ] Implement direct/effective status, history, and blast-radius computation.
-  - [ ] Connect inventory status, dependency selection, and graph-aware retirement.
-  - [ ] Verify concurrency, authorization, migrations, and performance.
+- [x] [4. Dependency graph and status engine](#4-dependency-graph-and-status-engine)
+  - [x] Define graph, approval, status-source, and retirement rules.
+  - [x] Persist and authorize dependency relationships; prevent concurrent cycles.
+  - [x] Implement direct/effective status, history, and blast-radius computation.
+  - [x] Connect inventory status, dependency selection, and graph-aware retirement.
+  - [x] Verify concurrency, authorization, migrations, and performance.
 - [ ] [5. Incident and maintenance workflows](#5-incident-and-maintenance-workflows)
 - [ ] [6. Durable notifications and background worker](#6-durable-notifications-and-background-worker)
 - [ ] [7. Public status and out-of-band publication](#7-public-status-and-out-of-band-publication)
@@ -50,9 +50,10 @@ and smoke tests. Tasks 1-2 also provide a separate inventory schema and
 authorized inventory API with database-backed groups and grants. Task 3 has an
 initial inventory UI, profiles, and custom taxonomy, with automated API,
 PostgreSQL, browser, and accessibility smoke checks. Manual accessibility
-review remains open. The dashboard still uses demo data, and
-inventory `effectiveStatus` is unavailable until task 4. These are foundations,
-not a production-ready identity or complete inventory and authorization system.
+review remains open. The dashboard still uses demo data; inventory now has a
+persisted dependency graph and effective status, verified in PostgreSQL and
+browser/API smoke checks. These are foundations, not a production-ready
+identity or complete inventory and authorization system.
 
 The demo is complete; its impersonation remains available only for local
 development. It is not authentication: the demo remains development-only,
@@ -168,14 +169,21 @@ Build the production graph against inventory nodes in small vertical slices:
 
 1. Define provider-to-consumer direction, applicable approval states,
    HostedOn semantics, status-source and history contracts, and retirement
-   rules before implementing their persistence. Resolve the open decisions
-   below; do not silently inherit the demo model's behavior.
+   rules before implementing their persistence. **Implemented:** provider
+   means source and consumer means target, including host-to-hosted for
+   HostedOn; only Approved edges propagate status, while all active edges
+   block cycles and retirement. SystemAdmin and GovernanceAdmin may approve
+   edges. Direct sources and effective status are stored separately with
+   transition history; active edges block retirement, while ended edges remain
+   historical. The corresponding analysis-list decisions are resolved below.
 2. Add dependency domain types, indexed PostgreSQL mappings, EF migrations,
    and DBA-run upgrade scripts. Implement create, read, edit, and removal
    through thin API controllers and core services. Enforce layer and
    relationship rules, duplicates, self-links, and cycle prevention under
    concurrent writes. Coordinate graph, authorization, and retirement
-   mutations using a consistent transaction/locking strategy.
+   mutations using a consistent transaction/locking strategy. Edge edits use
+   PostgreSQL row versions; changes return the edge to Proposed so its changed
+   definition must be approved before it propagates status.
 3. Implement direct and effective status, persistent history, and cycle-safe
    blast-radius computation. Hard and HostedOn relationships carry full
    impact; Soft relationships cap propagated outage at Degraded. Recompute
@@ -198,6 +206,22 @@ Build the production graph against inventory nodes in small vertical slices:
 Use graph-level fixtures or test drivers for simultaneous status sources;
 task 5 owns the incident lifecycle and its integration with those sources.
 Task 8 owns production graph visualization, not the graph engine.
+
+**Implemented and verified:** Domain and persistence types, authorized
+edge/status APIs, cycle prevention under the mutation lock, source/effective
+status recomputation, history, Quick Register dependency selection, row-versioned
+edge editing with reapproval, and graph-aware retirement are in place. The
+migration scripts applied to a fresh database and were safely rerun; an upgrade
+preserved fixture data. All 18 inventory PostgreSQL tests, including Hard and
+HostedOn propagation and edit conflict cases, and the API and browser smoke
+checks passed.
+
+The recursive status query was measured on PostgreSQL 16.13 against a synthetic
+10-layer DAG with 10,000 nodes, 90,000 approved edges, and one active outage
+source. Three `EXPLAIN ANALYZE` runs measured 14.6 ms, 15.6 ms, and 19.7 ms for
+the recursive query itself, below the <200 ms target. This synthetic check
+records query conditions but is not a production workload or full request-latency
+benchmark.
 
 **Depends on:** 1-3; the separately tracked manual review is not a prerequisite
 for starting this task. **Exit:** PostgreSQL and API tests cover DAG integrity,
@@ -329,22 +353,27 @@ starting the dependent work.
 - [ ] **API-managed edges:** The security design says API-managed mode locks human
   node and edge mutations, while the UI design makes edge locking configurable.
   Resolve the policy and ensure both UI and API enforce it in task 9.
-- [ ] **Status model:** The data model describes materialized effective status and
-  historical status rows. Confirm the authoritative current-state and history
-  representation, overlapping-source behavior, and transaction boundaries
-  before task 4's schema and task 5's incident integration.
-- [ ] **Edge approval and HostedOn:** Define which approval states affect
-  propagation and cycle checks, who can approve relationships, and the
-  provider/consumer direction for HostedOn. The UI's visual host placement
-  must not reverse the operational dependency direction.
-- [ ] **Graph-aware retirement:** Define which active or historical connections
-  block retirement, the handling of existing retired nodes, and what an
-  unauthorized user may learn from a conflict. Apply the same rule to every
-  retirement path.
-- [ ] **Record deletion:** The data model specifies soft deletes for core records,
-  while the UI design describes a limited administrative hard-delete tool.
-  Resolve retention and safe-cleanup rules before implementing such a tool;
-  task 3 retirement must not depend on physical deletion.
+- [x] **Status model:** Effective status is materialized separately from direct
+  sources; status-source rows are independently ended, and effective transition
+  history is retained. Status and graph mutations recompute under the shared
+  transaction lock so clearing one source preserves other active sources.
+- [x] **Edge approval and HostedOn:** Only Approved edges propagate status;
+  every active edge participates in cycle prevention. SystemAdmin and
+  GovernanceAdmin can approve. Provider-to-consumer means host-to-hosted for
+  HostedOn.
+- [x] **Graph-aware retirement:** Any active edge, in either direction, blocks
+  retirement through both lifecycle editing and the dedicated retirement
+  action; ended edges remain history and do not block. Authorization is checked
+  before returning dependency conflicts.
+- [x] **Soft-delete behavior:** Use nullable `DeletedAt` as the soft-delete
+  state marker; ordinary lists, searches, and relationship selectors omit
+  deleted records. An authorized direct-by-ID detail view may still open one
+  and must visibly show that it is deleted, including its deletion timestamp.
+  `DeletedByUserId`, where stored, is audit attribution and does not determine
+  whether a record is deleted.
+- [ ] **Physical deletion:** The UI design describes a limited administrative
+  hard-delete tool. Resolve retention and safe-cleanup rules before implementing
+  physical deletion; task 3 retirement and soft deletion must not depend on it.
 - [ ] **Public data boundary:** Public visibility does not make the authenticated
   inventory API anonymous. Confirm the public projection and publication
   contract for task 7, preserving the Public + Prod restriction.

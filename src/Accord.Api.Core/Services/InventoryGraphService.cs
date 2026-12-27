@@ -1,0 +1,429 @@
+using System.Data;
+using System.Security.Claims;
+using Accord.Domain.Inventory;
+using Accord.Infrastructure.Inventory;
+using Accord.Shared.Inventory;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Accord.Api.Core.Services;
+
+public class InventoryGraphService(
+    InventoryDbContext db, NodeAuthorizationService authorization, InventoryMutationLock mutationLock, InventoryAuditService audit)
+{
+    public virtual async Task<IReadOnlyList<DependencyResponse>?> ListForNodeAsync(
+        ClaimsPrincipal principal, Guid nodeId, CancellationToken cancellationToken)
+    {
+        if (await authorization.GetAccessAsync(principal, nodeId, cancellationToken) is null) return null;
+        var edges = await (from edge in db.DependencyEdges.AsNoTracking()
+                           join provider in db.Nodes.AsNoTracking() on edge.SourceNodeId equals provider.Id
+                           join consumer in db.Nodes.AsNoTracking() on edge.TargetNodeId equals consumer.Id
+                           where edge.EndedAt == null && (edge.SourceNodeId == nodeId || edge.TargetNodeId == nodeId)
+                           orderby edge.CreatedAt, edge.Id
+                           select new DependencyResponse(edge.Id, provider.Id, provider.Name, provider.NodeKind.ToString(),
+                               consumer.Id, consumer.Name, consumer.NodeKind.ToString(), (short)edge.Severity,
+                               (short)edge.ApprovalStatus, (short)edge.RelationshipType, (short)edge.RequestDirection,
+                               edge.Notes, edge.NetworkProtocol, edge.NetworkPort, edge.RowVersion))
+            .ToListAsync(cancellationToken);
+        var visible = new List<DependencyResponse>(edges.Count);
+        foreach (var edge in edges)
+        {
+            if (edge.ProviderNodeId == nodeId ||
+                await authorization.GetAccessAsync(principal, edge.ProviderNodeId, cancellationToken) is not null)
+            {
+                if (edge.ConsumerNodeId == nodeId ||
+                    await authorization.GetAccessAsync(principal, edge.ConsumerNodeId, cancellationToken) is not null)
+                    visible.Add(edge);
+            }
+        }
+        return visible;
+    }
+
+    public virtual async Task<IReadOnlyList<NodeStatusHistoryEntry>?> GetStatusHistoryAsync(
+        ClaimsPrincipal principal, Guid nodeId, CancellationToken cancellationToken)
+    {
+        if (await authorization.GetAccessAsync(principal, nodeId, cancellationToken) is not NodeAccessLevel access ||
+            access < NodeAccessLevel.Read) return null;
+        return await db.NodeStatuses.AsNoTracking().Where(status => status.NodeId == nodeId)
+            .OrderByDescending(status => status.EffectiveFrom)
+            .Select(status => new NodeStatusHistoryEntry(status.Status.ToString(), status.SourceType,
+                status.IsEffective, status.EffectiveFrom, status.EffectiveTo))
+            .ToListAsync(cancellationToken);
+    }
+
+    public virtual async Task<InventoryResult> CreateAsync(
+        ClaimsPrincipal principal, Guid consumerId, CreateDependencyRequest request, CancellationToken cancellationToken)
+    {
+        if (!Valid(request)) return new(InventoryResultCode.Invalid, "Provide valid dependency attributes.");
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        var result = await AddWithinTransactionAsync(principal, consumerId, request, cancellationToken);
+        if (result.Code != InventoryResultCode.Success) return result;
+        await db.SaveChangesAsync(cancellationToken);
+        await RecomputeStatusesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    internal async Task<InventoryResult> CreateForNewNodeAsync(
+        ClaimsPrincipal principal, Guid consumerId, CreateDependencyRequest request, CancellationToken cancellationToken)
+    {
+        if (!Valid(request)) return new(InventoryResultCode.Invalid, "Provide valid dependency attributes.");
+        var result = await AddWithinTransactionAsync(principal, consumerId, request, cancellationToken);
+        if (result.Code != InventoryResultCode.Success) return result;
+        await db.SaveChangesAsync(cancellationToken);
+        await RecomputeStatusesAsync(cancellationToken);
+        return result;
+    }
+
+    public virtual async Task<InventoryResult> UpdateAsync(
+        ClaimsPrincipal principal, Guid consumerId, Guid edgeId, UpdateDependencyRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Valid(request))
+            return new(InventoryResultCode.Invalid, "Provide valid dependency attributes and a version.");
+
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        var edge = await db.DependencyEdges.SingleOrDefaultAsync(item => item.Id == edgeId &&
+            item.TargetNodeId == consumerId && item.EndedAt == null, cancellationToken);
+        if (edge is null) return new(InventoryResultCode.NotFound);
+        if (edge.RowVersion != request.RowVersion!.Value)
+            return new(InventoryResultCode.Conflict, "This dependency changed. Reload it before saving.");
+
+        var providerId = request.ProviderNodeId!.Value;
+        var severity = request.Severity!.Value;
+        var requestDirection = request.RequestDirection!.Value;
+        var oldProviderAccess = await authorization.GetAccessAsync(principal, edge.SourceNodeId, cancellationToken);
+        var newProviderAccess = await authorization.GetAccessAsync(principal, providerId, cancellationToken);
+        var consumerAccess = await authorization.GetAccessAsync(principal, consumerId, cancellationToken);
+        if (oldProviderAccess is null || newProviderAccess is null || consumerAccess is null)
+            return new(InventoryResultCode.NotFound);
+        if (oldProviderAccess < NodeAccessLevel.Reference || newProviderAccess < NodeAccessLevel.Reference ||
+            consumerAccess < NodeAccessLevel.Write)
+            return new(InventoryResultCode.Forbidden,
+                "Reference access to both providers and Write access to the consumer are required.");
+
+        var nodes = await db.Nodes.Where(node =>
+            node.Id == providerId || node.Id == consumerId).ToListAsync(cancellationToken);
+        var provider = nodes.SingleOrDefault(node => node.Id == providerId);
+        var consumer = nodes.SingleOrDefault(node => node.Id == consumerId);
+        if (provider is null || consumer is null) return new(InventoryResultCode.NotFound);
+        if (provider.LifecycleStage == LifecycleStage.Retired || consumer.LifecycleStage == LifecycleStage.Retired)
+            return new(InventoryResultCode.Conflict, "Retired nodes cannot be linked.");
+        if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
+            return new(InventoryResultCode.Invalid, "A provider cannot be in a higher architecture layer than its consumer.");
+
+        var closesCycle = await db.Database.SqlQuery<bool>($"""
+            WITH RECURSIVE reachable(node_id) AS (
+                SELECT {consumerId}::uuid
+                UNION
+                SELECT edge.target_node_id
+                FROM dependency_edges edge
+                JOIN reachable path ON edge.source_node_id = path.node_id
+                WHERE edge.ended_at IS NULL AND edge.id <> {edgeId}
+            )
+            SELECT EXISTS (SELECT 1 FROM reachable WHERE node_id = {providerId}::uuid) AS "Value"
+            """).SingleAsync(cancellationToken);
+        if (closesCycle) return new(InventoryResultCode.Conflict, "This dependency would create a cycle.");
+        var relationshipType = (DependencyRelationshipType)request.RelationshipType!.Value;
+        if (await db.DependencyEdges.AnyAsync(item => item.Id != edgeId && item.EndedAt == null &&
+            item.SourceNodeId == providerId && item.TargetNodeId == consumerId &&
+            item.RelationshipType == relationshipType, cancellationToken))
+            return new(InventoryResultCode.Conflict, "This dependency already exists.");
+
+        var notes = NormalizeOptional(request.Notes);
+        var networkProtocol = NormalizeOptional(request.NetworkProtocol);
+        var changed = edge.SourceNodeId != providerId ||
+            edge.Severity != (DependencySeverity)severity ||
+            edge.RelationshipType != relationshipType ||
+            edge.RequestDirection != (DependencyRequestDirection)requestDirection ||
+            edge.Notes != notes || edge.NetworkProtocol != networkProtocol || edge.NetworkPort != request.NetworkPort;
+        if (!changed)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return new(InventoryResultCode.Success);
+        }
+
+        edge.SourceNodeId = providerId;
+        edge.Severity = (DependencySeverity)severity;
+        edge.RelationshipType = relationshipType;
+        edge.RequestDirection = (DependencyRequestDirection)requestDirection;
+        edge.Notes = notes;
+        edge.NetworkProtocol = networkProtocol;
+        edge.NetworkPort = request.NetworkPort;
+        edge.ApprovalStatus = DependencyApprovalStatus.ProposedByDept;
+        await audit.RecordAsync(principal, consumerId, "dependency.edit", cancellationToken, edge.Id);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return new(InventoryResultCode.Conflict, "This dependency changed. Reload it before saving.");
+        }
+        await RecomputeStatusesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
+    }
+
+    private async Task<InventoryResult> AddWithinTransactionAsync(
+        ClaimsPrincipal principal, Guid consumerId, CreateDependencyRequest request, CancellationToken cancellationToken)
+    {
+        var providerAccess = await authorization.GetAccessAsync(principal, request.ProviderNodeId, cancellationToken);
+        var consumerAccess = await authorization.GetAccessAsync(principal, consumerId, cancellationToken);
+        if (providerAccess is null || consumerAccess is null) return new(InventoryResultCode.NotFound);
+        if (providerAccess < NodeAccessLevel.Reference || consumerAccess < NodeAccessLevel.Write)
+            return new(InventoryResultCode.Forbidden, "Reference access to the provider and Write access to the consumer are required.");
+        var nodes = await db.Nodes.Where(node => node.Id == request.ProviderNodeId || node.Id == consumerId)
+            .ToListAsync(cancellationToken);
+        var provider = nodes.SingleOrDefault(node => node.Id == request.ProviderNodeId);
+        var consumer = nodes.SingleOrDefault(node => node.Id == consumerId);
+        if (provider is null || consumer is null) return new(InventoryResultCode.NotFound);
+        if (provider.LifecycleStage == LifecycleStage.Retired || consumer.LifecycleStage == LifecycleStage.Retired)
+            return new(InventoryResultCode.Conflict, "Retired nodes cannot be linked.");
+        if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
+            return new(InventoryResultCode.Invalid, "A provider cannot be in a higher architecture layer than its consumer.");
+        var closesCycle = await db.Database.SqlQuery<bool>($"""
+            WITH RECURSIVE reachable(node_id) AS (
+                SELECT {consumerId}::uuid
+                UNION
+                SELECT edge.target_node_id
+                FROM dependency_edges edge
+                JOIN reachable path ON edge.source_node_id = path.node_id
+                WHERE edge.ended_at IS NULL
+            )
+            SELECT EXISTS (SELECT 1 FROM reachable WHERE node_id = {request.ProviderNodeId}::uuid) AS "Value"
+            """).SingleAsync(cancellationToken);
+        if (closesCycle) return new(InventoryResultCode.Conflict, "This dependency would create a cycle.");
+        if (await db.DependencyEdges.AnyAsync(edge => edge.EndedAt == null && edge.SourceNodeId == request.ProviderNodeId &&
+            edge.TargetNodeId == consumerId && edge.RelationshipType == (DependencyRelationshipType)request.RelationshipType,
+            cancellationToken))
+            return new(InventoryResultCode.Conflict, "This dependency already exists.");
+        var actorId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (actorId is null) return new(InventoryResultCode.Forbidden);
+        var edge = new DependencyEdge
+        {
+            SourceNodeId = provider.Id,
+            TargetNodeId = consumer.Id,
+            Severity = (DependencySeverity)request.Severity,
+            ApprovalStatus = DependencyApprovalStatus.ProposedByDept,
+            RelationshipType = (DependencyRelationshipType)request.RelationshipType,
+            RequestDirection = (DependencyRequestDirection)request.RequestDirection,
+            Notes = NormalizeOptional(request.Notes),
+            NetworkProtocol = NormalizeOptional(request.NetworkProtocol),
+            NetworkPort = request.NetworkPort,
+            CreatedByUserId = actorId.Value,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        db.DependencyEdges.Add(edge);
+        await audit.RecordAsync(principal, consumerId, "dependency.create", cancellationToken, edge.Id);
+        return new(InventoryResultCode.Success, Id: edge.Id);
+    }
+
+    public virtual async Task<InventoryResult> SetApprovalAsync(
+        ClaimsPrincipal principal, Guid consumerId, Guid edgeId, short approvalStatus, CancellationToken cancellationToken)
+    {
+        if (!Enum.IsDefined(typeof(DependencyApprovalStatus), approvalStatus))
+            return new(InventoryResultCode.Invalid, "Select a valid approval status.");
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        if (!await IsApproverAsync(principal, cancellationToken))
+            return new(InventoryResultCode.Forbidden, "Governance administrator access is required.");
+        var edge = await db.DependencyEdges.SingleOrDefaultAsync(item => item.Id == edgeId &&
+            item.TargetNodeId == consumerId && item.EndedAt == null, cancellationToken);
+        if (edge is null) return new(InventoryResultCode.NotFound);
+        var providerAccess = await authorization.GetAccessAsync(principal, edge.SourceNodeId, cancellationToken);
+        var consumerAccess = await authorization.GetAccessAsync(principal, edge.TargetNodeId, cancellationToken);
+        if (providerAccess is null || consumerAccess is null) return new(InventoryResultCode.NotFound);
+        if (providerAccess < NodeAccessLevel.Reference || consumerAccess < NodeAccessLevel.Read)
+            return new(InventoryResultCode.Forbidden);
+        edge.ApprovalStatus = (DependencyApprovalStatus)approvalStatus;
+        await audit.RecordAsync(principal, consumerId, "dependency.approval", cancellationToken, edgeId);
+        await db.SaveChangesAsync(cancellationToken);
+        await RecomputeStatusesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
+    }
+
+    public virtual async Task<InventoryResult> RemoveAsync(
+        ClaimsPrincipal principal, Guid consumerId, Guid edgeId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        var edge = await db.DependencyEdges.SingleOrDefaultAsync(item => item.Id == edgeId &&
+            item.TargetNodeId == consumerId && item.EndedAt == null, cancellationToken);
+        if (edge is null) return new(InventoryResultCode.NotFound);
+        var providerAccess = await authorization.GetAccessAsync(principal, edge.SourceNodeId, cancellationToken);
+        var consumerAccess = await authorization.GetAccessAsync(principal, edge.TargetNodeId, cancellationToken);
+        if (providerAccess is null || consumerAccess is null) return new(InventoryResultCode.NotFound);
+        if (providerAccess < NodeAccessLevel.Reference || consumerAccess < NodeAccessLevel.Write)
+            return new(InventoryResultCode.Forbidden);
+        var actorId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (actorId is null) return new(InventoryResultCode.Forbidden);
+        edge.EndedAt = DateTimeOffset.UtcNow;
+        edge.EndedByUserId = actorId.Value;
+        await audit.RecordAsync(principal, consumerId, "dependency.remove", cancellationToken, edgeId);
+        await db.SaveChangesAsync(cancellationToken);
+        await RecomputeStatusesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
+    }
+
+    public virtual async Task<InventoryResult> SetStatusSourceAsync(
+        ClaimsPrincipal principal, Guid nodeId, string sourceType, Guid sourceId, short? status,
+        CancellationToken cancellationToken)
+    {
+        if (!ValidStatusSource(sourceType, sourceId, status))
+            return new(InventoryResultCode.Invalid, "Provide a valid status source and value.");
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        var access = await authorization.GetAccessAsync(principal, nodeId, cancellationToken);
+        if (access is null) return new(InventoryResultCode.NotFound);
+        if (access < NodeAccessLevel.Write) return new(InventoryResultCode.Forbidden);
+        if (await db.Nodes.AnyAsync(node => node.Id == nodeId && node.LifecycleStage == LifecycleStage.Retired, cancellationToken))
+            return new(InventoryResultCode.Conflict, "Retired nodes cannot have status changes.");
+        var active = await db.NodeStatuses.SingleOrDefaultAsync(item => item.NodeId == nodeId &&
+            !item.IsEffective && item.SourceType == sourceType && item.SourceId == sourceId, cancellationToken);
+        if (active is not null)
+        {
+            active.EffectiveTo = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        if (status is short value)
+        {
+            db.NodeStatuses.Add(new NodeStatus
+            {
+                NodeId = nodeId,
+                Status = (HealthStatus)value,
+                SourceType = sourceType,
+                SourceId = sourceId,
+                EffectiveFrom = DateTimeOffset.UtcNow
+            });
+        }
+        await audit.RecordAsync(principal, nodeId, status is null ? "node.status.clear" : "node.status.set",
+            cancellationToken, sourceId == Guid.Empty ? null : sourceId);
+        await db.SaveChangesAsync(cancellationToken);
+        await RecomputeStatusesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
+    }
+
+    internal async Task RecomputeStatusesAsync(CancellationToken cancellationToken)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        command.CommandText = """
+            WITH RECURSIVE propagation(node_id, status) AS (
+                SELECT status.node_id, status.status
+                FROM node_statuses status
+                JOIN nodes source ON source.id = status.node_id AND source.deleted_at IS NULL
+                WHERE NOT status.is_effective AND status.effective_to IS NULL AND status.status > 0
+                UNION
+                SELECT edge.target_node_id,
+                    CASE
+                        WHEN edge.relationship_type = 2 THEN propagation.status
+                        WHEN edge.edge_severity = 2 AND propagation.status = 2 THEN 1::smallint
+                        ELSE propagation.status
+                    END
+                FROM propagation
+                JOIN dependency_edges edge ON edge.source_node_id = propagation.node_id
+                JOIN nodes target ON target.id = edge.target_node_id AND target.deleted_at IS NULL
+                WHERE edge.ended_at IS NULL AND edge.approval_status = 1
+            )
+            SELECT node.id, COALESCE(MAX(propagation.status), 0)::smallint
+            FROM nodes node
+            LEFT JOIN propagation ON propagation.node_id = node.id
+            WHERE node.deleted_at IS NULL
+            GROUP BY node.id
+            """;
+        var connection = command.Connection!;
+        var closeConnection = connection.State != ConnectionState.Open;
+        if (closeConnection) await connection.OpenAsync(cancellationToken);
+        var computed = new Dictionary<Guid, HealthStatus>();
+        try
+        {
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                computed.Add(reader.GetGuid(0), (HealthStatus)reader.GetInt16(1));
+        }
+        finally
+        {
+            if (closeConnection) await connection.CloseAsync();
+        }
+
+        var current = await db.NodeStatuses.Where(status => status.IsEffective && status.EffectiveTo == null)
+            .ToListAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        var replacements = new List<(Guid NodeId, HealthStatus Status)>();
+        var endedExisting = false;
+        foreach (var (nodeId, value) in computed)
+        {
+            var existing = current.SingleOrDefault(status => status.NodeId == nodeId);
+            if (existing?.Status == value) continue;
+            if (existing is not null)
+            {
+                existing.EffectiveTo = now;
+                endedExisting = true;
+            }
+            replacements.Add((nodeId, value));
+        }
+        if (endedExisting) await db.SaveChangesAsync(cancellationToken);
+        foreach (var (nodeId, value) in replacements)
+        {
+            db.NodeStatuses.Add(new NodeStatus
+            {
+                NodeId = nodeId,
+                Status = value,
+                SourceType = "Effective",
+                SourceId = Guid.Empty,
+                IsEffective = true,
+                EffectiveFrom = now
+            });
+        }
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    internal async Task<HealthStatus> GetEffectiveStatusAsync(Guid nodeId, CancellationToken cancellationToken) =>
+        await db.NodeStatuses.AsNoTracking().Where(status => status.NodeId == nodeId &&
+            status.IsEffective && status.EffectiveTo == null).Select(status => (HealthStatus?)status.Status)
+            .SingleOrDefaultAsync(cancellationToken) ?? HealthStatus.Healthy;
+
+    internal async Task<HealthStatus> GetDirectStatusAsync(Guid nodeId, CancellationToken cancellationToken) =>
+        await db.NodeStatuses.AsNoTracking().Where(status => status.NodeId == nodeId &&
+            !status.IsEffective && status.EffectiveTo == null).Select(status => (HealthStatus?)status.Status)
+            .MaxAsync(cancellationToken) ?? HealthStatus.Healthy;
+
+    internal async Task<bool> HasActiveDependenciesAsync(Guid nodeId, CancellationToken cancellationToken) =>
+        await db.DependencyEdges.AnyAsync(edge => edge.EndedAt == null &&
+            (edge.SourceNodeId == nodeId || edge.TargetNodeId == nodeId), cancellationToken);
+
+    private async Task<bool> IsApproverAsync(ClaimsPrincipal principal, CancellationToken cancellationToken) =>
+        await authorization.ResolveUserIdAsync(principal, cancellationToken) is not null &&
+        (principal.IsInRole("SystemAdmin") || principal.IsInRole("GovernanceAdmin"));
+
+    private static bool Valid(CreateDependencyRequest request) =>
+        ValidDependencyAttributes(request.ProviderNodeId, request.Severity, request.RelationshipType,
+            request.RequestDirection, request.Notes, request.NetworkProtocol, request.NetworkPort);
+
+    private static bool Valid(UpdateDependencyRequest request) =>
+        request.RowVersion is not null && request.ProviderNodeId is Guid providerId &&
+        request.Severity is short severity && request.RelationshipType is short relationshipType &&
+        request.RequestDirection is short requestDirection &&
+        ValidDependencyAttributes(providerId, severity, relationshipType, requestDirection,
+            request.Notes, request.NetworkProtocol, request.NetworkPort);
+
+    private static bool ValidDependencyAttributes(
+        Guid providerId, short severity, short relationshipType, short requestDirection,
+        string? notes, string? networkProtocol, int? networkPort) =>
+        providerId != Guid.Empty &&
+        Enum.IsDefined(typeof(DependencySeverity), severity) &&
+        Enum.IsDefined(typeof(DependencyRelationshipType), relationshipType) &&
+        Enum.IsDefined(typeof(DependencyRequestDirection), requestDirection) &&
+        (notes is null || notes.Length <= 4000) &&
+        (networkProtocol is null || networkProtocol.Length <= 30) &&
+        networkPort is null or >= 1 and <= 65535;
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static bool ValidStatusSource(string sourceType, Guid sourceId, short? status) =>
+        sourceType is "Manual" or "Outage" or "Maintenance" &&
+        (sourceType == "Manual" ? sourceId == Guid.Empty : sourceId != Guid.Empty) &&
+        (status is null || Enum.IsDefined(typeof(HealthStatus), status.Value));
+}

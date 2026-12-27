@@ -93,7 +93,7 @@ dashboard and triage continue to use separate demo data; existing `demo_*`
 data is not automatically imported into inventory.
 
 An authorized DBA can apply `db-init\006-inventory.sql` through
-`db-init\011-vendor-concurrency.sql` in order to an empty dedicated database or
+`db-init\013-inventory-dependency-concurrency.sql` in order to an empty dedicated database or
 a database containing the version-5 demo schema. The inventory scripts are
 idempotent and do not require the demo scripts. Take and verify a backup first;
 see [inventory database operations](docs/inventory-database-operations.md) for
@@ -116,14 +116,13 @@ the browser dependencies described above.
 
 The authenticated `api/v1/nodes` endpoints return sanitized reference stubs
 or authorized details, create and edit nodes, retire nodes, change visibility,
-and manage group grants. Inventory supports node-kind profiles, sanitized
-vendor selection, and administrator-managed custom taxonomy tags. Label
-overrides and custom fields can be displayed, but their administration and
-custom-field editing are not yet implemented. Built-in COBIT/CAUDIT content
-is not bundled. `api/v1/groups/{groupId}/members` provides SystemAdmin membership
-management. Inventory `effectiveStatus` is currently `null`:
-production status is part of development-plan task 4. Public anonymous
-publication is separate work in task 7. See
+manage group grants, dependency relationships, and manual status sources.
+Inventory supports node-kind profiles, sanitized vendor selection, and
+administrator-managed custom taxonomy tags. Label overrides and custom fields
+can be displayed, but their administration and custom-field editing are not
+yet implemented. Built-in COBIT/CAUDIT content is not bundled.
+`api/v1/groups/{groupId}/members` provides SystemAdmin membership management.
+Public anonymous publication is separate work in task 7. See
 [inventory database operations](docs/inventory-database-operations.md) for
 testing and authorization limitations.
 

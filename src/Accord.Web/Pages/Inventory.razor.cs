@@ -23,8 +23,11 @@ public partial class Inventory
     private readonly HashSet<Guid> _businessOwners = [];
     private readonly HashSet<Guid> _selectedTags = [];
     private List<NodeReferenceResponse> _nodes = [];
+    private List<DependencyResponse> _dependencies = [];
+    private List<NodeStatusHistoryEntry> _statusHistory = [];
     private List<InventoryUserOption> _ownerOptions = [];
     private List<VendorOption> _vendors = [];
+    private DependencyResponse? _editingDependency;
     private InventoryOptionsResponse? _options;
     private TaxonomyResponse? _taxonomy;
     private InventoryNodeView? _node;
@@ -36,13 +39,20 @@ public partial class Inventory
     private string _editServiceUrl = "", _editDocumentationUrl = "", _editKnowledgebaseUrl = "", _editCodeRepoUrl = "";
     private string _vendorName = "", _vendorContactName = "", _vendorContactEmail = "", _vendorNotes = "";
     private string _editVendorName = "", _editVendorContactName = "", _editVendorContactEmail = "", _editVendorNotes = "";
+    private string _editDependencyNotes = "", _editDependencyProtocol = "";
     private string _presetCode = "", _presetName = "", _presetVersion = "", _optionCode = "", _optionName = "";
     private Guid? _selectedPreset;
+    private Guid? _newUpstreamProvider, _selectedProvider;
+    private Guid? _editDependencyProvider;
     private Guid? _selectedVendor;
     private Guid? _newOrg, _newGroup;
     private short _newKind = 2, _newEnvironment = 1, _newCriticality = 1;
+    private short _newUpstreamSeverity = 1, _newUpstreamRelationship = 1;
+    private short _dependencySeverity = 1, _dependencyRelationship = 1, _manualStatus;
+    private short _editDependencySeverity, _editDependencyRelationship, _editDependencyDirection;
+    private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
-    private bool _loading = true, _signedIn, _busy, _isAdmin;
+    private bool _loading = true, _signedIn, _busy, _isAdmin, _canApprove;
     private long _loadVersion;
     private IEnumerable<NodeReferenceResponse> FilteredNodes => _nodes.Where(n =>
         n.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
@@ -55,12 +65,15 @@ public partial class Inventory
         _loading = true;
         _error = null;
         _node = null;
+        _dependencies.Clear();
+        _statusHistory.Clear();
         try
         {
             var session = await Sessions.GetSessionAsync();
             if (version != _loadVersion) return;
             _signedIn = session.IsSuccess;
             _isAdmin = session.Value?.Role == "SystemAdmin";
+            _canApprove = session.Value?.Role is "SystemAdmin" or "GovernanceAdmin";
             if (!session.IsSuccess)
             {
                 if (session.StatusCode != HttpStatusCode.Unauthorized)
@@ -88,10 +101,12 @@ public partial class Inventory
 
     private async Task LoadNodeAsync(Guid id, long version)
     {
+        _editingDependency = null;
         var result = await Api.GetAsync(id);
         if (version != _loadVersion || !Check(result)) return;
         _node = result.Value;
         if (_node?.Details is not { } details) return;
+        _selectedProvider = null;
         _profile = details.Profile ?? details.NodeKind switch
         {
             "UserApplication" => new(new ApplicationProfileData(), null, null),
@@ -110,6 +125,9 @@ public partial class Inventory
         _editLifecycle = ValueFor(Lifecycles, details.LifecycleStage);
         _editCriticality = ValueFor(Criticalities, details.CriticalityTier);
         _editVisibility = ValueFor(Visibilities, details.VisibilityTier);
+        _manualStatus = ValueFor(
+            [new(0, "Healthy", "Healthy"), new(1, "Degraded", "Degraded"), new(2, "Outage", "Outage")],
+            details.DirectStatus ?? "Healthy");
         _technicalOwners.Clear();
         _businessOwners.Clear();
         _selectedTags.Clear();
@@ -123,11 +141,37 @@ public partial class Inventory
             if (version != _loadVersion || !Check(owners)) return;
             _ownerOptions = owners.Value!;
         }
+        var dependencies = await Api.GetDependenciesAsync(id);
+        if (version != _loadVersion || !Check(dependencies)) return;
+        _dependencies = dependencies.Value!;
+        if (CanWrite(details))
+        {
+            var history = await Api.GetStatusHistoryAsync(id);
+            if (version != _loadVersion || !Check(history)) return;
+            _statusHistory = history.Value!;
+        }
     }
 
     private static short ValueFor(Choice[] choices, string key) =>
         choices.FirstOrDefault(choice => choice.Key == key)?.Value
         ?? throw new JsonException($"Unknown inventory value: {key}");
+    private static short LayerForKind(string kind) => kind switch
+    {
+        "TechComponent" => 1,
+        "UserApplication" or "AutomatedProcess" or "ManualProcess" => 2,
+        "BusinessService" or "BusinessCapability" => 3,
+        _ => throw new JsonException($"Unknown inventory kind: {kind}")
+    };
+    private IEnumerable<NodeReferenceResponse> UpstreamOptions(short consumerKind, Guid? consumerId) =>
+        _nodes.Where(node => node.Id != consumerId && LayerForKind(node.NodeKind) <=
+            LayerForKind(Kinds.Single(choice => choice.Value == consumerKind).Key));
+    private static string ApprovalLabel(short status) => status switch
+    {
+        0 => "Proposed",
+        1 => "Approved",
+        2 => "Flagged for review",
+        _ => "Unknown approval"
+    };
     private static bool CanWrite(NodeDetailsResponse detail) => detail.AccessLevel is "Write" or "Owner";
     private string KindLabel(string kind)
     {
@@ -177,7 +221,8 @@ public partial class Inventory
         var group = _options?.Groups.FirstOrDefault(group => group.Id == _newGroup);
         if (org is null || (!_isAdmin && group is null) || (group is not null && group.OrgUnitId != org.Id))
         { _error = "Select an authorized organization and owning group."; return; }
-        var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment, 1, _newCriticality, group?.Id));
+        var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment, 1, _newCriticality, group?.Id,
+            _newUpstreamProvider, _newUpstreamSeverity, _newUpstreamRelationship));
         if (Check(response) && response.Value is not null)
             Navigation.NavigateTo($"/inventory/{response.Value.Id}");
     });
@@ -205,6 +250,79 @@ public partial class Inventory
     {
         if (_node?.Details is not { } detail || !Check(await Api.SetVisibilityAsync(detail.Id, _editVisibility, detail.RowVersion))) return;
         await RefreshAsync(detail.Id, "Visibility updated.");
+    });
+
+    private Task CreateDependencyAsync() => RunAsync(async () =>
+    {
+        if (_node?.Details is not { } detail || _selectedProvider is not Guid providerId)
+        { _error = "Select an upstream provider."; return; }
+        if (!Check(await Api.CreateDependencyAsync(detail.Id,
+            new(providerId, _dependencySeverity, _dependencyRelationship)))) return;
+        await RefreshAsync(detail.Id, "Dependency proposed for approval.");
+    });
+
+    private void BeginEditDependency(DependencyResponse dependency)
+    {
+        _editingDependency = dependency;
+        _editDependencyProvider = dependency.ProviderNodeId;
+        _editDependencySeverity = dependency.Severity;
+        _editDependencyRelationship = dependency.RelationshipType;
+        _editDependencyDirection = dependency.RequestDirection;
+        _editDependencyNotes = dependency.Notes ?? "";
+        _editDependencyProtocol = dependency.NetworkProtocol ?? "";
+        _editDependencyPort = dependency.NetworkPort;
+    }
+
+    private void CancelEditDependency() => _editingDependency = null;
+
+    private Task SaveDependencyAsync() => RunAsync(async () =>
+    {
+        if (_node?.Details is not { } detail || _editingDependency is not { } dependency ||
+            _editDependencyProvider is not Guid providerId)
+        {
+            _error = "Select an upstream provider.";
+            return;
+        }
+        var notes = string.IsNullOrWhiteSpace(_editDependencyNotes) ? null : _editDependencyNotes.Trim();
+        var networkProtocol = string.IsNullOrWhiteSpace(_editDependencyProtocol) ? null : _editDependencyProtocol.Trim();
+        var changed = dependency.ProviderNodeId != providerId ||
+            dependency.Severity != _editDependencySeverity ||
+            dependency.RelationshipType != _editDependencyRelationship ||
+            dependency.RequestDirection != _editDependencyDirection ||
+            dependency.Notes != notes || dependency.NetworkProtocol != networkProtocol ||
+            dependency.NetworkPort != _editDependencyPort;
+        var request = new UpdateDependencyRequest(dependency.RowVersion, providerId, _editDependencySeverity,
+            _editDependencyRelationship, _editDependencyDirection, _editDependencyNotes, _editDependencyProtocol,
+            _editDependencyPort);
+        if (!Check(await Api.UpdateDependencyAsync(detail.Id, dependency.Id, request))) return;
+        _editingDependency = null;
+        await RefreshAsync(detail.Id, changed
+            ? "Dependency saved and returned to Proposed for reapproval."
+            : "No dependency changes to save.");
+    });
+
+    private Task ApproveDependencyAsync(DependencyResponse dependency) => RunAsync(async () =>
+    {
+        if (!Check(await Api.SetDependencyApprovalAsync(dependency.ConsumerNodeId, dependency.Id, 1))) return;
+        await RefreshAsync(_node?.Details?.Id ?? dependency.ConsumerNodeId, "Dependency approved.");
+    });
+
+    private Task RemoveDependencyAsync(DependencyResponse dependency) => RunAsync(async () =>
+    {
+        if (!Check(await Api.RemoveDependencyAsync(dependency.ConsumerNodeId, dependency.Id))) return;
+        await RefreshAsync(_node?.Details?.Id ?? dependency.ConsumerNodeId, "Dependency removed.");
+    });
+
+    private Task SetManualStatusAsync() => RunAsync(async () =>
+    {
+        if (_node?.Details is not { } detail || !Check(await Api.SetStatusAsync(detail.Id, _manualStatus))) return;
+        await RefreshAsync(detail.Id, "Manual status updated.");
+    });
+
+    private Task ClearManualStatusAsync() => RunAsync(async () =>
+    {
+        if (_node?.Details is not { } detail || !Check(await Api.SetStatusAsync(detail.Id, null))) return;
+        await RefreshAsync(detail.Id, "Manual status cleared.");
     });
 
     private Task SaveProfileAsync() => RunAsync(async () =>

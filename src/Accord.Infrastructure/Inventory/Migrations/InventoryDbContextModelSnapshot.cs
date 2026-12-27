@@ -205,6 +205,104 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.DependencyEdge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<short>("ApprovalStatus")
+                        .HasColumnType("smallint")
+                        .HasColumnName("approval_status");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<Guid?>("EndedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ended_by_user_id");
+
+                    b.Property<int?>("NetworkPort")
+                        .HasColumnType("integer")
+                        .HasColumnName("network_port");
+
+                    b.Property<string>("NetworkProtocol")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("network_protocol");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<short>("RelationshipType")
+                        .HasColumnType("smallint")
+                        .HasColumnName("relationship_type");
+
+                    b.Property<short>("RequestDirection")
+                        .HasColumnType("smallint")
+                        .HasColumnName("request_direction");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<short>("Severity")
+                        .HasColumnType("smallint")
+                        .HasColumnName("edge_severity");
+
+                    b.Property<Guid>("SourceNodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_node_id");
+
+                    b.Property<Guid>("TargetNodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_node_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("EndedByUserId");
+
+                    b.HasIndex("SourceNodeId")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("TargetNodeId")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("SourceNodeId", "TargetNodeId", "RelationshipType")
+                        .IsUnique()
+                        .HasDatabaseName("IX_dependency_edges_active_endpoints")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.ToTable("dependency_edges", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_dependency_edges_approval", "approval_status BETWEEN 0 AND 2");
+
+                            t.HasCheckConstraint("ck_dependency_edges_direction", "request_direction BETWEEN 0 AND 3");
+
+                            t.HasCheckConstraint("ck_dependency_edges_nodes", "source_node_id <> target_node_id");
+
+                            t.HasCheckConstraint("ck_dependency_edges_port", "network_port IS NULL OR network_port BETWEEN 1 AND 65535");
+
+                            t.HasCheckConstraint("ck_dependency_edges_relationship", "relationship_type BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("ck_dependency_edges_severity", "edge_severity BETWEEN 1 AND 2");
+                        });
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.IntegrationProfile", b =>
                 {
                     b.Property<Guid>("NodeId")
@@ -497,6 +595,64 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.HasIndex("LookupOptionId");
 
                     b.ToTable("node_framework_tags", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.NodeStatus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTimeOffset?>("EffectiveTo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_to");
+
+                    b.Property<bool>("IsEffective")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_effective");
+
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("status_source");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NodeId")
+                        .IsUnique()
+                        .HasFilter("is_effective AND effective_to IS NULL");
+
+                    b.HasIndex("NodeId", "EffectiveFrom");
+
+                    b.HasIndex("NodeId", "SourceType", "SourceId")
+                        .IsUnique()
+                        .HasFilter("NOT is_effective AND effective_to IS NULL");
+
+                    b.ToTable("node_statuses", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_node_statuses_effective_source", "NOT is_effective OR status_source = 'Effective'");
+
+                            t.HasCheckConstraint("ck_node_statuses_source_type", "length(trim(status_source)) > 0");
+
+                            t.HasCheckConstraint("ck_node_statuses_status", "status BETWEEN 0 AND 2");
+                        });
                 });
 
             modelBuilder.Entity("Accord.Domain.Inventory.TaxonomyPreset", b =>
@@ -864,6 +1020,32 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.DependencyEdge", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("EndedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("SourceNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("TargetNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.IntegrationProfile", b =>
                 {
                     b.HasOne("Accord.Domain.Inventory.Node", null)
@@ -913,6 +1095,15 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.NodeStatus", b =>
+                {
                     b.HasOne("Accord.Domain.Inventory.Node", null)
                         .WithMany()
                         .HasForeignKey("NodeId")

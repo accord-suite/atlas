@@ -10,6 +10,8 @@ namespace Accord.Infrastructure.Inventory;
 public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)
 {
     public DbSet<Node> Nodes => Set<Node>();
+    public DbSet<DependencyEdge> DependencyEdges => Set<DependencyEdge>();
+    public DbSet<NodeStatus> NodeStatuses => Set<NodeStatus>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Group> Groups => Set<Group>();
@@ -137,6 +139,74 @@ internal sealed class OrgUnitConfiguration : IEntityTypeConfiguration<OrgUnit>
         entity.Property(unit => unit.ParentOrgUnitId).HasColumnName("parent_org_unit_id");
         entity.Property(unit => unit.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
         entity.HasOne<OrgUnit>().WithMany().HasForeignKey(unit => unit.ParentOrgUnitId);
+    }
+}
+
+internal sealed class DependencyEdgeConfiguration : IEntityTypeConfiguration<DependencyEdge>
+{
+    public void Configure(EntityTypeBuilder<DependencyEdge> entity)
+    {
+            entity.ToTable("dependency_edges", table =>
+            {
+                table.HasCheckConstraint("ck_dependency_edges_nodes", "source_node_id <> target_node_id");
+                table.HasCheckConstraint("ck_dependency_edges_severity", "edge_severity BETWEEN 1 AND 2");
+                table.HasCheckConstraint("ck_dependency_edges_approval", "approval_status BETWEEN 0 AND 2");
+                table.HasCheckConstraint("ck_dependency_edges_relationship", "relationship_type BETWEEN 1 AND 2");
+                table.HasCheckConstraint("ck_dependency_edges_direction", "request_direction BETWEEN 0 AND 3");
+                table.HasCheckConstraint("ck_dependency_edges_port", "network_port IS NULL OR network_port BETWEEN 1 AND 65535");
+            });
+            entity.HasKey(edge => edge.Id);
+            entity.Property(edge => edge.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(edge => edge.SourceNodeId).HasColumnName("source_node_id");
+            entity.Property(edge => edge.TargetNodeId).HasColumnName("target_node_id");
+            entity.Property(edge => edge.Severity).HasColumnName("edge_severity");
+            entity.Property(edge => edge.ApprovalStatus).HasColumnName("approval_status");
+            entity.Property(edge => edge.Notes).HasColumnName("notes");
+            entity.Property(edge => edge.CreatedByUserId).HasColumnName("created_by_user_id");
+            entity.Property(edge => edge.CreatedAt).HasColumnName("created_at");
+            entity.Property(edge => edge.RelationshipType).HasColumnName("relationship_type");
+            entity.Property(edge => edge.RequestDirection).HasColumnName("request_direction");
+            entity.Property(edge => edge.NetworkProtocol).HasColumnName("network_protocol").HasMaxLength(30);
+            entity.Property(edge => edge.NetworkPort).HasColumnName("network_port");
+            entity.Property(edge => edge.EndedAt).HasColumnName("ended_at");
+            entity.Property(edge => edge.EndedByUserId).HasColumnName("ended_by_user_id");
+            entity.Property(edge => edge.RowVersion).HasColumnName("xmin").IsRowVersion();
+            entity.HasOne<Node>().WithMany().HasForeignKey(edge => edge.SourceNodeId);
+            entity.HasOne<Node>().WithMany().HasForeignKey(edge => edge.TargetNodeId);
+            entity.HasOne<User>().WithMany().HasForeignKey(edge => edge.CreatedByUserId);
+            entity.HasOne<User>().WithMany().HasForeignKey(edge => edge.EndedByUserId);
+            entity.HasIndex(edge => edge.SourceNodeId).HasFilter("ended_at IS NULL");
+            entity.HasIndex(edge => edge.TargetNodeId).HasFilter("ended_at IS NULL");
+            entity.HasIndex(edge => new { edge.SourceNodeId, edge.TargetNodeId, edge.RelationshipType })
+                .HasDatabaseName("IX_dependency_edges_active_endpoints").IsUnique().HasFilter("ended_at IS NULL");
+    }
+}
+
+internal sealed class NodeStatusConfiguration : IEntityTypeConfiguration<NodeStatus>
+{
+    public void Configure(EntityTypeBuilder<NodeStatus> entity)
+    {
+            entity.ToTable("node_statuses", table =>
+            {
+                table.HasCheckConstraint("ck_node_statuses_status", "status BETWEEN 0 AND 2");
+                table.HasCheckConstraint("ck_node_statuses_source_type", "length(trim(status_source)) > 0");
+                table.HasCheckConstraint("ck_node_statuses_effective_source", "NOT is_effective OR status_source = 'Effective'");
+            });
+            entity.HasKey(status => status.Id);
+            entity.Property(status => status.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(status => status.NodeId).HasColumnName("node_id");
+            entity.Property(status => status.Status).HasColumnName("status");
+            entity.Property(status => status.SourceType).HasColumnName("status_source").HasMaxLength(40).IsRequired();
+            entity.Property(status => status.SourceId).HasColumnName("source_id");
+            entity.Property(status => status.IsEffective).HasColumnName("is_effective");
+            entity.Property(status => status.EffectiveFrom).HasColumnName("effective_from");
+            entity.Property(status => status.EffectiveTo).HasColumnName("effective_to");
+            entity.HasOne<Node>().WithMany().HasForeignKey(status => status.NodeId);
+            entity.HasIndex(status => new { status.NodeId, status.EffectiveFrom });
+            entity.HasIndex(status => status.NodeId).IsUnique()
+                .HasFilter("is_effective AND effective_to IS NULL");
+            entity.HasIndex(status => new { status.NodeId, status.SourceType, status.SourceId }).IsUnique()
+                .HasFilter("NOT is_effective AND effective_to IS NULL");
     }
 }
 

@@ -5,7 +5,7 @@ namespace Accord.Shared.Inventory;
 public sealed record NodeReferenceResponse(Guid Id, string Name, string NodeKind, string? EffectiveStatus);
 
 public sealed record NodeDetailsResponse(
-    Guid Id, string Name, string NodeKind, string? EffectiveStatus, Guid OrgUnitId,
+    Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus, Guid OrgUnitId,
     string Environment, string LifecycleStage, string CriticalityTier, string VisibilityTier,
     string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,
     string? KnowledgebaseUrl, string? CodeRepoUrl, uint RowVersion, string AccessLevel,
@@ -21,13 +21,29 @@ public sealed record InventoryOptionsResponse(
     IReadOnlyList<InventoryGroupOption> Groups, IReadOnlyList<InventoryOrgOption> OrgUnits);
 public sealed record CreateNodeRequest(
     string? Name, short NodeKind, Guid OrgUnitId, short Environment, short LifecycleStage,
-    short CriticalityTier, Guid? OwnerGroupId);
+    short CriticalityTier, Guid? OwnerGroupId, Guid? UpstreamProviderId = null,
+    short UpstreamSeverity = 1, short UpstreamRelationshipType = 1);
 public sealed record CreateNodeResponse(Guid Id);
 public sealed record UpdateNodeRequest(
     uint? RowVersion, string? Name, short? Environment, short? LifecycleStage, short? CriticalityTier,
     string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,
     string? KnowledgebaseUrl, string? CodeRepoUrl, IReadOnlyList<OwnerAssignment>? Owners);
 public sealed record RetireNodeRequest(uint? RowVersion);
+public sealed record DependencyResponse(
+    Guid Id, Guid ProviderNodeId, string ProviderName, string ProviderKind, Guid ConsumerNodeId,
+    string ConsumerName, string ConsumerKind, short Severity, short ApprovalStatus, short RelationshipType,
+    short RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort, uint RowVersion);
+public sealed record CreateDependencyResponse(Guid Id);
+public sealed record CreateDependencyRequest(
+    Guid ProviderNodeId, short Severity = 1, short RelationshipType = 1, short RequestDirection = 0,
+    string? Notes = null, string? NetworkProtocol = null, int? NetworkPort = null);
+public sealed record UpdateDependencyRequest(
+    uint? RowVersion, Guid? ProviderNodeId, short? Severity, short? RelationshipType,
+    short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort);
+public sealed record UpdateDependencyApprovalRequest(short ApprovalStatus);
+public sealed record SetNodeStatusRequest(short? Status);
+public sealed record NodeStatusHistoryEntry(
+    string Status, string SourceType, bool IsEffective, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo);
 public sealed record VendorOption(Guid Id, string Name);
 public sealed record CreateVendorRequest(string? Name, string? ContactName, string? ContactEmail, string? Notes);
 public sealed record CreateVendorResponse(Guid Id);

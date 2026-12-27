@@ -14,7 +14,8 @@ public sealed record NodeReadResult(NodeReferenceResponse? Reference, NodeDetail
 
 public class InventoryNodeService(
     InventoryDbContext db, NodeAuthorizationService authorization, InventoryMutationLock mutationLock,
-    InventoryAuditService audit, InventoryProfileService profiles, InventoryTaxonomyService taxonomy)
+    InventoryAuditService audit, InventoryProfileService profiles, InventoryTaxonomyService taxonomy,
+    InventoryGraphService graph)
 {
     public virtual async Task<IReadOnlyList<NodeReferenceResponse>?> ListAsync(
         ClaimsPrincipal principal, CancellationToken cancellationToken)
@@ -36,8 +37,13 @@ public class InventoryNodeService(
                                   select permission.NodeId).Any()
                            orderby node.Name, node.Id
                            select new { node.Id, node.Name, node.NodeKind }).ToListAsync(cancellationToken);
+        var nodeIds = nodes.Select(node => node.Id).ToArray();
+        var statuses = await db.NodeStatuses.AsNoTracking().Where(status => status.IsEffective &&
+                status.EffectiveTo == null && nodeIds.Contains(status.NodeId))
+            .ToDictionaryAsync(status => status.NodeId, status => status.Status, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return nodes.Select(node => new NodeReferenceResponse(node.Id, node.Name, node.NodeKind.ToString(), null)).ToArray();
+        return nodes.Select(node => new NodeReferenceResponse(node.Id, node.Name, node.NodeKind.ToString(),
+            statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString())).ToArray();
     }
 
     public virtual async Task<NodeReadResult?> GetAsync(ClaimsPrincipal principal, Guid id, CancellationToken cancellationToken)
@@ -50,7 +56,8 @@ public class InventoryNodeService(
         {
             var node = await db.Nodes.AsNoTracking().Where(item => item.Id == id)
                 .Select(item => new { item.Id, item.Name, item.NodeKind }).SingleAsync(cancellationToken);
-            result = new(new NodeReferenceResponse(node.Id, node.Name, node.NodeKind.ToString(), null), null);
+            var effective = await graph.GetEffectiveStatusAsync(id, cancellationToken);
+            result = new(new NodeReferenceResponse(node.Id, node.Name, node.NodeKind.ToString(), effective.ToString()), null);
         }
         else
         {
@@ -66,7 +73,10 @@ public class InventoryNodeService(
                                 orderby user.DisplayName
                                 select new NodeOwnerResponse(user.Id, user.DisplayName, user.Email, (short)owner.OwnerType))
                 .ToListAsync(cancellationToken);
-            result = new(null, new NodeDetailsResponse(node.Id, node.Name, node.NodeKind.ToString(), null, node.OrgUnitId,
+            var direct = await graph.GetDirectStatusAsync(id, cancellationToken);
+            var effective = await graph.GetEffectiveStatusAsync(id, cancellationToken);
+            result = new(null, new NodeDetailsResponse(node.Id, node.Name, node.NodeKind.ToString(),
+                direct.ToString(), effective.ToString(), node.OrgUnitId,
                 node.Environment.ToString(), node.LifecycleStage.ToString(), node.CriticalityTier.ToString(),
                 node.VisibilityTier.ToString(), node.PublicDisplayName, node.Description, node.ServiceUrl,
                 node.DocumentationUrl, node.KnowledgebaseUrl, node.CodeRepoUrl, node.RowVersion, access.Value.ToString(), owners,
@@ -86,7 +96,9 @@ public class InventoryNodeService(
         if (!Enum.IsDefined(typeof(NodeKind), request.NodeKind) ||
             !Enum.IsDefined(typeof(EnvironmentType), request.Environment) ||
             !Enum.IsDefined(typeof(LifecycleStage), request.LifecycleStage) ||
-            !Enum.IsDefined(typeof(CriticalityTier), request.CriticalityTier))
+            !Enum.IsDefined(typeof(CriticalityTier), request.CriticalityTier) ||
+            !Enum.IsDefined(typeof(DependencySeverity), request.UpstreamSeverity) ||
+            !Enum.IsDefined(typeof(DependencyRelationshipType), request.UpstreamRelationshipType))
             return new(InventoryResultCode.Invalid, "Select valid node attributes.");
         var kind = (NodeKind)request.NodeKind;
         var layer = kind switch
@@ -117,6 +129,17 @@ public class InventoryNodeService(
             db.NodeGroupPermissions.Add(new NodeGroupPermission { NodeId = node.Id, GroupId = ownerGroupId, AccessLevel = NodeAccessLevel.Owner });
         await audit.RecordAsync(principal, node.Id, "node.create", cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (request.UpstreamProviderId is Guid providerId)
+        {
+            var dependency = await graph.CreateForNewNodeAsync(principal, node.Id,
+                new CreateDependencyRequest(providerId, request.UpstreamSeverity, request.UpstreamRelationshipType),
+                cancellationToken);
+            if (dependency.Code != InventoryResultCode.Success) return dependency;
+        }
+        else
+        {
+            await graph.RecomputeStatusesAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success, Id: node.Id);
     }
@@ -176,6 +199,9 @@ public class InventoryNodeService(
         if (access < NodeAccessLevel.Owner && (node.LifecycleStage == LifecycleStage.Retired ||
             request.LifecycleStage.Value == (short)LifecycleStage.Retired))
             return new(InventoryResultCode.Forbidden, "Owner access is required to change retirement.");
+        if (request.LifecycleStage.Value == (short)LifecycleStage.Retired &&
+            node.LifecycleStage != LifecycleStage.Retired && await graph.HasActiveDependenciesAsync(id, cancellationToken))
+            return new(InventoryResultCode.Conflict, "Remove active dependencies before retiring this node.");
         var userIds = request.Owners.Select(owner => owner.UserId).Distinct().ToArray();
         if (await db.Users.CountAsync(user => userIds.Contains(user.Id), cancellationToken) != userIds.Length)
             return new(InventoryResultCode.Invalid, "Select active owners.");
@@ -215,6 +241,8 @@ public class InventoryNodeService(
         var node = await db.Nodes.SingleAsync(item => item.Id == id, cancellationToken);
         if (node.RowVersion != request.RowVersion.Value)
             return new(InventoryResultCode.Conflict, "This node changed. Reload it before retiring.");
+        if (await graph.HasActiveDependenciesAsync(id, cancellationToken))
+            return new(InventoryResultCode.Conflict, "Remove active dependencies before retiring this node.");
         node.LifecycleStage = LifecycleStage.Retired;
         node.UpdatedAt = DateTimeOffset.UtcNow;
         await audit.RecordAsync(principal, id, "node.retire", cancellationToken);

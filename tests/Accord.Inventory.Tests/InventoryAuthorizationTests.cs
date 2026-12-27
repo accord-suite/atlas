@@ -22,13 +22,22 @@ public sealed class InventoryAuthorizationTests
     private static ClaimsPrincipal Principal(string subject, string role = "FederatedPartner") =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, subject), new Claim(ClaimTypes.Role, role)], "test"));
 
-    private static InventoryNodeService Nodes(InventoryDbContext db) =>
-        new(db, new NodeAuthorizationService(db), new InventoryMutationLock(db),
-            new InventoryAuditService(db, new NodeAuthorizationService(db)),
-            new InventoryProfileService(db, new NodeAuthorizationService(db), new InventoryMutationLock(db),
-                new InventoryAuditService(db, new NodeAuthorizationService(db))),
-            new InventoryTaxonomyService(db, new NodeAuthorizationService(db), new InventoryMutationLock(db),
-                new InventoryAuditService(db, new NodeAuthorizationService(db))));
+    private static InventoryNodeService Nodes(InventoryDbContext db)
+    {
+        var authorization = new NodeAuthorizationService(db);
+        var mutationLock = new InventoryMutationLock(db);
+        var audit = new InventoryAuditService(db, authorization);
+        var graph = new InventoryGraphService(db, authorization, mutationLock, audit);
+        return new(db, authorization, mutationLock, audit,
+            new InventoryProfileService(db, authorization, mutationLock, audit),
+            new InventoryTaxonomyService(db, authorization, mutationLock, audit), graph);
+    }
+
+    private static InventoryGraphService Graph(InventoryDbContext db)
+    {
+        var authorization = new NodeAuthorizationService(db);
+        return new(db, authorization, new InventoryMutationLock(db), new InventoryAuditService(db, authorization));
+    }
 
     [Fact]
     public async Task GrantsAccumulateAndRevocationsImmediatelyRemoveAccess()
@@ -320,6 +329,226 @@ public sealed class InventoryAuthorizationTests
         var results = await Task.WhenAll(
             Nodes(first).UpdateAsync(principal, node.Id, request, default),
             Nodes(second).UpdateAsync(principal, node.Id, request with { Name = "Second" }, default));
+        Assert.Single(results, result => result.Code == InventoryResultCode.Success);
+        Assert.Single(results, result => result.Code == InventoryResultCode.Conflict);
+    }
+
+    [Fact]
+    public async Task DependencyApprovalAndOverlappingStatusSourcesPropagateAndRetainHistory()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Graph status test" };
+        var admin = new User { DisplayName = "Graph administrator", ExternalSubjectId = subject };
+        var provider = NewNode(org.Id);
+        var consumer = NewNode(org.Id);
+        consumer.Name = "Consumer";
+        db.AddRange(org, admin, provider, consumer);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var principal = Principal(subject, "SystemAdmin");
+        var graph = Graph(db);
+        var nodes = Nodes(db);
+        var created = await graph.CreateAsync(principal, consumer.Id,
+            new(provider.Id, (short)DependencySeverity.Soft), default);
+        Assert.Equal(InventoryResultCode.Success, created.Code);
+        var pendingEdges = await graph.ListForNodeAsync(principal, consumer.Id, default);
+        Assert.NotNull(pendingEdges);
+        Assert.Equal((short)DependencyApprovalStatus.ProposedByDept, Assert.Single(pendingEdges).ApprovalStatus);
+
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, provider.Id, "Manual", Guid.Empty,
+                (short)HealthStatus.Outage, default)).Code);
+        Assert.Equal("Healthy", (await nodes.GetAsync(principal, consumer.Id, default))!.Details!.EffectiveStatus);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetApprovalAsync(principal, consumer.Id, created.Id!.Value,
+                (short)DependencyApprovalStatus.Approved, default)).Code);
+        Assert.Equal("Degraded", (await nodes.GetAsync(principal, consumer.Id, default))!.Details!.EffectiveStatus);
+
+        var secondSource = Guid.NewGuid();
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, provider.Id, "Outage", secondSource,
+                (short)HealthStatus.Outage, default)).Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, provider.Id, "Manual", Guid.Empty, null, default)).Code);
+        Assert.Equal("Outage", (await nodes.GetAsync(principal, provider.Id, default))!.Details!.DirectStatus);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, provider.Id, "Outage", secondSource, null, default)).Code);
+        Assert.Equal("Healthy", (await nodes.GetAsync(principal, provider.Id, default))!.Details!.EffectiveStatus);
+        Assert.Equal("Healthy", (await nodes.GetAsync(principal, consumer.Id, default))!.Details!.EffectiveStatus);
+        var history = await graph.GetStatusHistoryAsync(principal, consumer.Id, default);
+        Assert.NotNull(history);
+        Assert.Contains(history, item => item.Status == "Degraded" && item.IsEffective && item.EffectiveTo is not null);
+    }
+
+    [Fact]
+    public async Task ApprovedHardAndHostedOnDependenciesPropagateFullOutage()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Hard and hosted graph test" };
+        var admin = new User { DisplayName = "Graph administrator", ExternalSubjectId = subject };
+        var provider = NewNode(org.Id);
+        var consumer = NewNode(org.Id);
+        var host = NewNode(org.Id);
+        var hosted = NewNode(org.Id);
+        consumer.Name = "Hard dependency consumer";
+        host.Name = "Hosting provider";
+        hosted.Name = "Hosted service";
+        db.AddRange(org, admin, provider, consumer, host, hosted);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var principal = Principal(subject, "SystemAdmin");
+        var graph = Graph(db);
+        var hard = await graph.CreateAsync(principal, consumer.Id,
+            new(provider.Id, (short)DependencySeverity.Hard), default);
+        var hostedOn = await graph.CreateAsync(principal, hosted.Id,
+            new(host.Id, (short)DependencySeverity.Soft, (short)DependencyRelationshipType.HostedOn), default);
+        Assert.Equal(InventoryResultCode.Success, hard.Code);
+        Assert.Equal(InventoryResultCode.Success, hostedOn.Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetApprovalAsync(principal, consumer.Id, hard.Id!.Value,
+                (short)DependencyApprovalStatus.Approved, default)).Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetApprovalAsync(principal, hosted.Id, hostedOn.Id!.Value,
+                (short)DependencyApprovalStatus.Approved, default)).Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, provider.Id, "Manual", Guid.Empty,
+                (short)HealthStatus.Outage, default)).Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, host.Id, "Manual", Guid.Empty,
+                (short)HealthStatus.Outage, default)).Code);
+
+        var nodes = Nodes(db);
+        Assert.Equal("Outage", (await nodes.GetAsync(principal, consumer.Id, default))!.Details!.EffectiveStatus);
+        Assert.Equal("Outage", (await nodes.GetAsync(principal, hosted.Id, default))!.Details!.EffectiveStatus);
+    }
+
+    [Fact]
+    public async Task EditingDependencyResetsApprovalChecksCyclesAndRejectsStaleOrUnauthorizedWrites()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Dependency edit test" };
+        var admin = new User { DisplayName = "Graph administrator", ExternalSubjectId = subject };
+        var provider = NewNode(org.Id);
+        var replacementProvider = NewNode(org.Id);
+        var consumer = NewNode(org.Id);
+        var downstream = NewNode(org.Id);
+        consumer.Name = "Consumer";
+        downstream.Name = "Downstream";
+        db.AddRange(org, admin, provider, replacementProvider, consumer, downstream);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var principal = Principal(subject, "SystemAdmin");
+        var graph = Graph(db);
+        var edge = await graph.CreateAsync(principal, consumer.Id,
+            new(provider.Id, (short)DependencySeverity.Soft), default);
+        Assert.Equal(InventoryResultCode.Success, edge.Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetApprovalAsync(principal, consumer.Id, edge.Id!.Value,
+                (short)DependencyApprovalStatus.Approved, default)).Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, provider.Id, "Manual", Guid.Empty,
+                (short)HealthStatus.Outage, default)).Code);
+        var approvedEdge = Assert.Single((await graph.ListForNodeAsync(principal, consumer.Id, default))!);
+
+        var unchanged = new UpdateDependencyRequest(approvedEdge.RowVersion, provider.Id,
+            (short)DependencySeverity.Soft, (short)DependencyRelationshipType.DependsOn,
+            (short)DependencyRequestDirection.None, "", "", null);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.UpdateAsync(principal, consumer.Id, edge.Id.Value, unchanged, default)).Code);
+        var unchangedEdge = Assert.Single((await graph.ListForNodeAsync(principal, consumer.Id, default))!);
+        Assert.Equal((short)DependencyApprovalStatus.Approved, unchangedEdge.ApprovalStatus);
+        Assert.Equal(approvedEdge.RowVersion, unchangedEdge.RowVersion);
+
+        var update = new UpdateDependencyRequest(approvedEdge.RowVersion, replacementProvider.Id,
+            (short)DependencySeverity.Hard, (short)DependencyRelationshipType.DependsOn,
+            (short)DependencyRequestDirection.None, "Updated provider", null, null);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.UpdateAsync(principal, consumer.Id, edge.Id.Value, update, default)).Code);
+        var editedEdge = Assert.Single((await graph.ListForNodeAsync(principal, consumer.Id, default))!);
+        Assert.Equal(replacementProvider.Id, editedEdge.ProviderNodeId);
+        Assert.Equal((short)DependencyApprovalStatus.ProposedByDept, editedEdge.ApprovalStatus);
+        Assert.Equal("Updated provider", editedEdge.Notes);
+        Assert.Equal("Healthy", (await Nodes(db).GetAsync(principal, consumer.Id, default))!.Details!.EffectiveStatus);
+
+        Assert.Equal(InventoryResultCode.Conflict,
+            (await graph.UpdateAsync(principal, consumer.Id, edge.Id.Value, update, default)).Code);
+        Assert.Equal(InventoryResultCode.NotFound,
+            (await graph.UpdateAsync(Principal(Guid.NewGuid().ToString()), consumer.Id, edge.Id.Value,
+                update with { RowVersion = editedEdge.RowVersion }, default)).Code);
+
+        var downstreamEdge = await graph.CreateAsync(principal, downstream.Id, new(consumer.Id), default);
+        Assert.Equal(InventoryResultCode.Success, downstreamEdge.Code);
+        var cycleUpdate = update with
+        {
+            RowVersion = editedEdge.RowVersion,
+            ProviderNodeId = downstream.Id
+        };
+        Assert.Equal(InventoryResultCode.Conflict,
+            (await graph.UpdateAsync(principal, consumer.Id, edge.Id.Value, cycleUpdate, default)).Code);
+    }
+
+    [Fact]
+    public async Task DependencyCyclesAreRejectedAndActiveEdgesBlockEveryRetirementPath()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Graph lifecycle test" };
+        var admin = new User { DisplayName = "Graph administrator", ExternalSubjectId = subject };
+        var provider = NewNode(org.Id);
+        var consumer = NewNode(org.Id);
+        consumer.Name = "Consumer";
+        db.AddRange(org, admin, provider, consumer);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var principal = Principal(subject, "SystemAdmin");
+        var graph = Graph(db);
+        var nodes = Nodes(db);
+        var edge = await graph.CreateAsync(principal, consumer.Id, new(provider.Id), default);
+        Assert.Equal(InventoryResultCode.Success, edge.Code);
+        Assert.Equal(InventoryResultCode.Conflict,
+            (await graph.CreateAsync(principal, provider.Id, new(consumer.Id), default)).Code);
+
+        var details = (await nodes.GetAsync(principal, provider.Id, default))!.Details!;
+        Assert.Equal(InventoryResultCode.Conflict,
+            (await nodes.RetireAsync(principal, provider.Id, new(details.RowVersion), default)).Code);
+        Assert.Equal(InventoryResultCode.Conflict,
+            (await nodes.UpdateAsync(principal, provider.Id,
+                new(details.RowVersion, details.Name, 1, 3, 1, null, null, null, null, null, null, []), default)).Code);
+
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.RemoveAsync(principal, consumer.Id, edge.Id!.Value, default)).Code);
+        db.ChangeTracker.Clear();
+        details = (await nodes.GetAsync(principal, provider.Id, default))!.Details!;
+        Assert.Equal(InventoryResultCode.Success,
+            (await nodes.RetireAsync(principal, provider.Id, new(details.RowVersion), default)).Code);
+    }
+
+    [Fact]
+    public async Task ConcurrentInverseDependencyWritesCannotCreateCycle()
+    {
+        await using var setup = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Concurrent graph test" };
+        var admin = new User { DisplayName = "Graph administrator", ExternalSubjectId = subject };
+        var first = NewNode(org.Id);
+        var second = NewNode(org.Id);
+        second.Name = "Second concurrent node";
+        setup.AddRange(org, admin, first, second);
+        await setup.SaveChangesAsync();
+
+        await using var left = CreateContext();
+        await using var right = CreateContext();
+        var principal = Principal(subject, "SystemAdmin");
+        var results = await Task.WhenAll(
+            Graph(left).CreateAsync(principal, second.Id, new(first.Id), default),
+            Graph(right).CreateAsync(principal, first.Id, new(second.Id), default));
         Assert.Single(results, result => result.Code == InventoryResultCode.Success);
         Assert.Single(results, result => result.Code == InventoryResultCode.Conflict);
     }

@@ -19,7 +19,7 @@ Key design decisions:
 * **Cycle-Safe DAG Enforcement:** Both application-layer validation on edge creation and `ARRAY` path tracking inside recursive CTEs prevent infinite loops.
 * **Strict Three-Tier Visibility & Security Isolation:** Visibility (`0 = Restricted`, `1 = Internal`, `2 = Public`) is enforced at the entity level via EF Core global query filters and explicit DTO projections.
 * **UUIDv7 Primary Keys:** All entities use time-ordered `uuid` primary keys generated client-side via `Guid.CreateVersion7()` in .NET 10 LTS and configured with `ValueGeneratedNever()` in EF Core.
-* **Soft Deletes Only (`deleted_at`) & `DeleteBehavior.Restrict`:** Core entities inherit `deleted_at` (`timestamptz?`) and `deleted_by_user_id` (`uuid?`). All EF Core foreign keys use `DeleteBehavior.Restrict`.
+* **Soft Deletes Only (`deleted_at`) & `DeleteBehavior.Restrict`:** Core entities use nullable `deleted_at` (`timestamptz?`) as the soft-delete state marker; `deleted_by_user_id` (`uuid?`), where stored, is audit attribution only. Ordinary lists, searches, and relationship selectors exclude deleted records. Authorized direct-by-ID detail views may include them and must visibly identify the record as deleted, including its timestamp. All EF Core foreign keys use `DeleteBehavior.Restrict`.
 
 ---
 
@@ -35,7 +35,7 @@ Key design decisions:
 
 ## 3. Core PostgreSQL Schema & EF Core Entity Definitions
 
-> **Soft Delete & Filtered Unique Indexes Note:** Core entities (`users`, `groups`, `vendors`, `outages`, `custom_field_definitions`) inherit `deleted_at` (`timestamptz?`) and `deleted_by_user_id` (`uuid?`) via a shared `SoftDeletableEntity` base class. All unique constraints across soft-deletable entities use PostgreSQL filtered unique indexes (`WHERE deleted_at IS NULL`).
+> **Soft Delete & Filtered Unique Indexes Note:** Core entities (`users`, `groups`, `vendors`, `outages`, `custom_field_definitions`) inherit `deleted_at` (`timestamptz?`) and `deleted_by_user_id` (`uuid?`) via a shared `SoftDeletableEntity` base class. `deleted_at` alone determines soft-delete state; `deleted_by_user_id` is audit attribution. Normal selection queries exclude deleted rows, while authorized direct detail lookup may include and display them. All unique constraints across soft-deletable entities use PostgreSQL filtered unique indexes (`WHERE deleted_at IS NULL`).
 
 ### 3.1 Taxonomy, Dropdown Presets & UI Labels (F-10, F-11, S-04)
 
@@ -143,7 +143,46 @@ Composite PK `(node_id, lookup_option_id)` with FKs to `nodes.id` and `lookup_op
 
 #### `dependency_edges`
 
-`id` (PK), `source_node_id` (FK, indexed), `target_node_id` (FK, indexed), `edge_severity` (`1 = Hard`, `2 = Soft`), `approval_status` (`0 = ProposedByDept`, `1 = Approved`, `2 = FlaggedForReview`), `notes`, `created_by_user_id`, `created_at`, `relationship_type` (`1 = DependsOn`, `2 = HostedOn`), `request_direction` (`0 = None`, `1 = SourceToTarget`, `2 = TargetToSource`, `3 = Bidirectional`), `network_protocol`, `network_port`.
+`source_node_id` is the provider and `target_node_id` the consumer, including
+for `HostedOn`: the hosting node is the provider and the hosted node is the
+consumer. `id` (PK), `source_node_id` (FK, indexed), `target_node_id` (FK,
+indexed), `edge_severity` (`1 = Hard`, `2 = Soft`), `approval_status`
+(`0 = ProposedByDept`, `1 = Approved`, `2 = FlaggedForReview`), `notes`,
+`created_by_user_id`, `created_at`, `relationship_type` (`1 = DependsOn`,
+`2 = HostedOn`), `request_direction` (`0 = None`, `1 = SourceToTarget`,
+`2 = TargetToSource`, `3 = Bidirectional`), `network_protocol`,
+`network_port`, `ended_at`, and `ended_by_user_id`. Edge updates use PostgreSQL's
+`xmin` system column as a row version; it is not an application-managed table
+column.
+
+Only active (`ended_at IS NULL`) edges can be traversed. Proposed and flagged
+edges are retained and participate in DAG-cycle prevention, but only Approved
+edges propagate status. Removing an edge records its end time and actor rather
+than deleting its history. The application serializes graph and retirement
+mutations with the inventory transaction advisory lock before checking for
+cycles, duplicate active edges, or active dependencies. Editing an edge checks
+the row version and returns changed definitions to Proposed, requiring
+reapproval before they propagate status.
+
+#### `node_statuses`
+
+| Column | PostgreSQL Type | Notes |
+| :--- | :--- | :--- |
+| `id` | `uuid` | PK |
+| `node_id` | `uuid` | FK → `nodes.id` |
+| `status` | `smallint` | `0 = Healthy`, `1 = Degraded`, `2 = Outage` |
+| `status_source` | `varchar(40)` | Source category; `Effective` identifies computed rows |
+| `source_id` | `uuid` | Stable source identity; manual status uses the zero UUID |
+| `is_effective` | `boolean` | Distinguishes source rows from computed effective history |
+| `effective_from / effective_to` | `timestamptz` | Half-open period; null `effective_to` is current |
+
+Each node may have multiple concurrent direct source rows, uniquely identified
+by `(node_id, status_source, source_id)`, and at most one active effective row.
+Direct status is the highest active source severity; effective status is the
+highest status propagated from the node and its reachable approved providers.
+Clearing one source leaves other sources active. Recalculation records a new
+effective history row only when the computed status changes. `Soft` edges cap
+an `Outage` at `Degraded`; `HostedOn` propagates full severity.
 
 ---
 
@@ -177,7 +216,8 @@ WITH RECURSIVE blast_radius AS (
     JOIN nodes target_n ON target_n.id = e.target_node_id
     WHERE NOT (e.target_node_id = ANY(br.visited_path))
       AND target_n.deleted_at IS NULL
-      AND br.hop_distance < 15
+      AND e.ended_at IS NULL
+      AND e.approval_status = 1
 )
 SELECT
     br.node_id,

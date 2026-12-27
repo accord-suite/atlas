@@ -19,6 +19,29 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<List<NodeReferenceResponse>>> ListAsync() =>
         SendAsync<List<NodeReferenceResponse>>(HttpMethod.Get, "api/v1/nodes", null);
 
+    public virtual Task<InventoryApiResponse<List<DependencyResponse>>> GetDependenciesAsync(Guid id) =>
+        SendAsync<List<DependencyResponse>>(HttpMethod.Get, $"api/v1/nodes/{id}/dependencies", null);
+
+    public virtual Task<InventoryApiResponse<List<NodeStatusHistoryEntry>>> GetStatusHistoryAsync(Guid id) =>
+        SendAsync<List<NodeStatusHistoryEntry>>(HttpMethod.Get, $"api/v1/nodes/{id}/status-history", null);
+
+    public virtual Task<InventoryApiResponse<CreateDependencyResponse>> CreateDependencyAsync(Guid consumerId, CreateDependencyRequest request) =>
+        SendAsync<CreateDependencyResponse>(HttpMethod.Post, $"api/v1/nodes/{consumerId}/dependencies", request);
+
+    public virtual Task<InventoryApiResponse<bool>> UpdateDependencyAsync(
+        Guid consumerId, Guid edgeId, UpdateDependencyRequest request) =>
+        SendWithoutContentAsync($"api/v1/nodes/{consumerId}/dependencies/{edgeId}/edit", request);
+
+    public virtual Task<InventoryApiResponse<bool>> SetDependencyApprovalAsync(Guid consumerId, Guid edgeId, short approvalStatus) =>
+        SendWithoutContentAsync($"api/v1/nodes/{consumerId}/dependencies/{edgeId}/approval",
+            new UpdateDependencyApprovalRequest(approvalStatus));
+
+    public virtual Task<InventoryApiResponse<bool>> RemoveDependencyAsync(Guid consumerId, Guid edgeId) =>
+        SendWithoutContentAsync($"api/v1/nodes/{consumerId}/dependencies/{edgeId}/remove", new { });
+
+    public virtual Task<InventoryApiResponse<bool>> SetStatusAsync(Guid nodeId, short? status) =>
+        SendWithoutContentAsync($"api/v1/nodes/{nodeId}/status", new SetNodeStatusRequest(status));
+
     public virtual Task<InventoryApiResponse<InventoryOptionsResponse>> GetOptionsAsync() =>
         SendAsync<InventoryOptionsResponse>(HttpMethod.Get, "api/v1/nodes/options", null);
 

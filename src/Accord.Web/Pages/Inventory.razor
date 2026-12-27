@@ -46,6 +46,19 @@
                         <option value="">@(_isAdmin ? "No group" : "Select a group")</option>
                         @foreach (var group in _options.Groups.Where(group => group.OrgUnitId == _newOrg)) { <option value="@group.Id">@group.Name</option> }
                     </select>
+                    <label for="new-upstream">Upstream provider (optional)</label>
+                    <select id="new-upstream" @bind="_newUpstreamProvider">
+                        <option value="">No upstream provider</option>
+                        @foreach (var provider in UpstreamOptions(_newKind, null)) { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
+                    </select>
+                    @if (_newUpstreamProvider is not null)
+                    {
+                        <label for="new-upstream-severity">Dependency severity</label>
+                        <select id="new-upstream-severity" @bind="_newUpstreamSeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
+                        <label for="new-upstream-relationship">Relationship</label>
+                        <select id="new-upstream-relationship" @bind="_newUpstreamRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
+                        <p>The relationship is proposed and does not affect status until approved.</p>
+                    }
                     <label for="new-environment">Environment</label>
                     <select id="new-environment" @bind="_newEnvironment">@foreach (var option in Environments) { <option value="@option.Value">@option.Label</option> }</select>
                     <label for="new-criticality">Criticality</label>
@@ -124,9 +137,97 @@
                 <p>@KindLabel(detail.NodeKind) | @detail.Environment | @detail.LifecycleStage | @detail.CriticalityTier | @detail.VisibilityTier</p>
                 <p>Effective status: @(detail.EffectiveStatus ?? "not available")</p>
                 <p>@detail.Description</p>
+                <p>Direct status: <strong>@detail.DirectStatus</strong>; effective status: <strong>@detail.EffectiveStatus</strong>.</p>
                 <h3>Owners</h3>
                 @if (detail.Owners.Count == 0) { <p>No owners assigned.</p> }
                 else { <ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
+                <h3>Dependencies</h3>
+                @if (_dependencies.Count == 0) { <p>No visible active dependencies.</p> }
+                else
+                {
+                    <ul>
+                        @foreach (var dependency in _dependencies)
+                        {
+                            <li>
+                                @dependency.ProviderName → @dependency.ConsumerName
+                                (@(dependency.RelationshipType == 2 ? "Hosted on" : "Depends on"),
+                                @(dependency.Severity == 2 ? "Soft" : "Hard"),
+                                @ApprovalLabel(dependency.ApprovalStatus))
+                                @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
+                                { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
+                                @if (CanWrite(detail) && dependency.ConsumerNodeId == detail.Id)
+                                {
+                                    <button class="secondary" @onclick="() => BeginEditDependency(dependency)" disabled="@_busy">Edit dependency</button>
+                                    <button class="secondary" @onclick="() => RemoveDependencyAsync(dependency)" disabled="@_busy">Remove dependency</button>
+                                }
+                                @if (_editingDependency?.Id == dependency.Id)
+                                {
+                                    <form @onsubmit="SaveDependencyAsync" @onsubmit:preventDefault>
+                                        <label for="edit-dependency-provider">Upstream provider</label>
+                                        <select id="edit-dependency-provider" @bind="_editDependencyProvider" required>
+                                            <option value="">Select a provider</option>
+                                            @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
+                                            { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
+                                        </select>
+                                        <label for="edit-dependency-severity">Severity</label>
+                                        <select id="edit-dependency-severity" @bind="_editDependencySeverity">
+                                            <option value="1">Hard</option><option value="2">Soft</option>
+                                        </select>
+                                        <label for="edit-dependency-relationship">Relationship</label>
+                                        <select id="edit-dependency-relationship" @bind="_editDependencyRelationship">
+                                            <option value="1">Depends on</option><option value="2">Hosted on</option>
+                                        </select>
+                                        <label for="edit-dependency-direction">Request direction</label>
+                                        <select id="edit-dependency-direction" @bind="_editDependencyDirection">
+                                            <option value="0">None</option><option value="1">Provider to consumer</option>
+                                            <option value="2">Consumer to provider</option><option value="3">Bidirectional</option>
+                                        </select>
+                                        <label for="edit-dependency-notes">Notes</label>
+                                        <textarea id="edit-dependency-notes" @bind="_editDependencyNotes" maxlength="4000"></textarea>
+                                        <label for="edit-dependency-protocol">Network protocol</label>
+                                        <input id="edit-dependency-protocol" @bind="_editDependencyProtocol" maxlength="30" />
+                                        <label for="edit-dependency-port">Network port</label>
+                                        <input id="edit-dependency-port" type="number" min="1" max="65535" @bind="_editDependencyPort" />
+                                        <p>Changes to a relationship return it to Proposed for reapproval.</p>
+                                        <button type="submit" disabled="@_busy">Save dependency</button>
+                                        <button type="button" class="secondary" @onclick="CancelEditDependency" disabled="@_busy">Cancel</button>
+                                    </form>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (CanWrite(detail))
+                {
+                    <form @onsubmit="CreateDependencyAsync" @onsubmit:preventDefault>
+                        <label for="upstream-provider">Upstream provider</label>
+                        <select id="upstream-provider" @bind="_selectedProvider" required>
+                            <option value="">Select a provider</option>
+                            @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
+                            { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
+                        </select>
+                        <label for="dependency-severity">Severity</label>
+                        <select id="dependency-severity" @bind="_dependencySeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
+                        <label for="dependency-relationship">Relationship</label>
+                        <select id="dependency-relationship" @bind="_dependencyRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
+                        <button type="submit" disabled="@_busy">Add dependency</button>
+                    </form>
+                    <form @onsubmit="SetManualStatusAsync" @onsubmit:preventDefault>
+                        <label for="manual-status">Manual direct status</label>
+                        <select id="manual-status" @bind="_manualStatus"><option value="0">Healthy</option><option value="1">Degraded</option><option value="2">Outage</option></select>
+                        <button type="submit" disabled="@_busy">Set status</button>
+                        <button type="button" class="secondary" @onclick="ClearManualStatusAsync" disabled="@_busy">Clear manual status</button>
+                    </form>
+                    <h4>Status history</h4>
+                    @if (_statusHistory.Count == 0) { <p>No status changes recorded.</p> }
+                    else
+                    {
+                        <ul>
+                            @foreach (var entry in _statusHistory)
+                            { <li>@entry.SourceType: @entry.Status from @entry.EffectiveFrom.ToString("u") @(entry.EffectiveTo is null ? "(current)" : $"to {entry.EffectiveTo.Value:u}")</li> }
+                        </ul>
+                    }
+                }
                 @if (CanWrite(detail))
                 {
                     <h3>Edit node</h3>

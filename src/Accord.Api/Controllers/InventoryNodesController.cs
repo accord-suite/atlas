@@ -8,7 +8,7 @@ namespace Accord.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/nodes")]
-public class InventoryNodesController(InventoryNodeService nodes) : ControllerBase
+public class InventoryNodesController(InventoryNodeService nodes, InventoryGraphService graph) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
@@ -24,6 +24,49 @@ public class InventoryNodesController(InventoryNodeService nodes) : ControllerBa
         if (result?.Reference is not null) return Ok(result.Reference);
         if (result?.Details is not null) return Ok(result.Details);
         return NotFound();
+    }
+
+    [HttpGet("{id:guid}/dependencies")]
+    public async Task<IActionResult> Dependencies(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await graph.ListForNodeAsync(User, id, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    [HttpPost("{id:guid}/dependencies")]
+    public async Task<IActionResult> CreateDependency(
+        Guid id, [FromBody] CreateDependencyRequest request, CancellationToken cancellationToken)
+    {
+        var result = await graph.CreateAsync(User, id, request, cancellationToken);
+        if (result.Code == InventoryResultCode.Success && result.Id is Guid edgeId)
+            return CreatedAtAction(nameof(Dependencies), new { id }, new CreateDependencyResponse(edgeId));
+        return Map(result);
+    }
+
+    [HttpPost("{id:guid}/dependencies/{edgeId:guid}/edit")]
+    public async Task<IActionResult> UpdateDependency(
+        Guid id, Guid edgeId, [FromBody] UpdateDependencyRequest request, CancellationToken cancellationToken) =>
+        Map(await graph.UpdateAsync(User, id, edgeId, request, cancellationToken));
+
+    [HttpPost("{id:guid}/dependencies/{edgeId:guid}/approval")]
+    public async Task<IActionResult> SetDependencyApproval(
+        Guid id, Guid edgeId, [FromBody] UpdateDependencyApprovalRequest request, CancellationToken cancellationToken) =>
+        Map(await graph.SetApprovalAsync(User, id, edgeId, request.ApprovalStatus, cancellationToken));
+
+    [HttpPost("{id:guid}/dependencies/{edgeId:guid}/remove")]
+    public async Task<IActionResult> RemoveDependency(Guid id, Guid edgeId, CancellationToken cancellationToken) =>
+        Map(await graph.RemoveAsync(User, id, edgeId, cancellationToken));
+
+    [HttpPost("{id:guid}/status")]
+    public async Task<IActionResult> SetStatus(
+        Guid id, [FromBody] SetNodeStatusRequest request, CancellationToken cancellationToken) =>
+        Map(await graph.SetStatusSourceAsync(User, id, "Manual", Guid.Empty, request.Status, cancellationToken));
+
+    [HttpGet("{id:guid}/status-history")]
+    public async Task<IActionResult> StatusHistory(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await graph.GetStatusHistoryAsync(User, id, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
     }
 
     [HttpGet("options")]

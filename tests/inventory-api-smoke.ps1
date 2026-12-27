@@ -47,7 +47,7 @@ try {
     Assert-Status $reference 200
     $stub = Read-Json $reference
     if (($stub.PSObject.Properties.Name | Sort-Object) -join ',' -ne 'effectiveStatus,id,name,nodeKind' -or
-        $null -ne $stub.effectiveStatus) { throw 'Reference response was not a sanitized stub.' }
+        $stub.effectiveStatus -ne 'Healthy') { throw 'Reference response was not a sanitized stub with current status.' }
     Assert-Status ($partner.GetAsync("/api/v1/nodes/$node/owner-options").GetAwaiter().GetResult()) 404
     Assert-Status (Post $partner "/api/v1/nodes/$node/profile" @{ rowVersion = 1; profile = @{ application = @{} } }) 403
     Assert-Status (Post $partner "/api/v1/nodes/$node/tags" @{ rowVersion = 1; optionIds = @() }) 403

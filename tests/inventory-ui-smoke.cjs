@@ -73,13 +73,46 @@ async function main() {
         await page.locator("#option-name").fill("Browser test tag");
         await page.getByRole("button", { name: "Add framework tag" }).click();
         await page.getByRole("status").filter({ hasText: "Framework option created." }).waitFor();
+        const providerId = "40000000-0000-0000-0000-000000000001";
+        const statusResult = await page.evaluate(async id => {
+            const response = await fetch(`/api/v1/nodes/${id}/status`, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: 2 })
+            });
+            return response.status;
+        }, providerId);
+        assert.equal(statusResult, 204);
         const name = `Inventory UI ${Date.now()}`;
         await page.locator("#new-name").fill(name);
         await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
         await page.locator("#new-group").selectOption("30000000-0000-0000-0000-000000000001");
+        await page.locator("#new-upstream").selectOption(providerId);
+        await page.locator("#new-upstream-severity").selectOption("2");
         await page.getByRole("button", { name: "Register node" }).click();
         await page.getByRole("heading", { name, exact: true }).waitFor();
         assert.match(await page.locator("main").innerText(), /Restricted/);
+        assert.match(await page.locator("main").innerText(), /Proposed/);
+        assert.match(await page.locator("main").innerText(), /Effective status: Healthy/);
+        await page.getByRole("button", { name: "Approve dependency" }).click();
+        await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Effective status: Degraded/);
+        assert.match(await page.locator("main").innerText(), /Effective: Degraded/);
+        await page.getByRole("button", { name: "Edit dependency" }).click();
+        await page.getByRole("button", { name: "Save dependency" }).click();
+        await page.getByRole("status").filter({ hasText: "No dependency changes to save." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Approved/);
+        assert.match(await page.locator("main").innerText(), /Effective status: Degraded/);
+        await page.getByRole("button", { name: "Edit dependency" }).click();
+        await page.locator("#edit-dependency-severity").selectOption("1");
+        await page.getByRole("button", { name: "Save dependency" }).click();
+        await page.getByRole("status").filter({ hasText: "Dependency saved and returned to Proposed for reapproval." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Proposed/);
+        assert.match(await page.locator("main").innerText(), /Effective status: Healthy/);
+        await page.getByRole("button", { name: "Approve dependency" }).click();
+        await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Effective status: Outage/);
+        await page.getByRole("button", { name: "Remove dependency" }).click();
+        await page.getByRole("status").filter({ hasText: "Dependency removed." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Effective status: Healthy/);
         await page.locator("#edit-description").fill("Inventory browser test");
         await page.getByRole("group", { name: "Technical owners" }).getByLabel("Demo partner").check();
         await page.getByRole("button", { name: "Save changes" }).click();

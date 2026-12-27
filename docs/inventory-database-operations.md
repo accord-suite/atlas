@@ -11,7 +11,8 @@ decide how, or whether, to migrate fictional demo records.
 
 The checked-in inventory scripts `006-inventory.sql`, `007-inventory-audit.sql`,
 `008-inventory-profiles.sql`, `009-inventory-taxonomy.sql`,
-`010-inventory-display-contracts.sql`, and `011-vendor-concurrency.sql` are
+`010-inventory-display-contracts.sql`, `011-vendor-concurrency.sql`, and
+`012-inventory-graph-status.sql`, and `013-inventory-dependency-concurrency.sql` are
 generated from EF Core migrations and can be applied repeatedly in that order.
 They track application in `__EFMigrationsHistory`; do not manually alter migration history. Run them
 with a DBA account authorized to create the required tables, indexes, and
@@ -43,6 +44,8 @@ dotnet ef migrations script InventoryAudit InventoryProfiles --idempotent --proj
 dotnet ef migrations script InventoryProfiles InventoryTaxonomy --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\009-inventory-taxonomy.sql
 dotnet ef migrations script InventoryTaxonomy InventoryDisplayContracts --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\010-inventory-display-contracts.sql
 dotnet ef migrations script InventoryDisplayContracts VendorConcurrency --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\011-vendor-concurrency.sql
+dotnet ef migrations script VendorConcurrency InventoryGraphAndStatus --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\012-inventory-graph-status.sql
+dotnet ef migrations script InventoryGraphAndStatus InventoryDependencyConcurrency --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\013-inventory-dependency-concurrency.sql
 ```
 
 Review the generated SQL and test both fresh installation and upgrades before
@@ -62,7 +65,7 @@ retention, and cutover with the database administrator.
 ## PostgreSQL integration tests
 
 Create a dedicated disposable PostgreSQL 16+ test database, apply
-inventory scripts `006` through `011`, and set `ConnectionStrings__InventoryTest` to
+inventory scripts `006` through `013`, and set `ConnectionStrings__InventoryTest` to
 that database. The tests create synthetic records and do not clean them up;
 never target a shared or production database.
 
@@ -71,8 +74,16 @@ dotnet test tests\Accord.Inventory.Tests\Accord.Inventory.Tests.csproj
 ```
 
 The tests cover inventory persistence and server-side authorization, including
-overlapping grants, revocation, roles, visibility, and scoped creation. For
-HTTP tests, initialize a separate disposable database with scripts `001`–`011`
+overlapping grants, revocation, roles, visibility, scoped creation, row-versioned
+dependency edits and reapproval, hard/soft/HostedOn propagation, graph approval
+and cycles, overlapping status sources and history, and retirement guards.
+The graph/status migrations were exercised both on a fresh database and
+as an upgrade preserving fixture data. Its recursive status query was measured
+on PostgreSQL 16.13 with 10,000 synthetic nodes, 90,000 approved edges in a
+10-layer DAG, and one active outage source; three query-only `EXPLAIN ANALYZE`
+runs took 14.6–19.7 ms. This is a synthetic query benchmark, not production
+capacity evidence. For HTTP tests, initialize a separate disposable database
+with scripts `001`–`013`
 and apply `tests\fixtures\inventory-personas.sql` once. Set both
 `ConnectionStrings__Demo` and `ConnectionStrings__Inventory` for the
 development API, start it, and run `tests\inventory-api-smoke.ps1`. The API
@@ -92,7 +103,7 @@ have at least Read. Internal and Public nodes grant mapped authenticated users
 at least Read; Restricted nodes require a grant or privileged role. Anonymous
 Public access is limited to the future sanitized publication workflow, not
 the inventory API. Reference responses contain only `id`, `name`, `nodeKind`,
-and `effectiveStatus`; the latter is `null` until task 4 supplies status.
+and current `effectiveStatus`.
 
 Non-admin creation requires membership in a `can_create_nodes` group in the
 target active organization. It is limited to technology and
