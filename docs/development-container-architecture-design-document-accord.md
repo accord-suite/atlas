@@ -53,7 +53,9 @@ Accord.sln
 │   ├── Accord.Shared/               # Shared DTOs, API contracts, validation rules (API + Blazor)
 │   ├── Accord.ApiClient/            # Shared typed HTTP client library (Entra api.node.write auth + Node/Edge CRUD)
 │   ├── Accord.Infrastructure/       # EF Core DbContext, Npgsql configs, migrations, recursive CTEs
+│   ├── Accord.Api.Core/             # Server-side application and authorization services
 │   ├── Accord.Api/                  # ASP.NET Core WebAPI, Entra ID auth, RBAC policies
+│   ├── Accord.Web.Core/             # Browser-side API services used by the UI
 │   ├── Accord.Web/                  # Blazor WebAssembly client, MSAL auth, Cytoscape.js interop
 │   └── Accord.Worker/               # Standalone Worker Service polling PostgreSQL control records
 ├── connectors/

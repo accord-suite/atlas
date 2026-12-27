@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Accord.Shared\Accord.Shared.csproj" />
+    <ProjectReference Include="..\Accord.Web.Core\Accord.Web.Core.csproj" />
   </ItemGroup>
 
 </Project>

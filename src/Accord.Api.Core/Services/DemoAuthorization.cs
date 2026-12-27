@@ -2,13 +2,13 @@ using System.Security.Claims;
 using Accord.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Accord.Api;
+namespace Accord.Api.Core.Services;
 
-public sealed class DemoAuthorization(DemoDbContext db)
+public class DemoAuthorization(DemoDbContext db)
 {
     public const string PartnerGroup = "partners";
 
-    public async Task<Dictionary<Guid, short>> LoadGrantsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+    public virtual async Task<Dictionary<Guid, short>> LoadGrantsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         if (!user.IsInRole("FederatedPartner")) return [];
         return await db.NodeGroupPermissions.AsNoTracking()
@@ -16,14 +16,14 @@ public sealed class DemoAuthorization(DemoDbContext db)
             .ToDictionaryAsync(permission => permission.NodeId, permission => permission.AccessLevel, cancellationToken);
     }
 
-    public static short PermissionFor(ClaimsPrincipal user, Guid nodeId, IReadOnlyDictionary<Guid, short> grants)
+    public virtual short PermissionFor(ClaimsPrincipal user, Guid nodeId, IReadOnlyDictionary<Guid, short> grants)
     {
         if (user.IsInRole("SystemAdmin")) return 4;
         if (user.IsInRole("IncidentAdmin") || user.IsInRole("ServiceDesk")) return 2;
         return user.IsInRole("FederatedPartner") && grants.TryGetValue(nodeId, out var access) ? access : (short)0;
     }
 
-    public static string AccessName(short access) => access switch
+    public virtual string AccessName(short access) => access switch
     {
         1 => "Reference",
         2 => "Read",

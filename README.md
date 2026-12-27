@@ -67,6 +67,21 @@ For the restart/persistence check, stop the application first and run
 `.\tests\persistence-smoke.ps1` with `ConnectionStrings__Demo` set. Both
 scripts create synthetic records in the dedicated demo database.
 
+For the browser regression checks, install Node.js 20+ and a Chromium-based
+browser, start the demo against a dedicated test database, then run:
+
+```powershell
+Push-Location tests
+npm ci
+npm run ui-smoke
+Pop-Location
+```
+
+The browser check uses Microsoft Edge by default. Set `ACCORD_BROWSER_CHANNEL`
+to another installed Playwright-supported channel, or `ACCORD_BROWSER_PATH`
+to a browser executable. The check creates a synthetic service and incident
+and resolves the incident.
+
 ## Safety and scope
 
 This is **not real authentication**. Anyone who can access the local machine

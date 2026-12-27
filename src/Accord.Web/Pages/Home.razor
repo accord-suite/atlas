@@ -2,58 +2,55 @@
 @page "/triage"
 @implements IAsyncDisposable
 @using Accord.Shared
-@inject HttpClient Http
-@inject IJSRuntime JS
-@inject NavigationManager Navigation
 
 <PageTitle>Accord demo</PageTitle>
 
 <header>
     <div><strong>Accord</strong> <span>Local development demo</span></div>
-    @if (session is not null)
+    @if (_session is not null)
     {
         <nav aria-label="Primary">
             <a href="/">Dashboard</a>
             <a href="/triage">Service desk triage</a>
         </nav>
-        <div>@session.Name (@session.Role) <button class="secondary" @onclick="SignOutAsync">Sign out</button></div>
+        <div>@_session.Name (@_session.Role) <button class="secondary" @onclick="SignOutAsync" disabled="@_signingOut">Sign out</button></div>
     }
 </header>
 
 <main>
     <div class="notice"><strong>Demo only.</strong> Impersonation is not authentication. Use fictional data only; demo data persists in the configured database.</div>
-    @if (error is not null)
+    @if (_error is not null)
     {
-        <div class="error" role="alert">@error</div>
+        <div class="error" role="alert">@_error</div>
     }
-    @if (loading)
+    @if (_loading)
     {
         <p>Loading...</p>
     }
-    else if (session is null)
+    else if (_session is null)
     {
         <h1>Choose a test persona</h1>
         <p>Sign in locally without Azure to explore the demo. This does not grant access to real institutional data.</p>
         <label for="persona">Persona</label>
-        <select id="persona" @bind="selectedPersona">
-            @foreach (var persona in personas)
+        <select id="persona" @bind="_selectedPersona">
+            @foreach (var persona in _personas)
             {
                 <option value="@persona.Id">@persona.Name (@persona.Role)</option>
             }
         </select>
-        <button @onclick="SignInAsync" disabled="@(personas.Count == 0)">Sign in as persona</button>
+        <button @onclick="SignInAsync" disabled="@(_personas.Count == 0 || _signingIn || _signingOut)">Sign in as persona</button>
     }
-    else if (status is not null)
+    else if (_status is not null)
     {
         @if (IsTriage)
         {
-            var filteredServices = FilterServices(status).ToList();
+            var filteredServices = FilterServices(_status).ToList();
             <h1>Service desk triage</h1>
             <p>Search demo services and compare their direct and effective statuses.</p>
             <section aria-labelledby="triage-heading">
                 <h2 id="triage-heading">Service status</h2>
                 <label for="triage-search">Search by name, kind, or status</label>
-                <input id="triage-search" type="search" @bind="triageSearch" @bind:event="oninput" />
+                <input id="triage-search" type="search" @bind="_triageSearch" @bind:event="oninput" />
                 <div class="table-container">
                     <table>
                         <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
@@ -69,21 +66,21 @@
                 {
                     <p>No services match the search.</p>
                 }
-                <button class="secondary" @onclick="() => LoadStatusAsync()">Refresh status</button>
+                <button class="secondary" @onclick="RefreshStatusAsync" disabled="@_refreshing">Refresh status</button>
             </section>
         }
         else
         {
         <h1>Service status</h1>
         <p>Incidents propagate along dependencies. Soft dependencies cap propagation at degraded.</p>
-        @if (status.OutageActive is bool exampleOutage)
+        @if (_status.OutageActive is bool exampleOutage)
         {
         <section aria-labelledby="outage-heading">
             <h2 id="outage-heading">Demo outage</h2>
             <p>Database outage: <strong>@(exampleOutage ? "Active" : "Resolved")</strong></p>
-            @if (session.Role is "SystemAdmin" or "IncidentAdmin")
+            @if (_session.Role is "SystemAdmin" or "IncidentAdmin")
             {
-                <button @onclick="ToggleOutageAsync">@(exampleOutage ? "Resolve outage" : "Declare outage")</button>
+                <button @onclick="ToggleOutageAsync" disabled="@_changingOutage">@(exampleOutage ? "Resolve outage" : "Declare outage")</button>
             }
             else
             {
@@ -93,26 +90,26 @@
         }
         <section aria-labelledby="incidents-heading">
             <h2 id="incidents-heading">Incidents</h2>
-            @if (session.Role is "SystemAdmin" or "IncidentAdmin")
+            @if (_session.Role is "SystemAdmin" or "IncidentAdmin")
             {
                 <label for="incident-title">Title</label>
-                <input id="incident-title" @bind="incidentTitle" maxlength="160" />
+                <input id="incident-title" @bind="_incidentTitle" maxlength="160" />
                 <label for="incident-service">Affected service</label>
-                <select id="incident-service" @bind="incidentNodeId">
+                <select id="incident-service" @bind="_incidentNodeId">
                     <option value="">Select service</option>
-                    @foreach (var service in status.Services)
+                    @foreach (var service in _status.Services)
                     {
                         <option value="@service.Id">@service.Name</option>
                     }
                 </select>
                 <label for="incident-severity">Severity</label>
-                <select id="incident-severity" @bind="incidentSeverity">
+                <select id="incident-severity" @bind="_incidentSeverity">
                     <option value="Degraded">Degraded</option>
                     <option value="Outage">Outage</option>
                 </select>
-                <button @onclick="AddIncidentAsync">Declare incident</button>
+                <button @onclick="AddIncidentAsync" disabled="@_addingIncident">Declare incident</button>
             }
-            @if (status.Incidents.Count == 0)
+            @if (_status.Incidents.Count == 0)
             {
                 <p>No incidents available to this persona.</p>
             }
@@ -123,7 +120,7 @@
                     <table>
                         <thead><tr><th scope="col">Incident</th><th scope="col">Service</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">State</th><th scope="col">Action</th></tr></thead>
                         <tbody>
-                            @foreach (var incident in status.Incidents)
+                            @foreach (var incident in _status.Incidents)
                             {
                                 <tr>
                                     <td>@incident.Title</td>
@@ -132,9 +129,9 @@
                                     <td>@incident.CreatedAt.ToLocalTime().ToString("g")</td>
                                     <td>@(incident.ResolvedAt is null ? "Active" : "Resolved")</td>
                                     <td>
-                                        @if (incident.ResolvedAt is null && (session.Role is "SystemAdmin" or "IncidentAdmin"))
+                                        @if (incident.ResolvedAt is null && (_session.Role is "SystemAdmin" or "IncidentAdmin"))
                                         {
-                                            <button @onclick="() => ResolveIncidentAsync(incident.Id)" aria-label="@($"Resolve {incident.Title}")">Resolve</button>
+                                            <button @onclick="() => ResolveIncidentAsync(incident.Id)" disabled="@(_resolvingIncidentIds.Contains(incident.Id) || (_addingTimelineUpdate && _timelineIncidentId == incident.Id))" aria-label="@($"Resolve {incident.Title}")">Resolve</button>
                                         }
                                     </td>
                                 </tr>
@@ -144,35 +141,35 @@
                 </div>
                 <h3>Incident timeline</h3>
                 <label for="timeline-incident">Incident</label>
-                <select id="timeline-incident" @bind="timelineIncidentId" @bind:after="ClearTimeline">
+                <select id="timeline-incident" @bind="_timelineIncidentId" @bind:after="ClearTimeline">
                     <option value="">Select incident</option>
-                    @foreach (var incident in status.Incidents)
+                    @foreach (var incident in _status.Incidents)
                     {
                         <option value="@incident.Id">@incident.Title (@(incident.ResolvedAt is null ? "Active" : "Resolved"))</option>
                     }
                 </select>
-                <button class="secondary" @onclick="LoadTimelineAsync">Load timeline</button>
-                @if (timeline is not null)
+                <button class="secondary" @onclick="LoadTimelineAsync" disabled="@(_loadingTimeline || _addingTimelineUpdate)">Load timeline</button>
+                @if (_timeline is not null)
                 {
-                    @if (timeline.Count == 0)
+                    @if (_timeline.Count == 0)
                     {
                         <p>No updates recorded.</p>
                     }
                     else
                     {
                         <ol>
-                            @foreach (var update in timeline)
+                            @foreach (var update in _timeline)
                             {
                                 <li><time datetime="@update.CreatedAt.ToString("O")">@update.CreatedAt.ToLocalTime().ToString("g")</time> — @update.CreatedBy: @update.Message</li>
                             }
                         </ol>
                     }
-                    @if ((session.Role is "SystemAdmin" or "IncidentAdmin") &&
-                         status.Incidents.Any(incident => incident.Id == timelineIncidentId && incident.ResolvedAt is null))
+                    @if ((_session.Role is "SystemAdmin" or "IncidentAdmin") &&
+                         _status.Incidents.Any(incident => incident.Id == _timelineIncidentId && incident.ResolvedAt is null))
                     {
                         <label for="timeline-message">Update</label>
-                        <textarea id="timeline-message" @bind="timelineMessage" maxlength="2000"></textarea>
-                        <button @onclick="AddTimelineUpdateAsync">Add update</button>
+                        <textarea id="timeline-message" @bind="_timelineMessage" maxlength="2000"></textarea>
+                        <button @onclick="AddTimelineUpdateAsync" disabled="@(_addingTimelineUpdate || _loadingTimeline || (_timelineIncidentId is Guid id && _resolvingIncidentIds.Contains(id)))">Add update</button>
                     }
                 }
             }
@@ -183,497 +180,92 @@
                 <table>
                     <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
                     <tbody>
-                        @foreach (var service in status.Services)
+                        @foreach (var service in _status.Services)
                         {
                             <tr><td>@service.Name</td><td>@service.Kind</td><td>@(service.DirectStatus ?? "Reference only")</td><td>@service.EffectiveStatus</td></tr>
                         }
                     </tbody>
                 </table>
             </div>
-            <button class="secondary" @onclick="() => LoadStatusAsync()">Refresh status</button>
+            <button class="secondary" @onclick="RefreshStatusAsync" disabled="@_refreshing">Refresh status</button>
         </section>
         <section aria-labelledby="dependencies-heading">
             <h2 id="dependencies-heading">Dependencies</h2>
             <p>Each dependency runs from provider to consumer.</p>
             <ul>
-                @foreach (var edge in status.Edges)
+                @foreach (var edge in _status.Edges)
                 {
                     <li>@ServiceName(edge.SourceId) → @ServiceName(edge.TargetId) (@edge.Severity)</li>
                 }
             </ul>
         </section>
-        @if (session.Role is "SystemAdmin" or "FederatedPartner")
+        @if (_session.Role is "SystemAdmin" or "FederatedPartner")
         {
             <section aria-labelledby="register-heading">
                 <h2 id="register-heading">Register demo service</h2>
                 <label for="service-name">Name</label>
-                <input id="service-name" @bind="newName" maxlength="200" />
+                <input id="service-name" @bind="_newName" maxlength="200" />
                 <label for="service-kind">Kind</label>
-                <select id="service-kind" @bind="newKind">
+                <select id="service-kind" @bind="_newKind">
                     <option value="TechComponent">Technology component</option>
                     <option value="UserApplication">User application</option>
                     <option value="AutomatedProcess">Automated process</option>
                     <option value="ManualProcess">Manual process</option>
-                    @if (session.Role == "SystemAdmin")
+                    @if (_session.Role == "SystemAdmin")
                     {
                         <option value="BusinessService">Business service</option>
                         <option value="BusinessCapability">Business capability</option>
                     }
                 </select>
-                <button @onclick="AddServiceAsync">Register service</button>
+                <button @onclick="AddServiceAsync" disabled="@_addingService">Register service</button>
             </section>
             <section aria-labelledby="link-heading">
                 <h2 id="link-heading">Add dependency</h2>
                 <label for="provider">Provider</label>
-                <select id="provider" @bind="sourceId">
+                <select id="provider" @bind="_sourceId">
                     <option value="">Select provider</option>
-                    @foreach (var service in status.Services)
+                    @foreach (var service in _status.Services)
                     {
                         <option value="@service.Id">@service.Name</option>
                     }
                 </select>
                 <label for="consumer">Consumer</label>
-                <select id="consumer" @bind="targetId">
+                <select id="consumer" @bind="_targetId">
                     <option value="">Select consumer</option>
-                    @foreach (var service in status.Services.Where(service => service.AccessLevel is "Write" or "Owner"))
+                    @foreach (var service in _status.Services.Where(service => service.AccessLevel is "Write" or "Owner"))
                     {
                         <option value="@service.Id">@service.Name</option>
                     }
                 </select>
                 <label for="severity">Dependency type</label>
-                <select id="severity" @bind="severity">
+                <select id="severity" @bind="_severity">
                     <option value="Hard">Hard</option>
                     <option value="Soft">Soft</option>
                 </select>
-                <button @onclick="AddEdgeAsync">Add dependency</button>
+                <button @onclick="AddEdgeAsync" disabled="@_addingEdge">Add dependency</button>
             </section>
             <section aria-labelledby="permissions-heading">
                 <h2 id="permissions-heading">Partner group access</h2>
                 <p>Only service owners can change the demo partner group's access. Removing your group's owner access may hide the service from you.</p>
                 <label for="permission-service">Owned service</label>
-                <select id="permission-service" @bind="permissionNodeId">
+                <select id="permission-service" @bind="_permissionNodeId">
                     <option value="">Select service</option>
-                    @foreach (var service in status.Services.Where(service => service.AccessLevel == "Owner"))
+                    @foreach (var service in _status.Services.Where(service => service.AccessLevel == "Owner"))
                     {
                         <option value="@service.Id">@service.Name</option>
                     }
                 </select>
                 <label for="permission-level">Access level</label>
-                <select id="permission-level" @bind="permissionLevel">
+                <select id="permission-level" @bind="_permissionLevel">
                     <option value="0">No access</option>
                     <option value="1">Reference</option>
                     <option value="2">Read</option>
                     <option value="3">Write</option>
                     <option value="4">Owner</option>
                 </select>
-                <button @onclick="SetPermissionAsync">Set partner access</button>
+                <button @onclick="SetPermissionAsync" disabled="@_settingPermission">Set partner access</button>
             </section>
         }
         }
     }
 </main>
-
-@code {
-    private List<DemoPersona> personas = [];
-    private string selectedPersona = "";
-    private DemoSession? session;
-    private DemoStatus? status;
-    private string? error;
-    private bool loading = true;
-    private string newName = "";
-    private string newKind = "UserApplication";
-    private Guid? sourceId;
-    private Guid? targetId;
-    private string severity = "Hard";
-    private Guid? permissionNodeId;
-    private short permissionLevel = 1;
-    private string triageSearch = "";
-    private string incidentTitle = "";
-    private Guid? incidentNodeId;
-    private string incidentSeverity = "Degraded";
-    private Guid? timelineIncidentId;
-    private List<DemoIncidentUpdateResponse>? timeline;
-    private string timelineMessage = "";
-    private readonly CancellationTokenSource pollingCancellation = new();
-    private Task? visibilityInitialization;
-    private Task? pollingTask;
-    private IJSObjectReference? visibilitySubscription;
-    private IJSObjectReference? browserModule;
-    private DotNetObjectReference<Home>? visibilityCallback;
-    private bool hidden;
-    private bool disposed;
-    private long statusRequestVersion;
-
-    private bool IsTriage => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/')
-        .Equals("triage", StringComparison.OrdinalIgnoreCase);
-    private IEnumerable<DemoService> FilterServices(DemoStatus snapshot)
-    {
-        var search = triageSearch.Trim();
-        return snapshot.Services.Where(service =>
-            service.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            service.Kind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            (service.DirectStatus?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
-            service.EffectiveStatus.Contains(search, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private string ServiceName(Guid id) => status?.Services.FirstOrDefault(service => service.Id == id)?.Name ?? "Unknown service";
-
-    protected override Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return Task.CompletedTask;
-        visibilityInitialization = InitializeVisibilityAsync();
-        return visibilityInitialization;
-    }
-
-    private async Task InitializeVisibilityAsync()
-    {
-        browserModule = await JS.InvokeAsync<IJSObjectReference>("import", "./browserUtils.js");
-        if (disposed) return;
-        visibilityCallback = DotNetObjectReference.Create(this);
-        visibilitySubscription = await browserModule.InvokeAsync<IJSObjectReference>("observeVisibility", visibilityCallback);
-        if (disposed) return;
-        hidden = await visibilitySubscription.InvokeAsync<bool>("isHidden");
-        if (!disposed) pollingTask = PollAsync(pollingCancellation.Token);
-    }
-
-    [JSInvokable]
-    public async Task OnVisibilityChanged(bool isHidden)
-    {
-        if (disposed) return;
-        hidden = isHidden;
-        if (!hidden && session is not null)
-        {
-            await LoadStatusAsync();
-            await InvokeAsync(StateHasChanged);
-        }
-    }
-
-    private async Task PollAsync(CancellationToken cancellationToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
-            {
-                await InvokeAsync(async () =>
-                {
-                    if (!hidden && session is not null)
-                    {
-                        await LoadStatusAsync(cancellationToken);
-                        StateHasChanged();
-                    }
-                });
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        disposed = true;
-        Navigation.LocationChanged -= OnLocationChanged;
-        pollingCancellation.Cancel();
-        if (visibilityInitialization is not null) await visibilityInitialization;
-        if (pollingTask is not null) await pollingTask;
-        if (visibilitySubscription is not null)
-        {
-            await visibilitySubscription.InvokeVoidAsync("dispose");
-            await visibilitySubscription.DisposeAsync();
-        }
-        visibilityCallback?.Dispose();
-        if (browserModule is not null) await browserModule.DisposeAsync();
-        pollingCancellation.Dispose();
-    }
-
-    private async Task AddServiceAsync()
-    {
-        if (await PostDemoChangeAsync("api/demo/services", new CreateDemoServiceRequest(newName, newKind)))
-            newName = "";
-    }
-
-    private async Task AddIncidentAsync()
-    {
-        if (incidentNodeId is null)
-        {
-            error = "Select an affected service.";
-            return;
-        }
-        if (await PostDemoChangeAsync("api/demo/incidents",
-            new CreateDemoIncidentRequest(incidentNodeId.Value, incidentTitle, incidentSeverity)))
-            incidentTitle = "";
-    }
-
-    private async Task ResolveIncidentAsync(Guid id)
-    {
-        await PostDemoChangeAsync($"api/demo/incidents/{id}/resolve", new { });
-    }
-
-    private void ClearTimeline()
-    {
-        timeline = null;
-        timelineMessage = "";
-    }
-
-    private void ApplyStatus(DemoStatus? updatedStatus)
-    {
-        status = updatedStatus ?? throw new System.Text.Json.JsonException("Missing status response.");
-        if (timelineIncidentId is not null && !status.Incidents.Any(incident => incident.Id == timelineIncidentId))
-        {
-            timelineIncidentId = null;
-            ClearTimeline();
-        }
-    }
-
-    private async Task LoadTimelineAsync()
-    {
-        var id = timelineIncidentId;
-        var currentSession = session;
-        if (id is null)
-        {
-            error = "Select an incident.";
-            return;
-        }
-        error = null;
-        try
-        {
-            using var response = await Http.GetAsync($"api/demo/incidents/{id}/updates");
-            if (id != timelineIncidentId || !ReferenceEquals(currentSession, session)) return;
-            if (!response.IsSuccessStatusCode)
-            {
-                timeline = null;
-                error = $"Unable to load the incident timeline (HTTP {(int)response.StatusCode}).";
-                return;
-            }
-            var updates = await response.Content.ReadFromJsonAsync<List<DemoIncidentUpdateResponse>>();
-            if (id == timelineIncidentId && ReferenceEquals(currentSession, session))
-                timeline = updates ?? throw new System.Text.Json.JsonException("Missing incident timeline.");
-        }
-        catch (HttpRequestException)
-        {
-            error = "Unable to connect to the demo server.";
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            error = "The demo server returned an unexpected incident timeline.";
-        }
-    }
-
-    private async Task AddTimelineUpdateAsync()
-    {
-        var id = timelineIncidentId;
-        var currentSession = session;
-        if (id is null) return;
-        error = null;
-        try
-        {
-            using var response = await Http.PostAsJsonAsync($"api/demo/incidents/{id}/updates", new CreateDemoIncidentUpdateRequest(timelineMessage));
-            if (!response.IsSuccessStatusCode)
-            {
-                var problem = response.Content.Headers.ContentType?.MediaType == "application/problem+json"
-                    ? await response.Content.ReadFromJsonAsync<DemoProblem>() : null;
-                error = problem?.Detail ?? $"Unable to add update (HTTP {(int)response.StatusCode}).";
-                return;
-            }
-            if (id == timelineIncidentId && ReferenceEquals(currentSession, session))
-            {
-                timelineMessage = "";
-                await LoadTimelineAsync();
-            }
-        }
-        catch (HttpRequestException)
-        {
-            error = "Unable to connect to the demo server.";
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            error = "The demo server returned an unexpected response.";
-        }
-    }
-
-    private async Task AddEdgeAsync()
-    {
-        if (sourceId is null || targetId is null)
-        {
-            error = "Select a provider and a consumer.";
-            return;
-        }
-
-        await PostDemoChangeAsync("api/demo/dependencies", new CreateDemoEdgeRequest(sourceId.Value, targetId.Value, severity));
-    }
-
-    private async Task SetPermissionAsync()
-    {
-        if (permissionNodeId is null)
-        {
-            error = "Select an owned service.";
-            return;
-        }
-        await PostDemoChangeAsync($"api/demo/services/{permissionNodeId}/partner-access",
-            new SetDemoGroupPermissionRequest(permissionLevel));
-    }
-
-    private async Task<bool> PostDemoChangeAsync<T>(string url, T request)
-    {
-        error = null;
-        try
-        {
-            using var response = await Http.PostAsJsonAsync(url, request);
-            if (!response.IsSuccessStatusCode)
-            {
-                var problem = response.Content.Headers.ContentType?.MediaType == "application/problem+json"
-                    ? await response.Content.ReadFromJsonAsync<DemoProblem>()
-                    : null;
-                error = problem?.Detail ?? $"Unable to save (HTTP {(int)response.StatusCode}).";
-                return false;
-            }
-            var updatedStatus = await response.Content.ReadFromJsonAsync<DemoStatus>();
-            statusRequestVersion++;
-            ApplyStatus(updatedStatus);
-            return true;
-        }
-        catch (HttpRequestException)
-        {
-            error = "Unable to connect to the demo server.";
-            return false;
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            error = "The demo server returned an unexpected response.";
-            return false;
-        }
-    }
-
-    private sealed record DemoProblem(string? Detail);
-
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) => StateHasChanged();
-
-    protected override async Task OnInitializedAsync()
-    {
-        Navigation.LocationChanged += OnLocationChanged;
-        try
-        {
-            personas = await Http.GetFromJsonAsync<List<DemoPersona>>("api/demo/personas") ?? [];
-            selectedPersona = personas.FirstOrDefault()?.Id ?? "";
-            using var response = await Http.GetAsync("api/demo/session");
-            if (response.IsSuccessStatusCode)
-            {
-                session = await response.Content.ReadFromJsonAsync<DemoSession>();
-                await LoadStatusAsync();
-            }
-            else if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized)
-            {
-                error = $"Unable to load session (HTTP {(int)response.StatusCode}).";
-            }
-        }
-        catch (HttpRequestException)
-        {
-            error = "Unable to connect to the demo server. Check that it is running and refresh the page.";
-        }
-        finally
-        {
-            loading = false;
-        }
-    }
-
-    private async Task SignInAsync()
-    {
-        error = null;
-        try
-        {
-            using var response = await Http.PostAsJsonAsync("api/demo/session", new SignInRequest(selectedPersona));
-            if (!response.IsSuccessStatusCode)
-            {
-                error = $"Sign-in failed (HTTP {(int)response.StatusCode}).";
-                return;
-            }
-            session = await response.Content.ReadFromJsonAsync<DemoSession>();
-            await LoadStatusAsync();
-        }
-        catch (HttpRequestException)
-        {
-            error = "Unable to connect to the demo server.";
-        }
-    }
-
-    private async Task SignOutAsync()
-    {
-        error = null;
-        try
-        {
-            using var response = await Http.PostAsync("api/demo/sign-out", null);
-            if (!response.IsSuccessStatusCode)
-            {
-                error = $"Sign-out failed (HTTP {(int)response.StatusCode}).";
-                return;
-            }
-            session = null;
-            status = null;
-            timelineIncidentId = null;
-            ClearTimeline();
-        }
-        catch (HttpRequestException)
-        {
-            error = "Unable to connect to the demo server.";
-        }
-    }
-
-    private async Task LoadStatusAsync(CancellationToken cancellationToken = default)
-    {
-        var currentSession = session;
-        var requestVersion = ++statusRequestVersion;
-        error = null;
-        try
-        {
-            using var response = await Http.GetAsync("api/status/summary", cancellationToken);
-            if (!ReferenceEquals(currentSession, session) || requestVersion != statusRequestVersion) return;
-            if (!response.IsSuccessStatusCode)
-            {
-                error = $"Unable to load status (HTTP {(int)response.StatusCode}).";
-                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                {
-                    session = null;
-                    timelineIncidentId = null;
-                    ClearTimeline();
-                }
-                return;
-            }
-            var updatedStatus = await response.Content.ReadFromJsonAsync<DemoStatus>(cancellationToken: cancellationToken);
-            if (ReferenceEquals(currentSession, session) && requestVersion == statusRequestVersion)
-                ApplyStatus(updatedStatus);
-        }
-        catch (HttpRequestException)
-        {
-            if (ReferenceEquals(currentSession, session) && requestVersion == statusRequestVersion)
-                error = "Unable to connect to the demo server.";
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            if (ReferenceEquals(currentSession, session) && requestVersion == statusRequestVersion)
-                error = "The demo server returned an unexpected status response.";
-        }
-    }
-
-    private async Task ToggleOutageAsync()
-    {
-        if (status is null) return;
-        error = null;
-        try
-        {
-            using var response = await Http.PostAsync(status.OutageActive == true ? "api/demo/resolve" : "api/demo/outage", null);
-            if (!response.IsSuccessStatusCode)
-            {
-                error = $"Unable to update outage (HTTP {(int)response.StatusCode}).";
-                return;
-            }
-            var updatedStatus = await response.Content.ReadFromJsonAsync<DemoStatus>();
-            statusRequestVersion++;
-            ApplyStatus(updatedStatus);
-        }
-        catch (HttpRequestException)
-        {
-            error = "Unable to connect to the demo server.";
-        }
-    }
-}

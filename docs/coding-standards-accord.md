@@ -19,7 +19,7 @@ In this document **must** denotes a standard for new code; **should** denotes a 
 * **Anemic data models + stateless DDD services:** Name and locate models by their role (domain, persistence, API contract, UI state, or options). Keep business rules, authorization, and validation inside stateless, testable services rather than embedded in entities or complex value objects.
 * **Concrete services with `virtual` methods:** Do **not** create single-implementation `IFoo` interfaces for concrete DDD services. Register concrete classes directly in DI and mark public service methods `virtual` to preserve clean mocking seams.
 * **Feature-oriented organization:** Organize code around business capabilities with explicit module boundaries and constructor-injected dependencies.
-* **Thin endpoints & UI boundaries:** Separate substantial component logic from Razor markup. WebAssembly communicates with server-side services exclusively through HTTP contracts (`Accord.Shared`).
+* **Thin endpoints & UI boundaries:** Separate substantial component logic from Razor markup. Razor components and code-behind call injected `Accord.Web.Core` services; those services own API requests using `Accord.Shared` contracts.
 * **Short-lived contexts & server-owned transactions:** Use real async I/O, pass `CancellationToken`, maintain nullable correctness, and test behavior and boundaries against real PostgreSQL.
 
 See [Section 12](#12-illustrative-code-examples) for self-contained examples.
@@ -44,13 +44,15 @@ Accord is a **modular application**. Business capabilities are developed as cohe
 | `Accord.Domain` | Anemic domain types, enums, and constants; no WebAssembly, HTTP, EF Core, or database-provider dependencies. |
 | `Accord.Shared` | Transport contracts (DTOs) and portable validation; no EF entities, server secrets, or server-only services. |
 | `Accord.Infrastructure` | Persistence (`DbContext`, EF configurations, migrations, raw SQL recursive CTEs) and integration implementations; may use `Accord.Domain`. Must not depend on Web, API endpoint code, or Worker host code. |
-| `Accord.Api` | Composition root, thin endpoint adapters, and feature application services; may use `Domain`, `Shared`, and `Infrastructure`. |
-| `Accord.Web` | Browser UI, client state, browser-safe configuration, and typed HTTP clients using `Accord.Shared` contracts. Never reference `Infrastructure` or access PostgreSQL directly. |
+| `Accord.Api.Core` | Server-side application and authorization services; may use `Domain`, `Shared`, and `Infrastructure`, but not API or browser hosts. |
+| `Accord.Api` | Composition root, thin HTTP controllers, cookies, and host configuration; uses `Accord.Api.Core` and server infrastructure. |
+| `Accord.Web.Core` | Browser-safe services in `Services` that own all calls to `Accord.Api` and exchange `Accord.Shared` contracts. Never depend on server-only projects, database access, or secrets. |
+| `Accord.Web` | Browser UI, presentation state, and browser-safe host configuration. Invoke injected `Accord.Web.Core` services for all API reads and writes; never issue HTTP requests from components or code-behind. |
 | `Accord.Worker` | Background host and job orchestration using server-side services and `Infrastructure`. Must reuse explicit server-side contracts or call the API rather than duplicating business rules. |
 | `Accord.ApiClient` and connectors | Typed HTTP integration reusing `Accord.Shared` contracts (never duplicating request/response records). The machine-to-machine `api.node.write` client-credentials flow is strictly for trusted server-side connectors, never the browser. |
 | `Accord.AppHost` and `Accord.ServiceDefaults` | .NET Aspire local host composition and shared OpenTelemetry/health/resilience defaults; neither owns business rules. |
 
-Project references must not bypass these boundaries through transitive references. Keep infrastructure details out of domain and public contract signatures. If service reuse between `Accord.Api` and `Accord.Worker` becomes substantial, extract an application project rather than making one executable host reference another.
+Project references must not bypass these boundaries through transitive references. Keep infrastructure details out of domain and public contract signatures. Reuse an appropriate server-side application library rather than making one executable host reference another.
 
 ---
 
@@ -68,17 +70,22 @@ src/
     Persistence/
       Configurations/             # EF Core mappings and constraints
       Migrations/
+  Accord.Api.Core/
+    Features/
+      Inventory/
+        InventoryService.cs       # Namespace: Accord.Api.Core.Features.Inventory
   Accord.Api/
     Features/
       Inventory/
-        InventoryEndpoints.cs     # Namespace: Accord.Api.Features.Inventory
-        InventoryService.cs       # Concrete DDD service (virtual methods)
+        InventoryController.cs    # Thin HTTP adapter
+  Accord.Web.Core/
+    Services/
+      InventoryApiService.cs     # Browser-to-API service
   Accord.Web/
     Features/
       Inventory/
         InventoryPage.razor       # Namespace: Accord.Web.Features.Inventory
         InventoryPage.razor.cs    # Code-behind when logic warrants it
-        InventoryApiClient.cs
   Accord.Worker/
     Dispatch/                     # Namespace: Accord.Worker.Dispatch
 tests/
@@ -87,7 +94,7 @@ tests/
 ```
 
 * Use **`Accord.<Project>.<Feature>`** as the namespace pattern (e.g., `Accord.Domain.Inventory`, `Accord.Api.Features.Inventory`). Do **not** force `Accord.Atlas.*` onto shared projects or non-Atlas modules (such as `Status`, `Ledger`, `Triage`, or `Pulse`).
-* Keep related files and namespaces aligned with their feature. Project-level `Models` and `Services` folders are acceptable only for small, truly shared code.
+* Keep related files and namespaces aligned with their feature. Browser API services belong in `Accord.Web.Core/Services`; other project-level `Models` and `Services` folders are appropriate only for small, truly shared code.
 
 ---
 
@@ -149,7 +156,7 @@ Do not bind incoming requests directly to EF entities or send entities to the br
 * **Thin Fluent UI wrappers:** Wrap high-churn Microsoft Fluent UI Blazor primitives (Dialogs, Toasts, DataGrids) in lightweight local components (e.g., `<AccordDialog>`, `<AccordDataGrid>`) to isolate upstream version changes.
 * **No SignalR / No WebSockets:** Internal dashboards refresh via lightweight stateless HTTP polling (`GET /api/status/summary` every 30–60 seconds and on browser tab focus via Page Visibility API). Do not introduce SignalR hubs or persistent WebSockets.
 * **Minimal isolated JS Interop:** Restrict custom JavaScript strictly to `cytoscapeInterop.js`, `layeredFlowInterop.js`, and small browser helpers (`browserUtils.js`).
-* Components call typed API clients exchanging `Accord.Shared` contracts over HTTPS. Browser code must never reference `DbContext`, connection strings, server secrets, or server-only services.
+* Put all browser-to-API request construction, sending, and response deserialization in services under `Accord.Web.Core/Services`. Register those services in DI; Razor files and their code-behind call service methods for every API read and write, never `HttpClient`, request URLs, or direct HTTP calls. Keep presentation state and interaction in `Accord.Web`. Use `Accord.Shared` contracts over HTTPS outside the local demo. Browser code must never reference `DbContext`, connection strings, server secrets, or server-only services.
 * Handle loading, empty, validation, authorization, and error states explicitly. Cancel obsolete requests when practical, avoid updating disposed components, and dispose owned subscriptions.
 * Meet WCAG 2.1 Level AA requirements (never rely on color alone for status/risk). Never rely on hidden controls or client-side role checks as authorization.
 
@@ -180,7 +187,7 @@ Do not bind incoming requests directly to EF entities or send entities to the br
 1. Identify the owning capability, its public operations, and any cross-module dependencies.
 2. Define anemic domain models and the smallest request/response contracts; decide what each audience (`Reference`, `Read`, `Internal`, `Public`) may see.
 3. Implement a focused concrete server-side service (`virtual` methods) with explicit authorization, validation, persistence, and transaction ownership.
-4. Expose a thin API adapter and a typed browser client; keep UI state and server state separate.
+4. Expose a thin API adapter and an injected browser API service in `Accord.Web.Core/Services`; keep UI state and server state separate.
 5. Register dependencies with appropriate lifetimes and validate configuration without putting secrets in the browser.
 6. Add focused unit and PostgreSQL integration tests (including negative authorization and failure cases), and update design docs if a boundary or contract changes.
 
@@ -277,25 +284,25 @@ Register `NodeReferenceService` and `NodeAuthorizationService` as scoped service
 
 ### 12.3 Call the API from Blazor WebAssembly
 
-A typed browser-side client exchanges `Accord.Shared` contracts and handles expected `404 Not Found` responses explicitly:
+A service in `Accord.Web.Core/Services` exchanges `Accord.Shared` contracts and handles expected `404 Not Found` responses explicitly:
 
 ```csharp
 using System.Net;
 using System.Net.Http.Json;
 using Accord.Shared.Inventory;
 
-namespace Accord.Web.Features.Inventory;
+namespace Accord.Web.Core.Services;
 
-public sealed class NodeReferenceApiClient
+public class NodeReferenceApiService
 {
     private readonly HttpClient _httpClient;
 
-    public NodeReferenceApiClient(HttpClient httpClient)
+    public NodeReferenceApiService(HttpClient httpClient)
     {
         _httpClient = httpClient;
     }
 
-    public async Task<NodeReferenceResponse?> GetReferenceAsync(
+    public virtual async Task<NodeReferenceResponse?> GetReferenceAsync(
         Guid nodeId,
         CancellationToken cancellationToken)
     {
@@ -316,4 +323,4 @@ public sealed class NodeReferenceApiClient
 }
 ```
 
-Register the client with the WebAssembly host's configured API base address and MSAL `BaseAddressAuthorizationMessageHandler`. The component using it must handle loading, not-found, authorization, and error states explicitly.
+Register the service with the WebAssembly host's configured API base address and, when Entra authentication is implemented, MSAL `BaseAddressAuthorizationMessageHandler`. Inject it into the component or its code-behind; the component handles loading, not-found, authorization, and error presentation explicitly.

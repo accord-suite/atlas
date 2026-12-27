@@ -35,6 +35,12 @@ try {
     Assert-Status ($admin.SendAsync($hostRequest).GetAwaiter().GetResult()) 403
     $hostRequest.Dispose()
     Assert-Status (Send-Json $admin '/api/demo/session' '{"personaId":"unknown"}') 400
+    Assert-Status (Send-Json $admin '/api/demo/session' '{') 400
+    Assert-Status (Send-Json $admin '/api/demo/session' 'null') 400
+    Assert-Status (Send-Json $admin '/api/demo/session' '') 400
+    $wrongContentType = [System.Net.Http.StringContent]::new('{}', [System.Text.Encoding]::UTF8, 'text/plain')
+    try { Assert-Status ($admin.PostAsync('/api/demo/session', $wrongContentType).GetAwaiter().GetResult()) 415 }
+    finally { $wrongContentType.Dispose() }
     Assert-Status (Send-Json $admin '/api/demo/session' '{"personaId":"admin"}') 200
     Assert-Status (Send-Json $desk '/api/demo/session' '{"personaId":"desk"}') 200
     Assert-Status (Send-Json $partner '/api/demo/session' '{"personaId":"partner"}') 200

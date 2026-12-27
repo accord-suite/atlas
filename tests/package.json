@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "ui-smoke": "node ui-smoke.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
