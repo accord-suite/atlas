@@ -11,6 +11,7 @@
 - [ ] [7. Public status and out-of-band publication](#7-public-status-and-out-of-band-publication)
 - [ ] [8. Operational views and usability](#8-operational-views-and-usability)
 - [ ] [9. Production identity and integration boundary](#9-production-identity-and-integration-boundary)
+  - [ ] Implement real Microsoft Entra ID authentication for the web app and API.
 - [ ] [10. Release hardening and deployment](#10-release-hardening-and-deployment)
 
 Mark a step complete when its exit criteria are met.
@@ -34,10 +35,10 @@ demo graph, basic restricted access, status propagation, incidents and
 updates, polling, health checks, and smoke tests. These are partial
 implementations, not the production data model or full authorization system.
 
-Keep impersonation for local development while the product is built. It is not
-authentication: the demo remains development-only, loopback-only, and limited
-to fictional data. Entra ID is deferred during feature development but is a
-release prerequisite, not an optional production alternative.
+The demo is complete; its impersonation remains available only for local
+development. It is not authentication: the demo remains development-only,
+loopback-only, and limited to fictional data. Implementing Entra ID is a tracked
+task and a release prerequisite, not an optional production alternative.
 
 Follow the [coding standards](./coding-standards-accord.md): controllers
 validate transport input, call `Accord.Api.Core` services, and map results;
@@ -149,11 +150,14 @@ polling, tab-focus refresh, and browser error states are tested.
 
 ### 9. Production identity and integration boundary
 
-Implement Entra OIDC/MSAL for interactive use and server-side validation of
-identity and privileged roles. Connect identity and group provisioning to the
-authorization model; remove or strictly isolate impersonation from deployed
-environments. Implement the versioned integration API, machine role,
-API-managed mode, and provisioning interfaces as required for adoption.
+Implement real Microsoft Entra ID authentication: configure the Blazor
+WebAssembly app to sign in and acquire API tokens using OIDC/MSAL, and
+configure the API to validate tokens and enforce privileged roles. Handle
+sign-out, expired sessions, and denied access. Connect identity and group
+provisioning to the authorization model; remove or strictly isolate
+impersonation from deployed environments. Implement the versioned integration
+API, machine role, API-managed mode, and provisioning interfaces as required
+for adoption.
 
 **Depends on:** 2-3. This work can proceed alongside 4-8 once the authorization
 contracts are stable, but must be complete before deployment or institutional
