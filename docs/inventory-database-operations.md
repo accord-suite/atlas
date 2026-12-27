@@ -1,7 +1,7 @@
 # Inventory database operations
 
-The inventory foundation is a separate EF Core model and schema, not yet
-connected to the demo API or UI. Its initial migration is additive and can be
+The inventory foundation is a separate EF Core model and schema, used by the
+inventory API but not the demo UI. Its initial migration is additive and can be
 applied to an empty database or an existing version-5 demo database. It neither
 alters nor imports `demo_*` data. A later inventory transition must explicitly
 decide how, or whether, to migrate fictional demo records.
@@ -61,7 +61,34 @@ never target a shared or production database.
 dotnet test tests\Accord.Inventory.Tests\Accord.Inventory.Tests.csproj
 ```
 
-The tests cover inventory relationships, restricted-by-default nodes,
-constraints, hard-delete rejection and foreign-key restrictions, filtered
-soft-deleted identities, and PostgreSQL optimistic concurrency. They do not
-implement or verify the later authorization and inventory UI workflows.
+The tests cover inventory persistence and server-side authorization, including
+overlapping grants, revocation, roles, visibility, and scoped creation. For
+HTTP tests, initialize a separate disposable database with scripts `001`–`006`
+and apply `tests\fixtures\inventory-personas.sql` once. Set both
+`ConnectionStrings__Demo` and `ConnectionStrings__Inventory` for the
+development API, start it, and run `tests\inventory-api-smoke.ps1`. The API
+smoke test modifies fixture records and requires a fresh fixture for each run.
+
+## Authorization boundary
+
+The development API resolves a cookie subject to an active inventory user;
+group memberships and grants are read from the database, not the cookie.
+SystemAdmin has Owner access; IncidentAdmin, ServiceDesk, and GovernanceAdmin
+have at least Read. Internal and Public nodes grant mapped authenticated users
+at least Read; Restricted nodes require a grant or privileged role. Anonymous
+Public access is limited to the future sanitized publication workflow, not
+the inventory API. Reference responses contain only `id`, `name`, `nodeKind`,
+and `effectiveStatus`; the latter is `null` until task 4 supplies status.
+
+Non-admin creation requires membership in a `can_create_nodes` group in the
+target active organization. It is limited to technology and
+application/process nodes and gives that group Owner; SystemAdmin may also
+create business-layer nodes. The current membership endpoints are restricted
+to SystemAdmin. Authorization-sensitive API writes use a shared PostgreSQL
+transaction advisory lock; future provisioning, soft-deletion, and other
+writers that change these permissions must coordinate with the same lock.
+Direct database writes that bypass it are not protected from races.
+
+The fixture and cookie personas are fictional development aids, not real
+authentication or provisioning. The API cannot be deployed or used with real
+data until production identity and authorization are integrated.

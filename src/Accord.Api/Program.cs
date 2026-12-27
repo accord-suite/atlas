@@ -3,6 +3,7 @@ using Accord.Api;
 using Accord.Api.Controllers;
 using Accord.Api.Core.Services;
 using Accord.Infrastructure;
+using Accord.Infrastructure.Inventory;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
@@ -18,12 +19,19 @@ builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 5
 var connectionString = builder.Configuration.GetConnectionString("Demo")
     ?? throw new InvalidOperationException("Set ConnectionStrings__Demo to a dedicated PostgreSQL demo database.");
 builder.Services.AddDbContext<DemoDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(
+    builder.Configuration.GetConnectionString("Inventory")
+    ?? throw new InvalidOperationException("Set ConnectionStrings__Inventory to an initialized inventory database.")));
 builder.Services.AddScoped<DemoAuthorization>();
 builder.Services.AddScoped<DemoMutationLock>();
 builder.Services.AddScoped<DemoStatusService>();
 builder.Services.AddScoped<DemoGraphService>();
 builder.Services.AddScoped<DemoIncidentService>();
 builder.Services.AddScoped<DemoSessionService>();
+builder.Services.AddScoped<NodeAuthorizationService>();
+builder.Services.AddScoped<InventoryMutationLock>();
+builder.Services.AddScoped<InventoryNodeService>();
+builder.Services.AddScoped<GroupMembershipService>();
 builder.Services.AddControllers(options =>
 {
     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;

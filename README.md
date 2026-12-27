@@ -85,13 +85,12 @@ to another installed Playwright-supported channel, or `ACCORD_BROWSER_PATH`
 to a browser executable. The check creates a synthetic service and incident
 and resolves the incident.
 
-## Inventory foundation
+## Inventory authorization
 
 The inventory foundation introduces a separate domain model and PostgreSQL
-schema. It is not yet connected to the demo UI or used for authorization; those
-workflows are subsequent steps in the development plan. The new schema is
-additive: existing `demo_*` tables and data are left unchanged and are not
-automatically imported into inventory.
+schema and an authorized inventory API. The demo UI still uses the separate
+demo data and does not provide inventory workflows; existing `demo_*` data is
+not automatically imported into inventory.
 
 An authorized DBA can apply `db-init\006-inventory.sql` to an empty dedicated
 database or a database already containing the version-5 demo schema. The script
@@ -99,6 +98,24 @@ is idempotent and does not require the demo scripts. Take and verify a backup
 first; see [inventory database operations](docs/inventory-database-operations.md)
 for upgrade, recovery, and dedicated PostgreSQL test instructions. The API
 does not apply inventory migrations at startup.
+
+To exercise inventory endpoints locally, set `ConnectionStrings__Inventory`
+to an initialized inventory database in addition to `ConnectionStrings__Demo`.
+For a **disposable fictional-data database only**, apply
+`tests\fixtures\inventory-personas.sql` once after the inventory script. The
+fixture maps the existing demo personas to inventory users and assigns the
+partner to two groups. It is not a provisioning mechanism and must not be used
+with institutional data. Start the API and run `.\tests\inventory-api-smoke.ps1`
+against a fresh fixture; the smoke test modifies its records.
+
+The authenticated `api/v1/nodes` endpoints return sanitized reference stubs
+or authorized details, create nodes, rename nodes, change visibility, and
+manage group grants. `api/v1/groups/{groupId}/members` provides SystemAdmin
+membership management. Inventory `effectiveStatus` is currently `null`:
+production status is part of development-plan task 4. Public anonymous
+publication is separate work in task 7. See
+[inventory database operations](docs/inventory-database-operations.md) for
+testing and authorization limitations.
 
 ## Safety and scope
 
@@ -111,7 +128,7 @@ data. HTTP is used only for the loopback demo.
 The demo graph and incident workflow do not implement the full inventory
 and outage requirements. The script creates separate demo tables; it is not the
 production schema, and the API never creates or migrates tables at runtime.
-Entra ID, the full multi-group and visibility-tier authorization model, production
-deployment, and the remaining requirements in `docs` are not implemented.
+Entra ID, production deployment, and the remaining requirements in `docs` are
+not implemented. Inventory authorization currently relies on demo identity.
 Production authentication and server-side authorization must be implemented
 before this application can be deployed or used with institutional data.

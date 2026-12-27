@@ -3,7 +3,7 @@
 ## Progress checklist
 
 - [x] [1. Inventory foundation](#1-inventory-foundation)
-- [ ] [2. Federated authorization and visibility](#2-federated-authorization-and-visibility)
+- [x] [2. Federated authorization and visibility](#2-federated-authorization-and-visibility)
 - [ ] [3. Inventory workflows and taxonomy](#3-inventory-workflows-and-taxonomy)
 - [ ] [4. Dependency graph and status engine](#4-dependency-graph-and-status-engine)
 - [ ] [5. Incident and maintenance workflows](#5-incident-and-maintenance-workflows)
