@@ -76,6 +76,8 @@ try {
     $status = Invoke-RestMethod 'http://127.0.0.1:5187/api/demo/incidents' -Method Post -Headers $headers -ContentType 'application/json' -Body $incidentBody -WebSession $demo
     $incident = $status.incidents | Where-Object { $_.title -eq $incidentTitle }
     if ($null -eq $incident) { throw 'Expected incident was not returned.' }
+    $updateBody = @{ message = 'Persistence test update' } | ConvertTo-Json
+    Invoke-RestMethod "http://127.0.0.1:5187/api/demo/incidents/$($incident.id)/updates" -Method Post -Headers $headers -ContentType 'application/json' -Body $updateBody -WebSession $demo | Out-Null
 
     Stop-DemoApi $process
     $process = Start-DemoApi $env:ConnectionStrings__Demo
@@ -87,6 +89,10 @@ try {
     if (-not $status.outageActive -or $persistedNode.directStatus -ne 'Degraded' -or $persistedNode.effectiveStatus -ne 'Degraded' -or
         $null -eq $persistedEdge -or $null -eq $persistedIncident) {
         throw 'The service, dependency, or active incidents did not survive the API restart.'
+    }
+    $updates = @(Invoke-RestMethod "http://127.0.0.1:5187/api/demo/incidents/$($incident.id)/updates" -WebSession $demo)
+    if ($updates.Count -ne 1 -or $updates[0].message -ne 'Persistence test update') {
+        throw 'The incident update did not survive the API restart.'
     }
     Invoke-RestMethod 'http://127.0.0.1:5187/api/demo/resolve' -Method Post -Headers $headers -WebSession $demo | Out-Null
     Invoke-RestMethod "http://127.0.0.1:5187/api/demo/incidents/$($incident.id)/resolve" -Method Post -Headers $headers -WebSession $demo | Out-Null

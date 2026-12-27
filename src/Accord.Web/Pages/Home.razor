@@ -60,7 +60,7 @@
                         <tbody>
                             @foreach (var service in filteredServices)
                             {
-                                <tr><td>@service.Name</td><td>@service.Kind</td><td>@service.DirectStatus</td><td>@service.EffectiveStatus</td></tr>
+                                <tr><td>@service.Name</td><td>@service.Kind</td><td>@(service.DirectStatus ?? "Reference only")</td><td>@service.EffectiveStatus</td></tr>
                             }
                         </tbody>
                     </table>
@@ -76,18 +76,21 @@
         {
         <h1>Service status</h1>
         <p>Incidents propagate along dependencies. Soft dependencies cap propagation at degraded.</p>
+        @if (status.OutageActive is bool exampleOutage)
+        {
         <section aria-labelledby="outage-heading">
             <h2 id="outage-heading">Demo outage</h2>
-            <p>Database outage: <strong>@(status.OutageActive ? "Active" : "Resolved")</strong></p>
+            <p>Database outage: <strong>@(exampleOutage ? "Active" : "Resolved")</strong></p>
             @if (session.Role is "SystemAdmin" or "IncidentAdmin")
             {
-                <button @onclick="ToggleOutageAsync">@(status.OutageActive ? "Resolve outage" : "Declare outage")</button>
+                <button @onclick="ToggleOutageAsync">@(exampleOutage ? "Resolve outage" : "Declare outage")</button>
             }
             else
             {
                 <p>Switch to an administrator persona to change the demo outage.</p>
             }
         </section>
+        }
         <section aria-labelledby="incidents-heading">
             <h2 id="incidents-heading">Incidents</h2>
             @if (session.Role is "SystemAdmin" or "IncidentAdmin")
@@ -111,7 +114,7 @@
             }
             @if (status.Incidents.Count == 0)
             {
-                <p>No incidents recorded.</p>
+                <p>No incidents available to this persona.</p>
             }
             else
             {
@@ -139,6 +142,39 @@
                         </tbody>
                     </table>
                 </div>
+                <h3>Incident timeline</h3>
+                <label for="timeline-incident">Incident</label>
+                <select id="timeline-incident" @bind="timelineIncidentId" @bind:after="ClearTimeline">
+                    <option value="">Select incident</option>
+                    @foreach (var incident in status.Incidents)
+                    {
+                        <option value="@incident.Id">@incident.Title (@(incident.ResolvedAt is null ? "Active" : "Resolved"))</option>
+                    }
+                </select>
+                <button class="secondary" @onclick="LoadTimelineAsync">Load timeline</button>
+                @if (timeline is not null)
+                {
+                    @if (timeline.Count == 0)
+                    {
+                        <p>No updates recorded.</p>
+                    }
+                    else
+                    {
+                        <ol>
+                            @foreach (var update in timeline)
+                            {
+                                <li><time datetime="@update.CreatedAt.ToString("O")">@update.CreatedAt.ToLocalTime().ToString("g")</time> — @update.CreatedBy: @update.Message</li>
+                            }
+                        </ol>
+                    }
+                    @if ((session.Role is "SystemAdmin" or "IncidentAdmin") &&
+                         status.Incidents.Any(incident => incident.Id == timelineIncidentId && incident.ResolvedAt is null))
+                    {
+                        <label for="timeline-message">Update</label>
+                        <textarea id="timeline-message" @bind="timelineMessage" maxlength="2000"></textarea>
+                        <button @onclick="AddTimelineUpdateAsync">Add update</button>
+                    }
+                }
             }
         </section>
         <section aria-labelledby="services-heading">
@@ -149,7 +185,7 @@
                     <tbody>
                         @foreach (var service in status.Services)
                         {
-                            <tr><td>@service.Name</td><td>@service.Kind</td><td>@service.DirectStatus</td><td>@service.EffectiveStatus</td></tr>
+                            <tr><td>@service.Name</td><td>@service.Kind</td><td>@(service.DirectStatus ?? "Reference only")</td><td>@service.EffectiveStatus</td></tr>
                         }
                     </tbody>
                 </table>
@@ -199,7 +235,7 @@
                 <label for="consumer">Consumer</label>
                 <select id="consumer" @bind="targetId">
                     <option value="">Select consumer</option>
-                    @foreach (var service in status.Services)
+                    @foreach (var service in status.Services.Where(service => service.AccessLevel is "Write" or "Owner"))
                     {
                         <option value="@service.Id">@service.Name</option>
                     }
@@ -210,6 +246,27 @@
                     <option value="Soft">Soft</option>
                 </select>
                 <button @onclick="AddEdgeAsync">Add dependency</button>
+            </section>
+            <section aria-labelledby="permissions-heading">
+                <h2 id="permissions-heading">Partner group access</h2>
+                <p>Only service owners can change the demo partner group's access. Removing your group's owner access may hide the service from you.</p>
+                <label for="permission-service">Owned service</label>
+                <select id="permission-service" @bind="permissionNodeId">
+                    <option value="">Select service</option>
+                    @foreach (var service in status.Services.Where(service => service.AccessLevel == "Owner"))
+                    {
+                        <option value="@service.Id">@service.Name</option>
+                    }
+                </select>
+                <label for="permission-level">Access level</label>
+                <select id="permission-level" @bind="permissionLevel">
+                    <option value="0">No access</option>
+                    <option value="1">Reference</option>
+                    <option value="2">Read</option>
+                    <option value="3">Write</option>
+                    <option value="4">Owner</option>
+                </select>
+                <button @onclick="SetPermissionAsync">Set partner access</button>
             </section>
         }
         }
@@ -228,10 +285,15 @@
     private Guid? sourceId;
     private Guid? targetId;
     private string severity = "Hard";
+    private Guid? permissionNodeId;
+    private short permissionLevel = 1;
     private string triageSearch = "";
     private string incidentTitle = "";
     private Guid? incidentNodeId;
     private string incidentSeverity = "Degraded";
+    private Guid? timelineIncidentId;
+    private List<DemoIncidentUpdateResponse>? timeline;
+    private string timelineMessage = "";
     private readonly CancellationTokenSource pollingCancellation = new();
     private Task? visibilityInitialization;
     private Task? pollingTask;
@@ -250,7 +312,7 @@
         return snapshot.Services.Where(service =>
             service.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
             service.Kind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            service.DirectStatus.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            (service.DirectStatus?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
             service.EffectiveStatus.Contains(search, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -348,6 +410,88 @@
         await PostDemoChangeAsync($"api/demo/incidents/{id}/resolve", new { });
     }
 
+    private void ClearTimeline()
+    {
+        timeline = null;
+        timelineMessage = "";
+    }
+
+    private void ApplyStatus(DemoStatus? updatedStatus)
+    {
+        status = updatedStatus ?? throw new System.Text.Json.JsonException("Missing status response.");
+        if (timelineIncidentId is not null && !status.Incidents.Any(incident => incident.Id == timelineIncidentId))
+        {
+            timelineIncidentId = null;
+            ClearTimeline();
+        }
+    }
+
+    private async Task LoadTimelineAsync()
+    {
+        var id = timelineIncidentId;
+        var currentSession = session;
+        if (id is null)
+        {
+            error = "Select an incident.";
+            return;
+        }
+        error = null;
+        try
+        {
+            using var response = await Http.GetAsync($"api/demo/incidents/{id}/updates");
+            if (id != timelineIncidentId || !ReferenceEquals(currentSession, session)) return;
+            if (!response.IsSuccessStatusCode)
+            {
+                timeline = null;
+                error = $"Unable to load the incident timeline (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            var updates = await response.Content.ReadFromJsonAsync<List<DemoIncidentUpdateResponse>>();
+            if (id == timelineIncidentId && ReferenceEquals(currentSession, session))
+                timeline = updates ?? throw new System.Text.Json.JsonException("Missing incident timeline.");
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to connect to the demo server.";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            error = "The demo server returned an unexpected incident timeline.";
+        }
+    }
+
+    private async Task AddTimelineUpdateAsync()
+    {
+        var id = timelineIncidentId;
+        var currentSession = session;
+        if (id is null) return;
+        error = null;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync($"api/demo/incidents/{id}/updates", new CreateDemoIncidentUpdateRequest(timelineMessage));
+            if (!response.IsSuccessStatusCode)
+            {
+                var problem = response.Content.Headers.ContentType?.MediaType == "application/problem+json"
+                    ? await response.Content.ReadFromJsonAsync<DemoProblem>() : null;
+                error = problem?.Detail ?? $"Unable to add update (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            if (id == timelineIncidentId && ReferenceEquals(currentSession, session))
+            {
+                timelineMessage = "";
+                await LoadTimelineAsync();
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to connect to the demo server.";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            error = "The demo server returned an unexpected response.";
+        }
+    }
+
     private async Task AddEdgeAsync()
     {
         if (sourceId is null || targetId is null)
@@ -355,7 +499,19 @@
             error = "Select a provider and a consumer.";
             return;
         }
+
         await PostDemoChangeAsync("api/demo/dependencies", new CreateDemoEdgeRequest(sourceId.Value, targetId.Value, severity));
+    }
+
+    private async Task SetPermissionAsync()
+    {
+        if (permissionNodeId is null)
+        {
+            error = "Select an owned service.";
+            return;
+        }
+        await PostDemoChangeAsync($"api/demo/services/{permissionNodeId}/partner-access",
+            new SetDemoGroupPermissionRequest(permissionLevel));
     }
 
     private async Task<bool> PostDemoChangeAsync<T>(string url, T request)
@@ -374,7 +530,7 @@
             }
             var updatedStatus = await response.Content.ReadFromJsonAsync<DemoStatus>();
             statusRequestVersion++;
-            status = updatedStatus;
+            ApplyStatus(updatedStatus);
             return true;
         }
         catch (HttpRequestException)
@@ -454,6 +610,8 @@
             }
             session = null;
             status = null;
+            timelineIncidentId = null;
+            ClearTimeline();
         }
         catch (HttpRequestException)
         {
@@ -473,17 +631,27 @@
             if (!response.IsSuccessStatusCode)
             {
                 error = $"Unable to load status (HTTP {(int)response.StatusCode}).";
-                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized) session = null;
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    session = null;
+                    timelineIncidentId = null;
+                    ClearTimeline();
+                }
                 return;
             }
             var updatedStatus = await response.Content.ReadFromJsonAsync<DemoStatus>(cancellationToken: cancellationToken);
             if (ReferenceEquals(currentSession, session) && requestVersion == statusRequestVersion)
-                status = updatedStatus;
+                ApplyStatus(updatedStatus);
         }
         catch (HttpRequestException)
         {
             if (ReferenceEquals(currentSession, session) && requestVersion == statusRequestVersion)
                 error = "Unable to connect to the demo server.";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            if (ReferenceEquals(currentSession, session) && requestVersion == statusRequestVersion)
+                error = "The demo server returned an unexpected status response.";
         }
     }
 
@@ -493,7 +661,7 @@
         error = null;
         try
         {
-            using var response = await Http.PostAsync(status.OutageActive ? "api/demo/resolve" : "api/demo/outage", null);
+            using var response = await Http.PostAsync(status.OutageActive == true ? "api/demo/resolve" : "api/demo/outage", null);
             if (!response.IsSuccessStatusCode)
             {
                 error = $"Unable to update outage (HTTP {(int)response.StatusCode}).";
@@ -501,7 +669,7 @@
             }
             var updatedStatus = await response.Content.ReadFromJsonAsync<DemoStatus>();
             statusRequestVersion++;
-            status = updatedStatus;
+            ApplyStatus(updatedStatus);
         }
         catch (HttpRequestException)
         {

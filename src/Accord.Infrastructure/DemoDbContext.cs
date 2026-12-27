@@ -8,6 +8,8 @@ public sealed class DemoDbContext(DbContextOptions<DemoDbContext> options) : DbC
     public DbSet<DemoDependency> Dependencies => Set<DemoDependency>();
     public DbSet<DemoSettings> Settings => Set<DemoSettings>();
     public DbSet<DemoOutage> Outages => Set<DemoOutage>();
+    public DbSet<DemoNodeGroupPermission> NodeGroupPermissions => Set<DemoNodeGroupPermission>();
+    public DbSet<DemoIncidentUpdate> IncidentUpdates => Set<DemoIncidentUpdate>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +54,26 @@ public sealed class DemoDbContext(DbContextOptions<DemoDbContext> options) : DbC
             entity.Property(outage => outage.ResolvedBy).HasColumnName("resolved_by").HasMaxLength(40);
             entity.HasOne<DemoNode>().WithMany().HasForeignKey(outage => outage.NodeId).OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<DemoNodeGroupPermission>(entity =>
+        {
+            entity.ToTable("demo_node_group_permissions");
+            entity.HasKey(permission => new { permission.NodeId, permission.GroupKey });
+            entity.Property(permission => permission.NodeId).HasColumnName("node_id");
+            entity.Property(permission => permission.GroupKey).HasColumnName("group_key").HasMaxLength(40);
+            entity.Property(permission => permission.AccessLevel).HasColumnName("access_level");
+            entity.HasOne<DemoNode>().WithMany().HasForeignKey(permission => permission.NodeId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<DemoIncidentUpdate>(entity =>
+        {
+            entity.ToTable("demo_incident_updates");
+            entity.HasKey(update => update.Id);
+            entity.Property(update => update.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(update => update.IncidentId).HasColumnName("incident_id");
+            entity.Property(update => update.Message).HasColumnName("message").HasMaxLength(2000);
+            entity.Property(update => update.CreatedAt).HasColumnName("created_at");
+            entity.Property(update => update.CreatedBy).HasColumnName("created_by").HasMaxLength(40);
+            entity.HasOne<DemoOutage>().WithMany().HasForeignKey(update => update.IncidentId).OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }
 
@@ -87,4 +109,20 @@ public sealed class DemoOutage
     public string CreatedBy { get; set; } = "";
     public DateTimeOffset? ResolvedAt { get; set; }
     public string? ResolvedBy { get; set; }
+}
+
+public sealed class DemoNodeGroupPermission
+{
+    public Guid NodeId { get; set; }
+    public string GroupKey { get; set; } = "";
+    public short AccessLevel { get; set; }
+}
+
+public sealed class DemoIncidentUpdate
+{
+    public Guid Id { get; set; }
+    public Guid IncidentId { get; set; }
+    public string Message { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
 }

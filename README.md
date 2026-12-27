@@ -15,11 +15,14 @@ script once using an account authorized to create tables:
 psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\001-demo.sql
 psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\002-demo-outages.sql
 psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\003-demo-version.sql
+psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\004-demo-rbac.sql
+psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\005-demo-incident-updates.sql
 ```
 
 If the database was already initialized with `001-demo.sql`, apply only
-`002-demo-outages.sql` and `003-demo-version.sql` once; they preserve existing
-demo data. If `002-demo-outages.sql` was already applied, apply only `003`.
+the remaining scripts once in order; they preserve existing demo data. The
+RBAC upgrade cannot infer ownership for services created before it: a demo
+SystemAdmin must explicitly grant the partner group access to those services.
 
 Set the connection string in your environment, using the credentials and port
 for that database. Do not commit credentials. Then start the API:
@@ -39,6 +42,14 @@ through the graph, capped at degraded across soft edges. Incident administrators
 can also declare and resolve overlapping degraded or outage incidents on any
 demo service. The dashboard shows all active and the 20 most recently resolved
 incidents.
+Incident administrators can add timestamped updates to active incidents;
+readers can view updates only for incidents on services they can read.
+All demo services are restricted by default. The seeded services give the demo
+partner group reference access; the partner group owns services it registers.
+Owners can manage that group's Reference, Read, Write, or Owner access. A
+reference-only response contains only the ID, name, kind, and effective status;
+creating a dependency requires reference access to its provider and write
+access to its consumer.
 The dashboard refreshes every 30 seconds while visible and immediately when
 the browser tab regains focus.
 The demo service-desk triage view at `/triage` supports searching service
@@ -67,7 +78,7 @@ data. HTTP is used only for the loopback demo.
 The demo graph and incident workflow do not implement the full inventory
 and outage requirements. The script creates separate demo tables; it is not the
 production schema, and the API never creates or migrates tables at runtime.
-Entra ID, node-level authorization, production
+Entra ID, the full multi-group and visibility-tier authorization model, production
 deployment, and the remaining requirements in `docs` are not implemented.
 Production authentication and server-side authorization must be implemented
 before this application can be deployed or used with institutional data.

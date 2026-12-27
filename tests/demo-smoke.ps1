@@ -38,6 +38,20 @@ try {
     Assert-Status (Send-Json $admin '/api/demo/session' '{"personaId":"admin"}') 200
     Assert-Status (Send-Json $desk '/api/demo/session' '{"personaId":"desk"}') 200
     Assert-Status (Send-Json $partner '/api/demo/session' '{"personaId":"partner"}') 200
+    $partnerResponse = $partner.GetAsync('/api/status/summary').GetAwaiter().GetResult()
+    Assert-Status $partnerResponse 200
+    $partnerStatus = $partnerResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    $reference = $partnerStatus.services | Where-Object { $_.name -eq 'Demo database' }
+    $edgesWithReferenceConsumer = @($partnerStatus.edges | Where-Object {
+        $edge = $_
+        $consumer = $partnerStatus.services | Where-Object { $_.id -eq $edge.targetId }
+        $null -eq $consumer.directStatus
+    })
+    if (($reference.PSObject.Properties.Name | Sort-Object) -join ',' -ne 'effectiveStatus,id,kind,name' -or
+        $partnerStatus.PSObject.Properties.Name -contains 'outageActive' -or
+        $edgesWithReferenceConsumer.Count -ne 0) {
+        throw 'Reference-only response exposed fields or relationships beyond the permitted stub.'
+    }
     $session = $desk.GetAsync('/api/demo/session').GetAwaiter().GetResult()
     Assert-Status $session 200
     if (($session.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json).role -ne 'ServiceDesk') {
@@ -66,7 +80,36 @@ try {
     $business = ($graph.services | Where-Object { $_.name -eq 'Student services' }).id
     $node1 = ($graph.services | Where-Object { $_.name -eq $name1 }).id
     $node2 = ($graph.services | Where-Object { $_.name -eq $name2 }).id
-    Assert-Status (Send-Json $admin '/api/demo/dependencies' (@{ sourceId = $catalogue; targetId = $node1; severity = 'Hard' } | ConvertTo-Json)) 200
+    if (($graph.services | Where-Object { $_.id -eq $node1 }).accessLevel -ne 'Owner') {
+        throw 'Partner-created service did not grant ownership.'
+    }
+    Assert-Status (Send-Json $partner "/api/demo/services/$catalogue/partner-access" '{"accessLevel":4}') 403
+    Assert-Status (Send-Json $partner '/api/demo/dependencies' (@{ sourceId = $node1; targetId = $portal; severity = 'Hard' } | ConvertTo-Json)) 403
+    $privateName = "Restricted service $suffix"
+    $response = Send-Json $admin '/api/demo/services' (@{ name = $privateName; kind = 'UserApplication' } | ConvertTo-Json)
+    Assert-Status $response 200
+    $adminGraph = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    $privateId = ($adminGraph.services | Where-Object { $_.name -eq $privateName }).id
+    $response = $partner.GetAsync('/api/status/summary').GetAwaiter().GetResult()
+    $partnerGraph = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (@($partnerGraph.services | Where-Object { $_.id -eq $privateId }).Count -ne 0) {
+        throw 'Restricted service leaked without a grant.'
+    }
+    Assert-Status (Send-Json $partner '/api/demo/dependencies' (@{ sourceId = $privateId; targetId = $node1; severity = 'Hard' } | ConvertTo-Json)) 403
+    Assert-Status (Send-Json $admin "/api/demo/services/$privateId/partner-access" '{"accessLevel":2}') 200
+    $response = $partner.GetAsync('/api/status/summary').GetAwaiter().GetResult()
+    $partnerGraph = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (($partnerGraph.services | Where-Object { $_.id -eq $privateId }).accessLevel -ne 'Read') {
+        throw 'Read grant did not expose the service.'
+    }
+    Assert-Status (Send-Json $partner "/api/demo/services/$privateId/partner-access" '{"accessLevel":4}') 403
+    Assert-Status (Send-Json $admin "/api/demo/services/$privateId/partner-access" '{"accessLevel":0}') 200
+    $response = $partner.GetAsync('/api/status/summary').GetAwaiter().GetResult()
+    $partnerGraph = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (@($partnerGraph.services | Where-Object { $_.id -eq $privateId }).Count -ne 0) {
+        throw 'Revoked access remained visible.'
+    }
+    Assert-Status (Send-Json $partner '/api/demo/dependencies' (@{ sourceId = $catalogue; targetId = $node1; severity = 'Hard' } | ConvertTo-Json)) 200
     $edge = @{ sourceId = $node1; targetId = $node2; severity = 'Hard' } | ConvertTo-Json
     $response = Send-Json $admin '/api/demo/dependencies' $edge
     Assert-Status $response 200
@@ -110,6 +153,18 @@ try {
     if ($degradedIncident.createdBy -ne 'admin' -or $null -ne $outageIncident.resolvedAt) {
         throw 'Incident creation metadata is incorrect.'
     }
+    $timelinePath = "/api/demo/incidents/$($degradedIncident.id)/updates"
+    Assert-Status ($partner.GetAsync($timelinePath).GetAwaiter().GetResult()) 404
+    Assert-Status (Send-Json $desk $timelinePath '{"message":"Not allowed"}') 403
+    Assert-Status (Send-Json $admin $timelinePath '{"message":"  "}') 400
+    Assert-Status (Send-Json $admin "/api/demo/incidents/$([Guid]::NewGuid())/updates" '{"message":"Unknown"}') 404
+    Assert-Status (Send-Json $admin $timelinePath '{"message":" Investigating ","createdBy":"forged"}') 204
+    $timelineResponse = $desk.GetAsync($timelinePath).GetAwaiter().GetResult()
+    Assert-Status $timelineResponse 200
+    $updates = @($timelineResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json)
+    if ($updates.Count -ne 1 -or $updates[0].message -ne 'Investigating' -or $updates[0].createdBy -ne 'admin') {
+        throw 'Incident update content or author was incorrect.'
+    }
     $response = $admin.PostAsync("/api/demo/incidents/$($outageIncident.id)/resolve", $null).GetAwaiter().GetResult()
     Assert-Status $response 200
     $status = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
@@ -123,6 +178,7 @@ try {
     Assert-Status ($desk.PostAsync("/api/demo/incidents/$($degradedIncident.id)/resolve", $null).GetAwaiter().GetResult()) 403
     $response = $admin.PostAsync("/api/demo/incidents/$($degradedIncident.id)/resolve", $null).GetAwaiter().GetResult()
     Assert-Status $response 200
+    Assert-Status (Send-Json $admin $timelinePath '{"message":"Too late"}') 409
     $status = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     if (@($status.services | Where-Object { $_.effectiveStatus -ne 'Healthy' }).Count -ne 0) {
         throw 'Services did not recover after all incidents were resolved.'

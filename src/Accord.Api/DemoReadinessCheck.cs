@@ -20,9 +20,9 @@ public sealed class DemoReadinessCheck(DemoDbContext db, ILogger<DemoReadinessCh
             var version = await db.Database.SqlQueryRaw<int>(
                 "SELECT version AS \"Value\" FROM demo_schema_version WHERE id = 1")
                 .SingleOrDefaultAsync(cancellationToken);
-            if (version != 3)
+            if (version != 5)
             {
-                logger.LogWarning("Demo database schema version {Version} does not match expected version 3.", version);
+                logger.LogWarning("Demo database schema version {Version} does not match expected version 5.", version);
                 return HealthCheckResult.Unhealthy("Demo database schema is not current.");
             }
 
@@ -30,6 +30,8 @@ public sealed class DemoReadinessCheck(DemoDbContext db, ILogger<DemoReadinessCh
             var hasSettings = await db.Settings.AnyAsync(settings => settings.Id == 1, cancellationToken);
             _ = await db.Dependencies.AnyAsync(cancellationToken);
             _ = await db.Outages.AnyAsync(cancellationToken);
+            _ = await db.NodeGroupPermissions.AnyAsync(cancellationToken);
+            _ = await db.IncidentUpdates.AnyAsync(cancellationToken);
             if (!hasDatabase || !hasSettings)
             {
                 logger.LogWarning("Demo database seed records are missing.");
