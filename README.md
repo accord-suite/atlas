@@ -5,6 +5,9 @@ demo. It is not the completed Accord product. It demonstrates local persona
 impersonation, a PostgreSQL-backed demo dependency graph, and role-gated
 incidents. Demo data is shared by local sessions and persists between restarts.
 
+See the [development plan](docs/development-plan.md) for the proposed order
+of remaining work and release prerequisites.
+
 ## Run
 
 Install the .NET 10 SDK (or a newer SDK able to target .NET 10) and PostgreSQL
