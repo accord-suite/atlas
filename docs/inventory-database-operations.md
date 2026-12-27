@@ -1,25 +1,29 @@
 # Inventory database operations
 
 The inventory foundation is a separate EF Core model and schema, used by the
-inventory API but not the demo UI. Its initial migration is additive and can be
-applied to an empty database or an existing version-5 demo database. It neither
+inventory API and inventory UI but not the demo dashboard. Its initial
+migration is additive and can be applied to an empty database or an existing
+version-5 demo database. It neither
 alters nor imports `demo_*` data. A later inventory transition must explicitly
 decide how, or whether, to migrate fictional demo records.
 
 ## Deployment
 
-The checked-in [inventory script](../db-init/006-inventory.sql) is generated
-from the EF Core migration and can be applied repeatedly. It tracks application
-in `__EFMigrationsHistory`; do not manually alter migration history. Run it
+The checked-in inventory scripts `006-inventory.sql`, `007-inventory-audit.sql`,
+`008-inventory-profiles.sql`, `009-inventory-taxonomy.sql`,
+`010-inventory-display-contracts.sql`, and `011-vendor-concurrency.sql` are
+generated from EF Core migrations and can be applied repeatedly in that order.
+They track application in `__EFMigrationsHistory`; do not manually alter migration history. Run them
 with a DBA account authorized to create the required tables, indexes, and
 constraints. The runtime account must not run schema changes.
 
 1. Stop or coordinate writes and take a verified backup before an upgrade.
 2. Check for existing conflicting inventory tables or migration history;
    this initial migration assumes the inventory tables do not already exist.
-3. Run `psql -v ON_ERROR_STOP=1 -f db-init\006-inventory.sql` against the
-   intended database using the institution's approved connection and
-   credential handling.
+3. Run each inventory script in order with `psql -v ON_ERROR_STOP=1 -f
+   db-init\<script>` against the intended database using the institution's
+   approved connection and credential handling. For an existing inventory
+   database, apply the missing scripts after `006`; take a backup first.
 4. Confirm the migration history and application readiness before allowing
    writes. The demo readiness endpoint checks only the demo schema and does
    not validate this separate inventory schema.
@@ -33,7 +37,12 @@ tool and run from the repository root:
 
 ```powershell
 dotnet tool restore
-dotnet ef migrations script --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\006-inventory.sql
+dotnet ef migrations script 0 InitialInventory --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\006-inventory.sql
+dotnet ef migrations script InitialInventory InventoryAudit --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\007-inventory-audit.sql
+dotnet ef migrations script InventoryAudit InventoryProfiles --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\008-inventory-profiles.sql
+dotnet ef migrations script InventoryProfiles InventoryTaxonomy --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\009-inventory-taxonomy.sql
+dotnet ef migrations script InventoryTaxonomy InventoryDisplayContracts --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\010-inventory-display-contracts.sql
+dotnet ef migrations script InventoryDisplayContracts VendorConcurrency --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\011-vendor-concurrency.sql
 ```
 
 Review the generated SQL and test both fresh installation and upgrades before
@@ -53,7 +62,7 @@ retention, and cutover with the database administrator.
 ## PostgreSQL integration tests
 
 Create a dedicated disposable PostgreSQL 16+ test database, apply
-`db-init\006-inventory.sql`, and set `ConnectionStrings__InventoryTest` to
+inventory scripts `006` through `011`, and set `ConnectionStrings__InventoryTest` to
 that database. The tests create synthetic records and do not clean them up;
 never target a shared or production database.
 
@@ -63,11 +72,15 @@ dotnet test tests\Accord.Inventory.Tests\Accord.Inventory.Tests.csproj
 
 The tests cover inventory persistence and server-side authorization, including
 overlapping grants, revocation, roles, visibility, and scoped creation. For
-HTTP tests, initialize a separate disposable database with scripts `001`–`006`
+HTTP tests, initialize a separate disposable database with scripts `001`–`011`
 and apply `tests\fixtures\inventory-personas.sql` once. Set both
 `ConnectionStrings__Demo` and `ConnectionStrings__Inventory` for the
 development API, start it, and run `tests\inventory-api-smoke.ps1`. The API
 smoke test modifies fixture records and requires a fresh fixture for each run.
+For browser tests, also apply `tests\fixtures\inventory-display.sql` once,
+then run `node tests\inventory-ui-smoke.cjs` against the running development
+API. It exercises inventory workflows and includes automated accessibility
+checks; these checks do not replace manual WCAG verification.
 
 ## Authorization boundary
 
@@ -92,3 +105,12 @@ Direct database writes that bypass it are not protected from races.
 The fixture and cookie personas are fictional development aids, not real
 authentication or provisioning. The API cannot be deployed or used with real
 data until production identity and authorization are integrated.
+
+Inventory changes record the active actor, target, action, and timestamp in
+the same transaction. The audit records do not yet contain field-level
+before/after values. No official COBIT/CAUDIT values are bundled. The optional
+browser fixture provides fictional preset and tag examples only; administrators
+can create fictional or appropriately licensed custom presets and framework tags.
+Label and custom-field
+administration, custom-field editing, and full accessibility verification
+remain open.

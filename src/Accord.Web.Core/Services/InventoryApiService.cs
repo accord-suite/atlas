@@ -1,0 +1,108 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Accord.Shared.Inventory;
+
+namespace Accord.Web.Core.Services;
+
+public sealed record InventoryApiResponse<T>(HttpStatusCode StatusCode, T? Value, string? Detail)
+{
+    public bool IsSuccess => (int)StatusCode is >= 200 and < 300;
+}
+
+public sealed record InventoryNodeView(NodeReferenceResponse? Reference, NodeDetailsResponse? Details);
+
+public class InventoryApiService(HttpClient http)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public virtual Task<InventoryApiResponse<List<NodeReferenceResponse>>> ListAsync() =>
+        SendAsync<List<NodeReferenceResponse>>(HttpMethod.Get, "api/v1/nodes", null);
+
+    public virtual Task<InventoryApiResponse<InventoryOptionsResponse>> GetOptionsAsync() =>
+        SendAsync<InventoryOptionsResponse>(HttpMethod.Get, "api/v1/nodes/options", null);
+
+    public virtual Task<InventoryApiResponse<List<InventoryUserOption>>> GetOwnerOptionsAsync(Guid id) =>
+        SendAsync<List<InventoryUserOption>>(HttpMethod.Get, $"api/v1/nodes/{id}/owner-options", null);
+
+    public virtual Task<InventoryApiResponse<List<VendorOption>>> GetVendorsAsync() =>
+        SendAsync<List<VendorOption>>(HttpMethod.Get, "api/v1/vendors", null);
+
+    public virtual Task<InventoryApiResponse<CreateVendorResponse>> CreateVendorAsync(CreateVendorRequest request) =>
+        SendAsync<CreateVendorResponse>(HttpMethod.Post, "api/v1/vendors", request);
+
+    public virtual Task<InventoryApiResponse<VendorDetailsResponse>> GetVendorDetailsAsync(Guid id) =>
+        SendAsync<VendorDetailsResponse>(HttpMethod.Get, $"api/v1/vendors/{id}/details", null);
+
+    public virtual Task<InventoryApiResponse<bool>> UpdateVendorAsync(Guid id, UpdateVendorRequest request) =>
+        SendWithoutContentAsync($"api/v1/vendors/{id}/edit", request);
+
+    public virtual Task<InventoryApiResponse<TaxonomyResponse>> GetTaxonomyAsync() =>
+        SendAsync<TaxonomyResponse>(HttpMethod.Get, "api/v1/taxonomy", null);
+
+    public virtual Task<InventoryApiResponse<CreateTaxonomyResponse>> CreatePresetAsync(CreateTaxonomyPresetRequest request) =>
+        SendAsync<CreateTaxonomyResponse>(HttpMethod.Post, "api/v1/taxonomy/presets", request);
+
+    public virtual Task<InventoryApiResponse<CreateTaxonomyResponse>> CreateOptionAsync(Guid presetId, CreateTaxonomyOptionRequest request) =>
+        SendAsync<CreateTaxonomyResponse>(HttpMethod.Post, $"api/v1/taxonomy/presets/{presetId}/options", request);
+
+    public virtual Task<InventoryApiResponse<bool>> ActivatePresetAsync(Guid presetId) =>
+        SendWithoutContentAsync($"api/v1/taxonomy/presets/{presetId}/activate", new { });
+
+    public virtual Task<InventoryApiResponse<bool>> SetTagsAsync(Guid id, uint version, IReadOnlyList<Guid> optionIds) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/tags", new SetNodeTagsRequest(version, optionIds));
+
+    public virtual async Task<InventoryApiResponse<InventoryNodeView>> GetAsync(Guid id)
+    {
+        var response = await SendAsync<JsonElement>(HttpMethod.Get, $"api/v1/nodes/{id}", null);
+        if (!response.IsSuccess) return new(response.StatusCode, null, response.Detail);
+        var element = response.Value;
+        if (element.TryGetProperty("orgUnitId", out _))
+            return new(response.StatusCode, new(null, element.Deserialize<NodeDetailsResponse>(JsonOptions)
+                ?? throw new JsonException("Missing node details.")), null);
+        return new(response.StatusCode, new(element.Deserialize<NodeReferenceResponse>(JsonOptions)
+            ?? throw new JsonException("Missing node reference."), null), null);
+    }
+
+    public virtual Task<InventoryApiResponse<CreateNodeResponse>> CreateAsync(CreateNodeRequest request) =>
+        SendAsync<CreateNodeResponse>(HttpMethod.Post, "api/v1/nodes", request);
+
+    public virtual Task<InventoryApiResponse<bool>> UpdateAsync(Guid id, UpdateNodeRequest request) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/edit", request);
+
+    public virtual Task<InventoryApiResponse<bool>> RetireAsync(Guid id, uint version) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/retire", new RetireNodeRequest(version));
+
+    public virtual Task<InventoryApiResponse<bool>> UpdateProfileAsync(Guid id, uint version, NodeProfileResponse profile) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/profile", new UpdateProfileRequest(version, profile));
+
+    public virtual Task<InventoryApiResponse<bool>> SetVisibilityAsync(Guid id, short visibility, uint version) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/visibility", new SetNodeVisibilityRequest(visibility, version));
+
+    private async Task<InventoryApiResponse<T>> SendAsync<T>(HttpMethod method, string path, object? body)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        using var response = await http.SendAsync(request);
+        if (!response.IsSuccessStatusCode)
+            return new(response.StatusCode, default, await ReadProblemAsync(response));
+        var value = await response.Content.ReadFromJsonAsync<T>()
+            ?? throw new JsonException("The inventory API returned an empty response.");
+        return new(response.StatusCode, value, null);
+    }
+
+    private async Task<InventoryApiResponse<bool>> SendWithoutContentAsync(string path, object body)
+    {
+        using var response = await http.PostAsJsonAsync(path, body);
+        return new(response.StatusCode, response.IsSuccessStatusCode,
+            response.IsSuccessStatusCode ? null : await ReadProblemAsync(response));
+    }
+
+    private static async Task<string?> ReadProblemAsync(HttpResponseMessage response)
+    {
+        if (response.Content.Headers.ContentType?.MediaType != "application/problem+json") return null;
+        return (await response.Content.ReadFromJsonAsync<Problem>())?.Detail;
+    }
+
+    private sealed record Problem(string? Detail);
+}

@@ -48,6 +48,20 @@ try {
     $stub = Read-Json $reference
     if (($stub.PSObject.Properties.Name | Sort-Object) -join ',' -ne 'effectiveStatus,id,name,nodeKind' -or
         $null -ne $stub.effectiveStatus) { throw 'Reference response was not a sanitized stub.' }
+    Assert-Status ($partner.GetAsync("/api/v1/nodes/$node/owner-options").GetAwaiter().GetResult()) 404
+    Assert-Status (Post $partner "/api/v1/nodes/$node/profile" @{ rowVersion = 1; profile = @{ application = @{} } }) 403
+    Assert-Status (Post $partner "/api/v1/nodes/$node/tags" @{ rowVersion = 1; optionIds = @() }) 403
+    $vendorName = 'Sanitized vendor ' + [Guid]::NewGuid().ToString()
+    $createdVendor = Post $admin '/api/v1/vendors' @{ name = $vendorName; contactName = 'Private'; notes = 'Private notes' }
+    Assert-Status $createdVendor 201
+    $vendorId = (Read-Json $createdVendor).id
+    $vendors = Read-Json ($partner.GetAsync('/api/v1/vendors').GetAwaiter().GetResult())
+    $vendor = $vendors | Where-Object { $_.name -eq $vendorName }
+    if (($vendor.PSObject.Properties.Name | Sort-Object) -join ',' -ne 'id,name') {
+        throw 'Vendor selection exposed private fields.'
+    }
+    Assert-Status ($partner.GetAsync("/api/v1/vendors/$vendorId/details").GetAwaiter().GetResult()) 404
+    Assert-Status (Post $partner "/api/v1/vendors/$vendorId/edit" @{ rowVersion = 1; name = $vendorName }) 403
     $listed = Read-Json ($partner.GetAsync('/api/v1/nodes').GetAwaiter().GetResult())
     $listedStub = $listed | Where-Object { $_.id -eq $node }
     if (($listedStub.PSObject.Properties.Name | Sort-Object) -join ',' -ne 'effectiveStatus,id,name,nodeKind') {

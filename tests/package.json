@@ -4,6 +4,7 @@
     "ui-smoke": "node ui-smoke.cjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
     "playwright-core": "1.66.1"
   }
 }

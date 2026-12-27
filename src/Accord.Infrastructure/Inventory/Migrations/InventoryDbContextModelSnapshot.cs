@@ -23,6 +23,319 @@ namespace Accord.Infrastructure.Inventory.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Accord.Domain.Inventory.ApplicationProfile", b =>
+                {
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<string>("Aliases")
+                        .HasColumnType("text")
+                        .HasColumnName("aliases");
+
+                    b.Property<decimal?>("AssessmentScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("assessment_score");
+
+                    b.Property<string>("DataResidency")
+                        .HasColumnType("text")
+                        .HasColumnName("data_residency");
+
+                    b.Property<string>("DeploymentMethod")
+                        .HasColumnType("text")
+                        .HasColumnName("deployment_method");
+
+                    b.Property<bool>("HasSupportContract")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_support_contract");
+
+                    b.Property<bool?>("InternetFacing")
+                        .HasColumnType("boolean")
+                        .HasColumnName("internet_facing");
+
+                    b.Property<bool>("IsCentrallyManaged")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_centrally_managed");
+
+                    b.Property<string>("Rpo")
+                        .HasColumnType("text")
+                        .HasColumnName("rpo");
+
+                    b.Property<string>("Rto")
+                        .HasColumnType("text")
+                        .HasColumnName("rto");
+
+                    b.Property<string>("StandardsStatus")
+                        .HasColumnType("text")
+                        .HasColumnName("standards_status");
+
+                    b.Property<string>("SupportTier")
+                        .HasColumnType("text")
+                        .HasColumnName("support_tier");
+
+                    b.Property<string>("TargetState")
+                        .HasColumnType("text")
+                        .HasColumnName("target_state");
+
+                    b.Property<string>("TechnicalFit")
+                        .HasColumnType("text")
+                        .HasColumnName("technical_fit");
+
+                    b.Property<string>("TicketCategoryQueue")
+                        .HasColumnType("text")
+                        .HasColumnName("ticket_category_queue");
+
+                    b.Property<Guid?>("VendorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vendor_id");
+
+                    b.Property<bool?>("WafEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("waf_enabled");
+
+                    b.HasKey("NodeId");
+
+                    b.HasIndex("VendorId");
+
+                    b.ToTable("application_profiles", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.ComponentProfile", b =>
+                {
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<string>("HostingLocation")
+                        .HasColumnType("text")
+                        .HasColumnName("hosting_location");
+
+                    b.Property<string>("HostnameOrFqdn")
+                        .HasColumnType("text")
+                        .HasColumnName("hostname_or_fqdn");
+
+                    b.Property<string>("IpOrSubnet")
+                        .HasColumnType("text")
+                        .HasColumnName("ip_or_subnet");
+
+                    b.Property<string>("MonitoringUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("monitoring_url");
+
+                    b.Property<string>("OsPlatform")
+                        .HasColumnType("text")
+                        .HasColumnName("os_platform");
+
+                    b.Property<string>("PatchWindow")
+                        .HasColumnType("text")
+                        .HasColumnName("patch_window");
+
+                    b.HasKey("NodeId");
+
+                    b.ToTable("component_profiles", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.CustomFieldDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<short>("DataType")
+                        .HasColumnType("smallint")
+                        .HasColumnName("data_type");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by_user_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_required");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("label");
+
+                    b.Property<string>("OptionsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("options_json");
+
+                    b.Property<string>("SectionGroup")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("section_group");
+
+                    b.Property<short>("TargetNodeKind")
+                        .HasColumnType("smallint")
+                        .HasColumnName("target_node_kind");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeletedByUserId");
+
+                    b.HasIndex("TargetNodeKind", "Key")
+                        .IsUnique()
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("custom_field_definitions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_custom_fields_kind", "target_node_kind BETWEEN 1 AND 6");
+
+                            t.HasCheckConstraint("ck_custom_fields_options", "options_json IS NULL OR jsonb_typeof(options_json) = 'array'");
+
+                            t.HasCheckConstraint("ck_custom_fields_type", "data_type BETWEEN 1 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.IntegrationProfile", b =>
+                {
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<decimal?>("AssessmentScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("assessment_score");
+
+                    b.Property<string>("DataFormat")
+                        .HasColumnType("text")
+                        .HasColumnName("data_format");
+
+                    b.Property<string>("Direction")
+                        .HasColumnType("text")
+                        .HasColumnName("direction");
+
+                    b.Property<string>("Frequency")
+                        .HasColumnType("text")
+                        .HasColumnName("frequency");
+
+                    b.Property<string>("InterfaceType")
+                        .HasColumnType("text")
+                        .HasColumnName("interface_type");
+
+                    b.Property<string>("SlaWindow")
+                        .HasColumnType("text")
+                        .HasColumnName("sla_window");
+
+                    b.Property<string>("Volume")
+                        .HasColumnType("text")
+                        .HasColumnName("volume");
+
+                    b.HasKey("NodeId");
+
+                    b.ToTable("integration_profiles", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.InventoryAuditRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("RelatedId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("related_id");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("TargetId", "CreatedAt");
+
+                    b.ToTable("inventory_audit_records", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.LookupOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("Domain")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("domain");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<short>("OptionGroup")
+                        .HasColumnType("smallint")
+                        .HasColumnName("option_group");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<Guid>("TaxonomyPresetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("taxonomy_preset_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaxonomyPresetId", "OptionGroup", "Code")
+                        .IsUnique();
+
+                    b.ToTable("lookup_options", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_lookup_options_group", "option_group BETWEEN 1 AND 3");
+                        });
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.Node", b =>
                 {
                     b.Property<Guid>("Id")
@@ -166,6 +479,161 @@ namespace Accord.Infrastructure.Inventory.Migrations
                             t.HasCheckConstraint("ck_nodes_name", "length(trim(name)) > 0");
 
                             t.HasCheckConstraint("ck_nodes_visibility", "visibility_tier BETWEEN 0 AND 2");
+                        });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.NodeFrameworkTag", b =>
+                {
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<Guid>("LookupOptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lookup_option_id");
+
+                    b.HasKey("NodeId", "LookupOptionId");
+
+                    b.HasIndex("LookupOptionId");
+
+                    b.ToTable("node_framework_tags", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.TaxonomyPreset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsBuiltIn")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_built_in");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("IsActive")
+                        .IsUnique()
+                        .HasFilter("is_active");
+
+                    b.ToTable("taxonomy_presets", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.UiLabelOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("EntityKey")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("entity_key");
+
+                    b.Property<string>("PluralLabel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("plural_label");
+
+                    b.Property<string>("SingularLabel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("singular_label");
+
+                    b.Property<Guid>("TaxonomyPresetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("taxonomy_preset_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaxonomyPresetId", "EntityKey")
+                        .IsUnique();
+
+                    b.ToTable("ui_label_overrides", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.Vendor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("contact_email");
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("contact_name");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by_user_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeletedByUserId");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("vendors", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_vendors_name", "length(trim(name)) > 0");
                         });
                 });
 
@@ -365,6 +833,64 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.ApplicationProfile", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithOne()
+                        .HasForeignKey("Accord.Domain.Inventory.ApplicationProfile", "NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Vendor", null)
+                        .WithMany()
+                        .HasForeignKey("VendorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.ComponentProfile", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithOne()
+                        .HasForeignKey("Accord.Domain.Inventory.ComponentProfile", "NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.CustomFieldDefinition", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("DeletedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.IntegrationProfile", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithOne()
+                        .HasForeignKey("Accord.Domain.Inventory.IntegrationProfile", "NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.InventoryAuditRecord", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.LookupOption", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.TaxonomyPreset", null)
+                        .WithMany()
+                        .HasForeignKey("TaxonomyPresetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.Node", b =>
                 {
                     b.HasOne("Accord.Domain.Organization.User", null)
@@ -377,6 +903,38 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasForeignKey("OrgUnitId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.NodeFrameworkTag", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.LookupOption", null)
+                        .WithMany()
+                        .HasForeignKey("LookupOptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.UiLabelOverride", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.TaxonomyPreset", null)
+                        .WithMany()
+                        .HasForeignKey("TaxonomyPresetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.Vendor", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("DeletedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Accord.Domain.Organization.Group", b =>

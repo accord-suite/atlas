@@ -26,6 +26,20 @@ public class InventoryNodesController(InventoryNodeService nodes) : ControllerBa
         return NotFound();
     }
 
+    [HttpGet("options")]
+    public async Task<IActionResult> Options(CancellationToken cancellationToken)
+    {
+        var result = await nodes.GetOptionsAsync(User, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
+    [HttpGet("{id:guid}/owner-options")]
+    public async Task<IActionResult> OwnerOptions(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await nodes.GetOwnerOptionsAsync(User, id, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateNodeRequest request, CancellationToken cancellationToken)
     {
@@ -39,9 +53,17 @@ public class InventoryNodesController(InventoryNodeService nodes) : ControllerBa
     public async Task<IActionResult> Rename(Guid id, [FromBody] RenameNodeRequest request, CancellationToken cancellationToken) =>
         Map(await nodes.RenameAsync(User, id, request.Name, cancellationToken));
 
+    [HttpPost("{id:guid}/edit")]
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateNodeRequest request, CancellationToken cancellationToken) =>
+        Map(await nodes.UpdateAsync(User, id, request, cancellationToken));
+
+    [HttpPost("{id:guid}/retire")]
+    public async Task<IActionResult> Retire(Guid id, [FromBody] RetireNodeRequest request, CancellationToken cancellationToken) =>
+        Map(await nodes.RetireAsync(User, id, request, cancellationToken));
+
     [HttpPost("{id:guid}/visibility")]
     public async Task<IActionResult> SetVisibility(Guid id, [FromBody] SetNodeVisibilityRequest request, CancellationToken cancellationToken) =>
-        Map(await nodes.SetVisibilityAsync(User, id, request.VisibilityTier, cancellationToken));
+        Map(await nodes.SetVisibilityAsync(User, id, request.VisibilityTier, cancellationToken, request.RowVersion));
 
     [HttpPost("{id:guid}/groups/{groupId:guid}")]
     public async Task<IActionResult> SetGroupAccess(Guid id, Guid groupId, [FromBody] SetNodeGroupAccessRequest request, CancellationToken cancellationToken) =>
@@ -57,6 +79,7 @@ public class InventoryNodesController(InventoryNodeService nodes) : ControllerBa
         InventoryResultCode.Invalid => Problem(result.Error, statusCode: 400),
         InventoryResultCode.Forbidden => Problem(result.Error, statusCode: 403),
         InventoryResultCode.NotFound => NotFound(),
+        InventoryResultCode.Conflict => Problem(result.Error, statusCode: 409),
         _ => throw new InvalidOperationException("Unexpected inventory result.")
     };
 }

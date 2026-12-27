@@ -8,7 +8,7 @@ namespace Accord.Api.Core.Services;
 public sealed record GroupMembersResult(InventoryResultCode Code, IReadOnlyList<Guid>? UserIds = null);
 
 public class GroupMembershipService(
-    InventoryDbContext db, NodeAuthorizationService authorization, InventoryMutationLock mutationLock)
+    InventoryDbContext db, NodeAuthorizationService authorization, InventoryMutationLock mutationLock, InventoryAuditService audit)
 {
     public virtual async Task<GroupMembersResult> GetMembersAsync(
         ClaimsPrincipal principal, Guid groupId, CancellationToken cancellationToken)
@@ -40,6 +40,7 @@ public class GroupMembershipService(
             item => item.GroupId == groupId && item.UserId == userId, cancellationToken);
         if (member && existing is null) db.GroupMembers.Add(new GroupMember { GroupId = groupId, UserId = userId });
         else if (!member && existing is not null) db.GroupMembers.Remove(existing);
+        await audit.RecordAsync(principal, groupId, member ? "group.member.add" : "group.member.remove", cancellationToken, userId);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);

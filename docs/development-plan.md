@@ -6,8 +6,10 @@
 - [x] [2. Federated authorization and visibility](#2-federated-authorization-and-visibility)
 - [ ] [3. Inventory workflows and taxonomy](#3-inventory-workflows-and-taxonomy)
   - [ ] Establish accessible inventory UI and shared components.
-  - [ ] Deliver inventory registration, details, editing, and retirement.
+  - [x] Deliver inventory registration, details, editing, and retirement.
   - [ ] Add profiles, vendors, taxonomy presets, and tags.
+    - [x] Implement node-kind profiles, vendor management, and custom framework tags.
+    - [ ] Provide production-ready default taxonomy dropdown values.
   - [ ] Verify authorized workflows and deployment upgrades.
 - [ ] [4. Dependency graph and status engine](#4-dependency-graph-and-status-engine)
 - [ ] [5. Incident and maintenance workflows](#5-incident-and-maintenance-workflows)
@@ -38,8 +40,9 @@ declaring a requirement complete.
 The current .NET 10 Blazor WebAssembly demo has local personas, a PostgreSQL
 demo graph, status propagation, incidents and updates, polling, health checks,
 and smoke tests. Tasks 1-2 also provide a separate inventory schema and
-authorized inventory API with database-backed groups and grants. The demo UI
-still uses demo data; the inventory API has no inventory UI, and its
+authorized inventory API with database-backed groups and grants. Task 3 has an
+initial inventory UI, profiles, and custom taxonomy; the dashboard still uses
+demo data. Inventory
 `effectiveStatus` is unavailable until task 4. These are foundations, not a
 production-ready identity or complete inventory and authorization system.
 
@@ -124,6 +127,19 @@ Quick registration can be delivered before graph selection exists; task 4
 adds authorized upstream dependency selection and graph-aware retirement
 checks. Task 5 connects the missed-affected-system workflow to it. Do not copy
 third-party taxonomy content without confirming its redistribution rights.
+
+**In progress:** Core inventory workflows, profiles, sanitized vendor selection,
+custom presets, framework tagging, label overrides, and read-only custom-field
+display are implemented. Optional test fixtures provide fictional preset and
+framework-tag dropdown examples, not official COBIT or CAUDIT data. Production
+defaults remain to be defined and any third-party content cleared for use.
+Custom-field editing and administration, complete
+accessibility verification, and the remaining task 3 exit checks are still
+outstanding.
+
+The interface currently uses Fluent UI Blazor v4 as specified by the UI design;
+the upstream package states that v4 receives security fixes only. Reassess
+v5 component parity and migration before release.
 
 **Depends on:** 1-2. **Exit:** An authorized user can register, find, edit,
 and retire an inventory record through the UI; unauthorized users cannot

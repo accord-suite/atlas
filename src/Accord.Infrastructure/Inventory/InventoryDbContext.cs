@@ -16,6 +16,16 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
     public DbSet<NodeOwner> NodeOwners => Set<NodeOwner>();
     public DbSet<NodeGroupPermission> NodeGroupPermissions => Set<NodeGroupPermission>();
+    public DbSet<InventoryAuditRecord> InventoryAuditRecords => Set<InventoryAuditRecord>();
+    public DbSet<Vendor> Vendors => Set<Vendor>();
+    public DbSet<ApplicationProfile> ApplicationProfiles => Set<ApplicationProfile>();
+    public DbSet<IntegrationProfile> IntegrationProfiles => Set<IntegrationProfile>();
+    public DbSet<ComponentProfile> ComponentProfiles => Set<ComponentProfile>();
+    public DbSet<TaxonomyPreset> TaxonomyPresets => Set<TaxonomyPreset>();
+    public DbSet<LookupOption> LookupOptions => Set<LookupOption>();
+    public DbSet<NodeFrameworkTag> NodeFrameworkTags => Set<NodeFrameworkTag>();
+    public DbSet<UiLabelOverride> UiLabelOverrides => Set<UiLabelOverride>();
+    public DbSet<CustomFieldDefinition> CustomFieldDefinitions => Set<CustomFieldDefinition>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -200,5 +210,194 @@ internal sealed class NodeGroupPermissionConfiguration : IEntityTypeConfiguratio
         entity.Property(permission => permission.AccessLevel).HasColumnName("access_level");
         entity.HasOne<Node>().WithMany().HasForeignKey(permission => permission.NodeId);
         entity.HasOne<Group>().WithMany().HasForeignKey(permission => permission.GroupId);
+    }
+
+    internal sealed class InventoryAuditRecordConfiguration : IEntityTypeConfiguration<InventoryAuditRecord>
+    {
+        public void Configure(EntityTypeBuilder<InventoryAuditRecord> entity)
+        {
+            entity.ToTable("inventory_audit_records");
+            entity.HasKey(record => record.Id);
+            entity.Property(record => record.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(record => record.ActorUserId).HasColumnName("actor_user_id");
+            entity.Property(record => record.TargetId).HasColumnName("target_id");
+            entity.Property(record => record.RelatedId).HasColumnName("related_id");
+            entity.Property(record => record.Action).HasColumnName("action").HasMaxLength(80).IsRequired();
+            entity.Property(record => record.CreatedAt).HasColumnName("created_at");
+            entity.HasOne<User>().WithMany().HasForeignKey(record => record.ActorUserId);
+            entity.HasIndex(record => new { record.TargetId, record.CreatedAt });
+        }
+
+        internal sealed class VendorConfiguration : IEntityTypeConfiguration<Vendor>
+        {
+            public void Configure(EntityTypeBuilder<Vendor> entity)
+            {
+                entity.ToTable("vendors", table => table.HasCheckConstraint("ck_vendors_name", "length(trim(name)) > 0"));
+                InventoryMapping.ConfigureSoftDelete(entity);
+                entity.HasKey(vendor => vendor.Id);
+                entity.Property(vendor => vendor.Id).HasColumnName("id").ValueGeneratedNever();
+                entity.Property(vendor => vendor.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
+                entity.Property(vendor => vendor.ContactName).HasColumnName("contact_name").HasMaxLength(150);
+                entity.Property(vendor => vendor.ContactEmail).HasColumnName("contact_email").HasMaxLength(256);
+                entity.Property(vendor => vendor.Notes).HasColumnName("notes");
+                entity.Property(vendor => vendor.RowVersion).HasColumnName("xmin").IsRowVersion();
+                entity.HasIndex(vendor => vendor.Name).IsUnique().HasFilter("deleted_at IS NULL");
+            }
+        }
+
+        internal sealed class ApplicationProfileConfiguration : IEntityTypeConfiguration<ApplicationProfile>
+        {
+            public void Configure(EntityTypeBuilder<ApplicationProfile> entity)
+            {
+                entity.ToTable("application_profiles");
+                entity.HasKey(profile => profile.NodeId);
+                entity.Property(profile => profile.NodeId).HasColumnName("node_id").ValueGeneratedNever();
+                entity.Property(profile => profile.VendorId).HasColumnName("vendor_id");
+                entity.Property(profile => profile.HasSupportContract).HasColumnName("has_support_contract");
+                entity.Property(profile => profile.DeploymentMethod).HasColumnName("deployment_method");
+                entity.Property(profile => profile.TargetState).HasColumnName("target_state");
+                entity.Property(profile => profile.AssessmentScore).HasColumnName("assessment_score").HasPrecision(5, 2);
+                entity.Property(profile => profile.TechnicalFit).HasColumnName("technical_fit");
+                entity.Property(profile => profile.StandardsStatus).HasColumnName("standards_status");
+                entity.Property(profile => profile.IsCentrallyManaged).HasColumnName("is_centrally_managed");
+                entity.Property(profile => profile.WafEnabled).HasColumnName("waf_enabled");
+                entity.Property(profile => profile.InternetFacing).HasColumnName("internet_facing");
+                entity.Property(profile => profile.DataResidency).HasColumnName("data_residency");
+                entity.Property(profile => profile.Rto).HasColumnName("rto");
+                entity.Property(profile => profile.Rpo).HasColumnName("rpo");
+                entity.Property(profile => profile.TicketCategoryQueue).HasColumnName("ticket_category_queue");
+                entity.Property(profile => profile.SupportTier).HasColumnName("support_tier");
+                entity.Property(profile => profile.Aliases).HasColumnName("aliases");
+                entity.HasOne<Node>().WithOne().HasForeignKey<ApplicationProfile>(profile => profile.NodeId);
+                entity.HasOne<Vendor>().WithMany().HasForeignKey(profile => profile.VendorId);
+            }
+        }
+
+        internal sealed class IntegrationProfileConfiguration : IEntityTypeConfiguration<IntegrationProfile>
+        {
+            public void Configure(EntityTypeBuilder<IntegrationProfile> entity)
+            {
+                entity.ToTable("integration_profiles");
+                entity.HasKey(profile => profile.NodeId);
+                entity.Property(profile => profile.NodeId).HasColumnName("node_id").ValueGeneratedNever();
+                entity.Property(profile => profile.InterfaceType).HasColumnName("interface_type");
+                entity.Property(profile => profile.Direction).HasColumnName("direction");
+                entity.Property(profile => profile.Frequency).HasColumnName("frequency");
+                entity.Property(profile => profile.Volume).HasColumnName("volume");
+                entity.Property(profile => profile.DataFormat).HasColumnName("data_format");
+                entity.Property(profile => profile.AssessmentScore).HasColumnName("assessment_score").HasPrecision(5, 2);
+                entity.Property(profile => profile.SlaWindow).HasColumnName("sla_window");
+                entity.HasOne<Node>().WithOne().HasForeignKey<IntegrationProfile>(profile => profile.NodeId);
+            }
+        }
+
+        internal sealed class ComponentProfileConfiguration : IEntityTypeConfiguration<ComponentProfile>
+        {
+            public void Configure(EntityTypeBuilder<ComponentProfile> entity)
+            {
+                entity.ToTable("component_profiles");
+                entity.HasKey(profile => profile.NodeId);
+                entity.Property(profile => profile.NodeId).HasColumnName("node_id").ValueGeneratedNever();
+                entity.Property(profile => profile.HostnameOrFqdn).HasColumnName("hostname_or_fqdn");
+                entity.Property(profile => profile.IpOrSubnet).HasColumnName("ip_or_subnet");
+                entity.Property(profile => profile.OsPlatform).HasColumnName("os_platform");
+                entity.Property(profile => profile.HostingLocation).HasColumnName("hosting_location");
+                entity.Property(profile => profile.PatchWindow).HasColumnName("patch_window");
+                entity.Property(profile => profile.MonitoringUrl).HasColumnName("monitoring_url");
+                entity.HasOne<Node>().WithOne().HasForeignKey<ComponentProfile>(profile => profile.NodeId);
+            }
+
+            internal sealed class TaxonomyPresetConfiguration : IEntityTypeConfiguration<TaxonomyPreset>
+            {
+                public void Configure(EntityTypeBuilder<TaxonomyPreset> entity)
+                {
+                    entity.ToTable("taxonomy_presets");
+                    entity.HasKey(p => p.Id);
+                    entity.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+                    entity.Property(p => p.Code).HasColumnName("code").HasMaxLength(50).IsRequired();
+                    entity.Property(p => p.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
+                    entity.Property(p => p.Version).HasColumnName("version").HasMaxLength(30).IsRequired();
+                    entity.Property(p => p.IsBuiltIn).HasColumnName("is_built_in");
+                    entity.Property(p => p.IsActive).HasColumnName("is_active");
+                    entity.Property(p => p.CreatedAt).HasColumnName("created_at");
+                    entity.HasIndex(p => p.Code).IsUnique();
+                    entity.HasIndex(p => p.IsActive).IsUnique().HasFilter("is_active");
+                }
+            }
+
+            internal sealed class LookupOptionConfiguration : IEntityTypeConfiguration<LookupOption>
+            {
+                public void Configure(EntityTypeBuilder<LookupOption> entity)
+                {
+                    entity.ToTable("lookup_options", table => table.HasCheckConstraint("ck_lookup_options_group", "option_group BETWEEN 1 AND 3"));
+                    entity.HasKey(o => o.Id);
+                    entity.Property(o => o.Id).HasColumnName("id").ValueGeneratedNever();
+                    entity.Property(o => o.TaxonomyPresetId).HasColumnName("taxonomy_preset_id");
+                    entity.Property(o => o.OptionGroup).HasColumnName("option_group");
+                    entity.Property(o => o.Code).HasColumnName("code").HasMaxLength(60).IsRequired();
+                    entity.Property(o => o.Domain).HasColumnName("domain").HasMaxLength(100);
+                    entity.Property(o => o.DisplayName).HasColumnName("display_name").HasMaxLength(200).IsRequired();
+                    entity.Property(o => o.Description).HasColumnName("description");
+                    entity.Property(o => o.SortOrder).HasColumnName("sort_order");
+                    entity.Property(o => o.IsActive).HasColumnName("is_active");
+                    entity.HasIndex(o => new { o.TaxonomyPresetId, o.OptionGroup, o.Code }).IsUnique();
+                    entity.HasOne<TaxonomyPreset>().WithMany().HasForeignKey(o => o.TaxonomyPresetId);
+                }
+            }
+
+            internal sealed class NodeFrameworkTagConfiguration : IEntityTypeConfiguration<NodeFrameworkTag>
+            {
+                public void Configure(EntityTypeBuilder<NodeFrameworkTag> entity)
+                {
+                    entity.ToTable("node_framework_tags");
+                    entity.HasKey(tag => new { tag.NodeId, tag.LookupOptionId });
+                    entity.Property(tag => tag.NodeId).HasColumnName("node_id");
+                    entity.Property(tag => tag.LookupOptionId).HasColumnName("lookup_option_id");
+                    entity.HasOne<Node>().WithMany().HasForeignKey(tag => tag.NodeId);
+                    entity.HasOne<LookupOption>().WithMany().HasForeignKey(tag => tag.LookupOptionId);
+                }
+
+                internal sealed class UiLabelOverrideConfiguration : IEntityTypeConfiguration<UiLabelOverride>
+                {
+                    public void Configure(EntityTypeBuilder<UiLabelOverride> entity)
+                    {
+                        entity.ToTable("ui_label_overrides");
+                        entity.HasKey(label => label.Id);
+                        entity.Property(label => label.Id).HasColumnName("id").ValueGeneratedNever();
+                        entity.Property(label => label.TaxonomyPresetId).HasColumnName("taxonomy_preset_id");
+                        entity.Property(label => label.EntityKey).HasColumnName("entity_key").HasMaxLength(60).IsRequired();
+                        entity.Property(label => label.SingularLabel).HasColumnName("singular_label").HasMaxLength(100).IsRequired();
+                        entity.Property(label => label.PluralLabel).HasColumnName("plural_label").HasMaxLength(100).IsRequired();
+                        entity.HasIndex(label => new { label.TaxonomyPresetId, label.EntityKey }).IsUnique();
+                        entity.HasOne<TaxonomyPreset>().WithMany().HasForeignKey(label => label.TaxonomyPresetId);
+                    }
+                }
+
+                internal sealed class CustomFieldDefinitionConfiguration : IEntityTypeConfiguration<CustomFieldDefinition>
+                {
+                    public void Configure(EntityTypeBuilder<CustomFieldDefinition> entity)
+                    {
+                        entity.ToTable("custom_field_definitions", table =>
+                        {
+                            table.HasCheckConstraint("ck_custom_fields_type", "data_type BETWEEN 1 AND 5");
+                            table.HasCheckConstraint("ck_custom_fields_kind", "target_node_kind BETWEEN 1 AND 6");
+                            table.HasCheckConstraint("ck_custom_fields_options", "options_json IS NULL OR jsonb_typeof(options_json) = 'array'");
+                        });
+                        InventoryMapping.ConfigureSoftDelete(entity);
+                        entity.HasKey(field => field.Id);
+                        entity.Property(field => field.Id).HasColumnName("id").ValueGeneratedNever();
+                        entity.Property(field => field.TargetNodeKind).HasColumnName("target_node_kind");
+                        entity.Property(field => field.Key).HasColumnName("key").HasMaxLength(60).IsRequired();
+                        entity.Property(field => field.Label).HasColumnName("label").HasMaxLength(120).IsRequired();
+                        entity.Property(field => field.DataType).HasColumnName("data_type");
+                        entity.Property(field => field.OptionsJson).HasColumnName("options_json").HasColumnType("jsonb");
+                        entity.Property(field => field.SectionGroup).HasColumnName("section_group").HasMaxLength(60);
+                        entity.Property(field => field.IsRequired).HasColumnName("is_required");
+                        entity.Property(field => field.IsActive).HasColumnName("is_active");
+                        entity.HasIndex(field => new { field.TargetNodeKind, field.Key }).IsUnique().HasFilter("deleted_at IS NULL");
+                    }
+                }
+            }
+        }
     }
 }

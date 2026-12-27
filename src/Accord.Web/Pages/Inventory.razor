@@ -1,0 +1,242 @@
+@page "/inventory"
+@page "/inventory/{NodeId:guid}"
+@using Accord.Shared.Inventory
+
+<PageTitle>Inventory - Accord</PageTitle>
+<header>
+    <div><strong>Accord</strong> <span>Local development demo</span></div>
+    <nav aria-label="Primary"><a href="/">Dashboard</a><a href="/triage">Service desk triage</a><a href="/inventory">Inventory</a></nav>
+</header>
+<main>
+    <div class="notice"><strong>Demo only.</strong> Use fictional data; impersonation is not authentication.</div>
+    <h1>Inventory</h1>
+    @if (_error is not null) { <div class="error" role="alert">@_error</div> }
+    @if (_message is not null) { <p role="status">@_message</p> }
+    @if (_loading) { <p role="status">Loading inventory...</p> }
+    else if (!_signedIn) { <p><a href="/">Sign in as a demo persona</a> to use inventory.</p> }
+    else
+    {
+        <AccordPanel>
+            <h2>Find a node</h2>
+            <label for="inventory-search">Search by name or kind</label>
+            <input id="inventory-search" type="search" @bind="_search" @bind:event="oninput" />
+            @if (FilteredNodes.Any()) { <AccordDataGrid Items="FilteredNodes.AsQueryable()" LabelForKind="KindLabel" /> }
+            else { <p>No matching nodes are available.</p> }
+        </AccordPanel>
+
+        @if (_options?.OrgUnits.Count > 0)
+        {
+            <section aria-labelledby="create-heading">
+                <h2 id="create-heading">Quick register</h2>
+                <p>New nodes are restricted by default. Partners must choose an authorized owning group.</p>
+                <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                    <label for="new-name">Name</label>
+                    <input id="new-name" @bind="_newName" maxlength="200" required />
+                    <label for="new-kind">Kind</label>
+                    <select id="new-kind" @bind="_newKind">
+                        @foreach (var option in Kinds.Where(option => _isAdmin || option.Value <= 4)) { <option value="@option.Value">@KindLabel(option.Key)</option> }
+                    </select>
+                    <label for="new-org">Organization</label>
+                    <select id="new-org" @bind="_newOrg" @bind:after="ClearNewGroup" required>
+                        <option value="">Select an organization</option>
+                        @foreach (var org in _options.OrgUnits) { <option value="@org.Id">@org.Name</option> }
+                    </select>
+                    <label for="new-group">Owning group</label>
+                    <select id="new-group" @bind="_newGroup" required="@(!_isAdmin)">
+                        <option value="">@(_isAdmin ? "No group" : "Select a group")</option>
+                        @foreach (var group in _options.Groups.Where(group => group.OrgUnitId == _newOrg)) { <option value="@group.Id">@group.Name</option> }
+                    </select>
+                    <label for="new-environment">Environment</label>
+                    <select id="new-environment" @bind="_newEnvironment">@foreach (var option in Environments) { <option value="@option.Value">@option.Label</option> }</select>
+                    <label for="new-criticality">Criticality</label>
+                    <select id="new-criticality" @bind="_newCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
+                    <button type="submit" disabled="@_busy">Register node</button>
+                </form>
+            </section>
+        }
+        @if (_isAdmin)
+        {
+            <section aria-labelledby="vendor-heading">
+                <h2 id="vendor-heading">Add vendor</h2>
+                <form @onsubmit="CreateVendorAsync" @onsubmit:preventDefault>
+                    <label for="vendor-name">Vendor name</label><input id="vendor-name" @bind="_vendorName" maxlength="150" required />
+                    <label for="vendor-contact">Contact name</label><input id="vendor-contact" @bind="_vendorContactName" maxlength="150" />
+                    <label for="vendor-email">Contact email</label><input id="vendor-email" type="email" @bind="_vendorContactEmail" maxlength="256" />
+                    <label for="vendor-notes">Notes</label><textarea id="vendor-notes" @bind="_vendorNotes"></textarea>
+                    <button type="submit" disabled="@_busy">Add vendor</button>
+                </form>
+                @if (_vendors.Count > 0)
+                {
+                    <label for="vendor-select">Edit vendor</label>
+                    <select id="vendor-select" @bind="_selectedVendor" @bind:after="LoadVendorAsync" disabled="@_busy">
+                        <option value="">Select a vendor</option>
+                        @foreach (var vendor in _vendors) { <option value="@vendor.Id">@vendor.Name</option> }
+                    </select>
+                    @if (_vendorDetails is not null)
+                    {
+                        <form @onsubmit="SaveVendorAsync" @onsubmit:preventDefault>
+                            <label for="edit-vendor-name">Name</label><input id="edit-vendor-name" @bind="_editVendorName" maxlength="150" required />
+                            <label for="edit-vendor-contact">Contact name</label><input id="edit-vendor-contact" @bind="_editVendorContactName" maxlength="150" />
+                            <label for="edit-vendor-email">Contact email</label><input id="edit-vendor-email" type="email" @bind="_editVendorContactEmail" maxlength="256" />
+                            <label for="edit-vendor-notes">Notes</label><textarea id="edit-vendor-notes" @bind="_editVendorNotes"></textarea>
+                            <button type="submit" disabled="@_busy">Save vendor</button>
+                        </form>
+                    }
+                }
+            </section>
+            <section aria-labelledby="taxonomy-heading">
+                <h2 id="taxonomy-heading">Taxonomy presets</h2>
+                <p>Add only taxonomy content your institution is authorized to use.</p>
+                <form @onsubmit="CreatePresetAsync" @onsubmit:preventDefault>
+                    <label for="preset-code">Preset code</label><input id="preset-code" @bind="_presetCode" maxlength="50" required />
+                    <label for="preset-name">Preset name</label><input id="preset-name" @bind="_presetName" maxlength="150" required />
+                    <label for="preset-version">Version</label><input id="preset-version" @bind="_presetVersion" maxlength="30" required />
+                    <button type="submit" disabled="@_busy">Create preset</button>
+                </form>
+                @if (_taxonomy?.Presets.Count > 0)
+                {
+                    <label for="preset-select">Preset</label>
+                    <select id="preset-select" @bind="_selectedPreset">
+                        <option value="">Select a preset</option>
+                        @foreach (var preset in _taxonomy.Presets) { <option value="@preset.Id">@preset.Name @(preset.IsActive ? "(active)" : "")</option> }
+                    </select>
+                    <button @onclick="ActivatePresetAsync" disabled="@_busy">Activate preset</button>
+                    <form @onsubmit="CreateOptionAsync" @onsubmit:preventDefault>
+                        <label for="option-code">Framework tag code</label><input id="option-code" @bind="_optionCode" maxlength="60" required />
+                        <label for="option-name">Framework tag name</label><input id="option-name" @bind="_optionName" maxlength="200" required />
+                        <button type="submit" disabled="@_busy">Add framework tag</button>
+                    </form>
+                }
+            </section>
+        }
+        @if (_node?.Reference is not null)
+        {
+            <section aria-labelledby="reference-heading">
+                <h2 id="reference-heading">@_node.Reference.Name</h2>
+                <p>Reference access: @KindLabel(_node.Reference.NodeKind). Effective status: @(_node.Reference.EffectiveStatus ?? "not available").</p>
+            </section>
+        }
+        @if (_node?.Details is not null)
+        {
+            var detail = _node.Details;
+            <section aria-labelledby="details-heading">
+                <h2 id="details-heading">@detail.Name</h2>
+                <p>@KindLabel(detail.NodeKind) | @detail.Environment | @detail.LifecycleStage | @detail.CriticalityTier | @detail.VisibilityTier</p>
+                <p>Effective status: @(detail.EffectiveStatus ?? "not available")</p>
+                <p>@detail.Description</p>
+                <h3>Owners</h3>
+                @if (detail.Owners.Count == 0) { <p>No owners assigned.</p> }
+                else { <ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
+                @if (CanWrite(detail))
+                {
+                    <h3>Edit node</h3>
+                    <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                        <label for="edit-name">Name</label><input id="edit-name" @bind="_editName" maxlength="200" required />
+                        <label for="edit-display">Public display name</label><input id="edit-display" @bind="_editDisplay" maxlength="200" />
+                        <label for="edit-description">Description</label><textarea id="edit-description" @bind="_editDescription"></textarea>
+                        <label for="edit-environment">Environment</label>
+                        <select id="edit-environment" @bind="_editEnvironment">@foreach (var option in Environments) { <option value="@option.Value">@option.Label</option> }</select>
+                        <label for="edit-lifecycle">Lifecycle</label>
+                        <select id="edit-lifecycle" @bind="_editLifecycle">@foreach (var option in Lifecycles) { <option value="@option.Value">@option.Label</option> }</select>
+                        <label for="edit-criticality">Criticality</label>
+                        <select id="edit-criticality" @bind="_editCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
+                        <label for="edit-service-url">Service URL</label><input id="edit-service-url" @bind="_editServiceUrl" maxlength="300" />
+                        <label for="edit-doc-url">Documentation URL</label><input id="edit-doc-url" @bind="_editDocumentationUrl" maxlength="300" />
+                        <label for="edit-kb-url">Knowledgebase URL</label><input id="edit-kb-url" @bind="_editKnowledgebaseUrl" maxlength="300" />
+                        <label for="edit-repo-url">Code repository URL</label><input id="edit-repo-url" @bind="_editCodeRepoUrl" maxlength="300" />
+                        <fieldset><legend>Technical owners</legend>
+                            @foreach (var user in _ownerOptions) { <label><input type="checkbox" checked="@_technicalOwners.Contains(user.Id)" @onchange="e => SetOwner(_technicalOwners, user.Id, e)" /> @user.Name</label> }
+                        </fieldset>
+                        <fieldset><legend>Business owners</legend>
+                            @foreach (var user in _ownerOptions) { <label><input type="checkbox" checked="@_businessOwners.Contains(user.Id)" @onchange="e => SetOwner(_businessOwners, user.Id, e)" /> @user.Name</label> }
+                        </fieldset>
+                        <button type="submit" disabled="@_busy">Save changes</button>
+                    </form>
+                }
+                @if (_profile is not null)
+                {
+                    <h3>Node profile</h3>
+                    <form @onsubmit="SaveProfileAsync" @onsubmit:preventDefault>
+                        <fieldset disabled="@(!CanWrite(detail) || _busy)">
+                            <legend>@KindLabel(detail.NodeKind) profile</legend>
+                            @if (_profile.Application is { } application)
+                            {
+                                <label for="profile-vendor">Vendor</label>
+                                <select id="profile-vendor" @bind="application.VendorId">
+                                    <option value="">No vendor</option>
+                                    @foreach (var vendor in _vendors) { <option value="@vendor.Id">@vendor.Name</option> }
+                                </select>
+                                <label><input type="checkbox" @bind="application.HasSupportContract" /> Has support contract</label>
+                                <label for="profile-deployment">Deployment method</label><input id="profile-deployment" @bind="application.DeploymentMethod" />
+                                <label for="profile-target">Target state</label><input id="profile-target" @bind="application.TargetState" />
+                                <label for="profile-score">Assessment score</label><input id="profile-score" type="number" step="0.01" min="-999.99" max="999.99" @bind="application.AssessmentScore" />
+                                <label for="profile-fit">Technical fit</label><input id="profile-fit" @bind="application.TechnicalFit" />
+                                <label for="profile-standards">Standards status</label><input id="profile-standards" @bind="application.StandardsStatus" />
+                                <label><input type="checkbox" @bind="application.IsCentrallyManaged" /> Centrally managed</label>
+                                <label for="profile-waf">WAF enabled</label><select id="profile-waf" @bind="application.WafEnabled"><option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select>
+                                <label for="profile-internet">Internet facing</label><select id="profile-internet" @bind="application.InternetFacing"><option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select>
+                                <label for="profile-residency">Data residency</label><input id="profile-residency" @bind="application.DataResidency" />
+                                <label for="profile-rto">RTO</label><input id="profile-rto" @bind="application.Rto" />
+                                <label for="profile-rpo">RPO</label><input id="profile-rpo" @bind="application.Rpo" />
+                                <label for="profile-queue">Ticket category or queue</label><input id="profile-queue" @bind="application.TicketCategoryQueue" />
+                                <label for="profile-tier">Support tier</label><input id="profile-tier" @bind="application.SupportTier" />
+                                <label for="profile-aliases">Aliases</label><input id="profile-aliases" @bind="application.Aliases" />
+                            }
+                            @if (_profile.Integration is { } integration)
+                            {
+                                <label for="profile-interface">Interface type</label><input id="profile-interface" @bind="integration.InterfaceType" />
+                                <label for="profile-direction">Direction</label><input id="profile-direction" @bind="integration.Direction" />
+                                <label for="profile-frequency">Frequency</label><input id="profile-frequency" @bind="integration.Frequency" />
+                                <label for="profile-volume">Volume</label><input id="profile-volume" @bind="integration.Volume" />
+                                <label for="profile-format">Data format</label><input id="profile-format" @bind="integration.DataFormat" />
+                                <label for="profile-integration-score">Assessment score</label><input id="profile-integration-score" type="number" step="0.01" min="-999.99" max="999.99" @bind="integration.AssessmentScore" />
+                                <label for="profile-sla">SLA window</label><input id="profile-sla" @bind="integration.SlaWindow" />
+                            }
+                            @if (_profile.Component is { } component)
+                            {
+                                <label for="profile-host">Hostname or FQDN</label><input id="profile-host" @bind="component.HostnameOrFqdn" />
+                                <label for="profile-ip">IP or subnet</label><input id="profile-ip" @bind="component.IpOrSubnet" />
+                                <label for="profile-os">OS platform</label><input id="profile-os" @bind="component.OsPlatform" />
+                                <label for="profile-location">Hosting location</label><input id="profile-location" @bind="component.HostingLocation" />
+                                <label for="profile-patch">Patch window</label><input id="profile-patch" @bind="component.PatchWindow" />
+                                <label for="profile-monitoring">Monitoring URL</label><input id="profile-monitoring" @bind="component.MonitoringUrl" />
+                            }
+                        </fieldset>
+                        @if (CanWrite(detail)) { <button type="submit" disabled="@_busy">Save profile</button> }
+                    </form>
+                }
+                <h3>Framework tags</h3>
+                @if (detail.Tags.Count == 0) { <p>No framework tags assigned.</p> }
+                else { <ul>@foreach (var tag in detail.Tags) { <li>@tag.Code: @tag.Name</li> }</ul> }
+                @if (CanWrite(detail) && _taxonomy?.Options.Any(option => option.OptionGroup == 2) == true)
+                {
+                    <form @onsubmit="SaveTagsAsync" @onsubmit:preventDefault>
+                        <fieldset><legend>Active framework tags</legend>
+                            @foreach (var tag in _taxonomy.Options.Where(option => option.OptionGroup == 2))
+                            { <label><input type="checkbox" checked="@_selectedTags.Contains(tag.Id)" @onchange="e => SetOwner(_selectedTags, tag.Id, e)" /> @tag.Code: @tag.Name</label> }
+                        </fieldset>
+                        <button type="submit" disabled="@_busy">Save framework tags</button>
+                    </form>
+                }
+                @if (CustomFields(detail).Any())
+                {
+                    <h3>Custom fields</h3>
+                    <dl>
+                        @foreach (var field in CustomFields(detail))
+                        {
+                            <dt>@field.Label</dt><dd>@CustomFieldValue(detail, field.Key)</dd>
+                        }
+                    </dl>
+                }
+                @if (detail.AccessLevel == "Owner")
+                {
+                    <h3>Visibility</h3>
+                    <label for="edit-visibility">Visibility tier</label>
+                    <select id="edit-visibility" @bind="_editVisibility"><option value="0">Restricted</option><option value="1">Internal</option><option value="2">Public</option></select>
+                    <button @onclick="SetVisibilityAsync" disabled="@_busy">Change visibility</button>
+                    @if (detail.LifecycleStage != "Retired") { <button class="secondary" @onclick="RetireAsync" disabled="@_busy">Retire node</button> }
+                }
+            </section>
+        }
+    }
+</main>

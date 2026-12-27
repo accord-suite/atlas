@@ -1,0 +1,12 @@
+@using Accord.Shared.Inventory
+
+<FluentDataGrid Items="@Items" TGridItem="NodeReferenceResponse" aria-label="Inventory">
+    <TemplateColumn Title="Name" Context="node"><a href="@($"/inventory/{node.Id}")">@node.Name</a></TemplateColumn>
+    <TemplateColumn Title="Kind" Context="node">@LabelForKind(node.NodeKind)</TemplateColumn>
+    <TemplateColumn Title="Status" Context="node">@(node.EffectiveStatus ?? "Not available")</TemplateColumn>
+</FluentDataGrid>
+
+@code {
+    [Parameter, EditorRequired] public IQueryable<NodeReferenceResponse> Items { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<string, string> LabelForKind { get; set; } = default!;
+}

@@ -1,0 +1,107 @@
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright-core");
+const AxeBuilder = require("@axe-core/playwright").default;
+
+const launchOptions = process.env.ACCORD_BROWSER_PATH
+    ? { executablePath: process.env.ACCORD_BROWSER_PATH }
+    : { channel: process.env.ACCORD_BROWSER_CHANNEL || "msedge" };
+
+async function main() {
+    const browser = await chromium.launch({ ...launchOptions, headless: true });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+        await page.goto("http://127.0.0.1:5187");
+        await page.locator("#persona").selectOption("admin");
+        await page.getByRole("button", { name: "Sign in as persona" }).click();
+        await page.getByRole("link", { name: "Inventory", exact: true }).click();
+        await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        await page.getByRole("link", { name: "Demo restricted application", exact: true }).click();
+        await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();
+        const accessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(accessibility.violations.map(item => ({ id: item.id, description: item.description })), [],
+            "inventory must not have automatically detectable WCAG A/AA violations");
+        await page.locator("#new-name").focus();
+        await page.keyboard.press("Tab");
+        assert.equal(await page.locator("#new-kind").evaluate(element => document.activeElement === element), true,
+            "registration controls must be reachable in keyboard order");
+        assert.match(await page.locator("main").innerText(), /Fictional application/);
+        assert.match(await page.locator("main").innerText(), /Fictional field/);
+        assert.match(await page.locator("main").innerText(), /Fictional value/);
+        await page.locator("#preset-select").selectOption({ label: "Fictional governance example" });
+        await page.getByRole("button", { name: "Activate preset" }).click();
+        await page.getByRole("status").filter({ hasText: "Taxonomy preset activated." }).waitFor();
+        await page.getByLabel("EXAMPLE-G1: Fictional governance tag").waitFor();
+        assert.equal(await page.getByLabel("EXAMPLE-C1: Fictional campus tag").count(), 0);
+        await page.locator("#preset-select").selectOption({ label: "Fictional campus example" });
+        await page.getByRole("button", { name: "Activate preset" }).click();
+        await page.getByLabel("EXAMPLE-C1: Fictional campus tag").waitFor();
+        assert.equal(await page.getByLabel("EXAMPLE-G1: Fictional governance tag").count(), 0);
+        const vendor = `Inventory vendor ${Date.now()}`;
+        await page.locator("#vendor-name").fill(vendor);
+        await page.locator("#vendor-contact").fill("Private contact");
+        await page.getByRole("button", { name: "Add vendor" }).click();
+        await page.getByRole("status").filter({ hasText: "Vendor created." }).waitFor();
+        await page.locator("#vendor-select").selectOption({ label: vendor });
+        await page.locator("#edit-vendor-contact").fill("Updated private contact");
+        await page.getByRole("button", { name: "Save vendor" }).click();
+        await page.getByRole("status").filter({ hasText: "Vendor saved." }).waitFor();
+        await page.locator("#preset-code").fill(`TEST-${Date.now()}`);
+        await page.locator("#preset-name").fill("Fictional browser taxonomy");
+        await page.locator("#preset-version").fill("1");
+        await page.getByRole("button", { name: "Create preset" }).click();
+        await page.getByRole("status").filter({ hasText: "Taxonomy preset created." }).waitFor();
+        await page.getByRole("button", { name: "Activate preset" }).click();
+        await page.getByRole("status").filter({ hasText: "Taxonomy preset activated." }).waitFor();
+        await page.locator("#option-code").fill("TEST-1");
+        await page.locator("#option-name").fill("Browser test tag");
+        await page.getByRole("button", { name: "Add framework tag" }).click();
+        await page.getByRole("status").filter({ hasText: "Framework option created." }).waitFor();
+        const name = `Inventory UI ${Date.now()}`;
+        await page.locator("#new-name").fill(name);
+        await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
+        await page.locator("#new-group").selectOption("30000000-0000-0000-0000-000000000001");
+        await page.getByRole("button", { name: "Register node" }).click();
+        await page.getByRole("heading", { name, exact: true }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Restricted/);
+        await page.locator("#edit-description").fill("Inventory browser test");
+        await page.getByRole("group", { name: "Technical owners" }).getByLabel("Demo partner").check();
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await page.getByRole("status").filter({ hasText: "Node saved." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Demo partner \(Technical\)/);
+        await page.locator("#profile-vendor").selectOption({ label: vendor });
+        await page.locator("#profile-queue").fill("Browser support queue");
+        await page.getByRole("button", { name: "Save profile" }).click();
+        await page.getByRole("status").filter({ hasText: "Profile saved." }).waitFor();
+        assert.equal(await page.locator("#profile-queue").inputValue(), "Browser support queue");
+        await page.getByLabel("TEST-1: Browser test tag").check();
+        await page.getByRole("button", { name: "Save framework tags" }).click();
+        await page.getByRole("status").filter({ hasText: "Framework tags saved." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /TEST-1: Browser test tag/);
+        const nodeId = page.url().split("/").pop();
+        const renamed = `${name} server update`;
+        const status = await page.evaluate(async ({ id, nextName }) => {
+            const response = await fetch(`/api/v1/nodes/${id}/name`, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nextName })
+            });
+            return response.status;
+        }, { id: nodeId, nextName: renamed });
+        assert.equal(status, 204);
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await page.getByRole("alert").filter({ hasText: "Reload" }).waitFor();
+        await page.reload();
+        await page.getByRole("heading", { name: renamed, exact: true }).waitFor();
+        await page.getByRole("button", { name: "Retire node" }).click();
+        await page.getByRole("status").filter({ hasText: "Node retired." }).waitFor();
+        assert.match(await page.locator("main").innerText(), /Retired/);
+        await page.locator("#inventory-search").fill(name);
+        await page.getByRole("link", { name: renamed, exact: true }).waitFor();
+        assert.equal(await page.getByRole("link", { name: renamed, exact: true }).count(), 1);
+        console.log("Inventory browser workflow smoke checks passed.");
+    } finally {
+        await browser.close();
+    }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

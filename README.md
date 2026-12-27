@@ -85,19 +85,20 @@ to another installed Playwright-supported channel, or `ACCORD_BROWSER_PATH`
 to a browser executable. The check creates a synthetic service and incident
 and resolves the incident.
 
-## Inventory authorization
+## Inventory workflows
 
 The inventory foundation introduces a separate domain model and PostgreSQL
-schema and an authorized inventory API. The demo UI still uses the separate
-demo data and does not provide inventory workflows; existing `demo_*` data is
-not automatically imported into inventory.
+schema, authorized inventory API, and an inventory UI at `/inventory`. The
+dashboard and triage continue to use separate demo data; existing `demo_*`
+data is not automatically imported into inventory.
 
-An authorized DBA can apply `db-init\006-inventory.sql` to an empty dedicated
-database or a database already containing the version-5 demo schema. The script
-is idempotent and does not require the demo scripts. Take and verify a backup
-first; see [inventory database operations](docs/inventory-database-operations.md)
-for upgrade, recovery, and dedicated PostgreSQL test instructions. The API
-does not apply inventory migrations at startup.
+An authorized DBA can apply `db-init\006-inventory.sql` through
+`db-init\011-vendor-concurrency.sql` in order to an empty dedicated database or
+a database containing the version-5 demo schema. The inventory scripts are
+idempotent and do not require the demo scripts. Take and verify a backup first;
+see [inventory database operations](docs/inventory-database-operations.md) for
+upgrade, recovery, and dedicated PostgreSQL test instructions. The API does
+not apply inventory migrations at startup.
 
 To exercise inventory endpoints locally, set `ConnectionStrings__Inventory`
 to an initialized inventory database in addition to `ConnectionStrings__Demo`.
@@ -107,11 +108,20 @@ fixture maps the existing demo personas to inventory users and assigns the
 partner to two groups. It is not a provisioning mechanism and must not be used
 with institutional data. Start the API and run `.\tests\inventory-api-smoke.ps1`
 against a fresh fixture; the smoke test modifies its records.
+For the inventory browser smoke check, also apply
+`tests\fixtures\inventory-display.sql` once to the disposable test database,
+which adds fictional taxonomy examples rather than official framework values,
+then run `node tests\inventory-ui-smoke.cjs` with the application running and
+the browser dependencies described above.
 
 The authenticated `api/v1/nodes` endpoints return sanitized reference stubs
-or authorized details, create nodes, rename nodes, change visibility, and
-manage group grants. `api/v1/groups/{groupId}/members` provides SystemAdmin
-membership management. Inventory `effectiveStatus` is currently `null`:
+or authorized details, create and edit nodes, retire nodes, change visibility,
+and manage group grants. Inventory supports node-kind profiles, sanitized
+vendor selection, and administrator-managed custom taxonomy tags. Label
+overrides and custom fields can be displayed, but their administration and
+custom-field editing are not yet implemented. Built-in COBIT/CAUDIT content
+is not bundled. `api/v1/groups/{groupId}/members` provides SystemAdmin membership
+management. Inventory `effectiveStatus` is currently `null`:
 production status is part of development-plan task 4. Public anonymous
 publication is separate work in task 7. See
 [inventory database operations](docs/inventory-database-operations.md) for

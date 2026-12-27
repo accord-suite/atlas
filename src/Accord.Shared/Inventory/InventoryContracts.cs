@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Accord.Shared.Inventory;
 
 public sealed record NodeReferenceResponse(Guid Id, string Name, string NodeKind, string? EffectiveStatus);
@@ -6,12 +8,83 @@ public sealed record NodeDetailsResponse(
     Guid Id, string Name, string NodeKind, string? EffectiveStatus, Guid OrgUnitId,
     string Environment, string LifecycleStage, string CriticalityTier, string VisibilityTier,
     string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,
-    string? KnowledgebaseUrl, string? CodeRepoUrl);
+    string? KnowledgebaseUrl, string? CodeRepoUrl, uint RowVersion, string AccessLevel,
+    IReadOnlyList<NodeOwnerResponse> Owners, NodeProfileResponse? Profile, IReadOnlyList<TaxonomyOptionResponse> Tags,
+    JsonElement CustomAttributes);
 
+public sealed record NodeOwnerResponse(Guid UserId, string Name, string? Email, short OwnerType);
+public sealed record OwnerAssignment(Guid UserId, short OwnerType);
+public sealed record InventoryUserOption(Guid Id, string Name);
+public sealed record InventoryGroupOption(Guid Id, string Name, Guid OrgUnitId, string OrgUnitName);
+public sealed record InventoryOrgOption(Guid Id, string Name);
+public sealed record InventoryOptionsResponse(
+    IReadOnlyList<InventoryGroupOption> Groups, IReadOnlyList<InventoryOrgOption> OrgUnits);
 public sealed record CreateNodeRequest(
     string? Name, short NodeKind, Guid OrgUnitId, short Environment, short LifecycleStage,
     short CriticalityTier, Guid? OwnerGroupId);
 public sealed record CreateNodeResponse(Guid Id);
+public sealed record UpdateNodeRequest(
+    uint? RowVersion, string? Name, short? Environment, short? LifecycleStage, short? CriticalityTier,
+    string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,
+    string? KnowledgebaseUrl, string? CodeRepoUrl, IReadOnlyList<OwnerAssignment>? Owners);
+public sealed record RetireNodeRequest(uint? RowVersion);
+public sealed record VendorOption(Guid Id, string Name);
+public sealed record CreateVendorRequest(string? Name, string? ContactName, string? ContactEmail, string? Notes);
+public sealed record CreateVendorResponse(Guid Id);
+public sealed record VendorDetailsResponse(Guid Id, string Name, string? ContactName, string? ContactEmail, string? Notes, uint RowVersion);
+public sealed record UpdateVendorRequest(uint? RowVersion, string? Name, string? ContactName, string? ContactEmail, string? Notes);
+public sealed record NodeProfileResponse(ApplicationProfileData? Application, IntegrationProfileData? Integration, ComponentProfileData? Component);
+public sealed record UpdateProfileRequest(uint? RowVersion, NodeProfileResponse? Profile);
+public sealed record TaxonomyPresetResponse(Guid Id, string Code, string Name, string Version, bool IsBuiltIn, bool IsActive);
+public sealed record TaxonomyOptionResponse(Guid Id, Guid PresetId, short OptionGroup, string Code, string Name);
+public sealed record UiLabelResponse(string EntityKey, string SingularLabel, string PluralLabel);
+public sealed record CustomFieldResponse(short TargetNodeKind, string Key, string Label, short DataType,
+    string? OptionsJson, string? SectionGroup, bool IsRequired);
+public sealed record TaxonomyResponse(IReadOnlyList<TaxonomyPresetResponse> Presets, IReadOnlyList<TaxonomyOptionResponse> Options,
+    IReadOnlyList<UiLabelResponse> Labels, IReadOnlyList<CustomFieldResponse> CustomFields);
+public sealed record CreateTaxonomyPresetRequest(string? Code, string? Name, string? Version);
+public sealed record CreateTaxonomyOptionRequest(short? OptionGroup, string? Code, string? Name);
+public sealed record CreateTaxonomyResponse(Guid Id);
+public sealed record SetNodeTagsRequest(uint? RowVersion, IReadOnlyList<Guid>? OptionIds);
+
+public sealed class ApplicationProfileData
+{
+    public Guid? VendorId { get; set; }
+    public bool HasSupportContract { get; set; }
+    public string? DeploymentMethod { get; set; }
+    public string? TargetState { get; set; }
+    public decimal? AssessmentScore { get; set; }
+    public string? TechnicalFit { get; set; }
+    public string? StandardsStatus { get; set; }
+    public bool IsCentrallyManaged { get; set; }
+    public bool? WafEnabled { get; set; }
+    public bool? InternetFacing { get; set; }
+    public string? DataResidency { get; set; }
+    public string? Rto { get; set; }
+    public string? Rpo { get; set; }
+    public string? TicketCategoryQueue { get; set; }
+    public string? SupportTier { get; set; }
+    public string? Aliases { get; set; }
+}
+public sealed class IntegrationProfileData
+{
+    public string? InterfaceType { get; set; }
+    public string? Direction { get; set; }
+    public string? Frequency { get; set; }
+    public string? Volume { get; set; }
+    public string? DataFormat { get; set; }
+    public decimal? AssessmentScore { get; set; }
+    public string? SlaWindow { get; set; }
+}
+public sealed class ComponentProfileData
+{
+    public string? HostnameOrFqdn { get; set; }
+    public string? IpOrSubnet { get; set; }
+    public string? OsPlatform { get; set; }
+    public string? HostingLocation { get; set; }
+    public string? PatchWindow { get; set; }
+    public string? MonitoringUrl { get; set; }
+}
 public sealed record RenameNodeRequest(string? Name);
-public sealed record SetNodeVisibilityRequest(short? VisibilityTier);
+public sealed record SetNodeVisibilityRequest(short? VisibilityTier, uint? RowVersion = null);
 public sealed record SetNodeGroupAccessRequest(short AccessLevel);
