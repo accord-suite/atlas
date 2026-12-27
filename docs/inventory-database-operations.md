@@ -80,7 +80,8 @@ smoke test modifies fixture records and requires a fresh fixture for each run.
 For browser tests, also apply `tests\fixtures\inventory-display.sql` once,
 then run `node tests\inventory-ui-smoke.cjs` against the running development
 API. It exercises inventory workflows and includes automated accessibility
-checks; these checks do not replace manual WCAG verification.
+checks, narrow-screen keyboard scrolling, and a reference-only view; these
+checks do not replace manual WCAG verification.
 
 ## Authorization boundary
 

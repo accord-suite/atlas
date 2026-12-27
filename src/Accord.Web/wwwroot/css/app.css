@@ -14,7 +14,8 @@ select { border: 1px solid #607188; margin-right: .5rem; }
 button { cursor: pointer; color: white; background: #164e8a; border: 1px solid #164e8a; }
 button.secondary { color: #173c66; background: white; }
 button:disabled { opacity: .6; cursor: not-allowed; }
-button:focus-visible, select:focus-visible { outline: 3px solid #e8a600; outline-offset: 2px; }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible,
+.table-container:focus-visible { outline: 3px solid #875800; outline-offset: 2px; }
 .table-container { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; margin-bottom: 1rem; }
 th, td { padding: .7rem; border-bottom: 1px solid #c8d1df; text-align: left; }

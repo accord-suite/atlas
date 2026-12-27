@@ -26,6 +26,21 @@ async function main() {
         await page.keyboard.press("Tab");
         assert.equal(await page.locator("#new-kind").evaluate(element => document.activeElement === element), true,
             "registration controls must be reachable in keyboard order");
+        await page.setViewportSize({ width: 320, height: 800 });
+        const gridRegion = page.getByRole("region", { name: "Inventory results" });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+            "inventory must reflow without page-level horizontal scrolling");
+        assert.equal(await gridRegion.evaluate(element => element.scrollWidth > element.clientWidth), true,
+            "narrow inventory results must remain scrollable");
+        await page.locator("#inventory-search").focus();
+        await page.keyboard.press("Tab");
+        assert.equal(await gridRegion.evaluate(element => document.activeElement === element), true,
+            "inventory results must be reachable by keyboard");
+        assert.notEqual(await gridRegion.evaluate(element => getComputedStyle(element).outlineStyle), "none",
+            "keyboard focus must be visible on inventory results");
+        await page.keyboard.press("ArrowRight");
+        await page.waitForFunction(() => document.querySelector('[aria-label="Inventory results"]').scrollLeft > 0);
+        await page.setViewportSize({ width: 1280, height: 720 });
         assert.match(await page.locator("main").innerText(), /Fictional application/);
         assert.match(await page.locator("main").innerText(), /Fictional field/);
         assert.match(await page.locator("main").innerText(), /Fictional value/);
@@ -90,6 +105,10 @@ async function main() {
         assert.equal(status, 204);
         await page.getByRole("button", { name: "Save changes" }).click();
         await page.getByRole("alert").filter({ hasText: "Reload" }).waitFor();
+        const conflictAccessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(conflictAccessibility.violations.map(item => item.id), [],
+            "conflict state must not have automatically detectable WCAG A/AA violations");
         await page.reload();
         await page.getByRole("heading", { name: renamed, exact: true }).waitFor();
         await page.getByRole("button", { name: "Retire node" }).click();
@@ -98,6 +117,29 @@ async function main() {
         await page.locator("#inventory-search").fill(name);
         await page.getByRole("link", { name: renamed, exact: true }).waitFor();
         assert.equal(await page.getByRole("link", { name: renamed, exact: true }).count(), 1);
+        const revokeStatus = await page.evaluate(async () => {
+            const response = await fetch("/api/v1/groups/30000000-0000-0000-0000-000000000002/members/20000000-0000-0000-0000-000000000004/remove", { method: "POST" });
+            return response.status;
+        });
+        assert.equal(revokeStatus, 204);
+        const partnerContext = await browser.newContext();
+        try {
+            const partner = await partnerContext.newPage();
+            await partner.goto("http://127.0.0.1:5187");
+            await partner.locator("#persona").selectOption("partner");
+            await partner.getByRole("button", { name: "Sign in as persona" }).click();
+            await partner.getByRole("button", { name: "Sign out" }).waitFor();
+            await partner.goto("http://127.0.0.1:5187/inventory/40000000-0000-0000-0000-000000000001");
+            await partner.getByText("Reference access:", { exact: false }).waitFor();
+            assert.equal(await partner.getByText("Private demo details").count(), 0);
+            assert.equal(await partner.getByRole("heading", { name: "Edit node" }).count(), 0);
+            const referenceAccessibility = await new AxeBuilder({ page: partner })
+                .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+            assert.deepEqual(referenceAccessibility.violations.map(item => item.id), [],
+                "reference view must not have automatically detectable WCAG A/AA violations");
+        } finally {
+            await partnerContext.close();
+        }
         console.log("Inventory browser workflow smoke checks passed.");
     } finally {
         await browser.close();
