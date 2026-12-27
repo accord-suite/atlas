@@ -85,6 +85,21 @@ to another installed Playwright-supported channel, or `ACCORD_BROWSER_PATH`
 to a browser executable. The check creates a synthetic service and incident
 and resolves the incident.
 
+## Inventory foundation
+
+The inventory foundation introduces a separate domain model and PostgreSQL
+schema. It is not yet connected to the demo UI or used for authorization; those
+workflows are subsequent steps in the development plan. The new schema is
+additive: existing `demo_*` tables and data are left unchanged and are not
+automatically imported into inventory.
+
+An authorized DBA can apply `db-init\006-inventory.sql` to an empty dedicated
+database or a database already containing the version-5 demo schema. The script
+is idempotent and does not require the demo scripts. Take and verify a backup
+first; see [inventory database operations](docs/inventory-database-operations.md)
+for upgrade, recovery, and dedicated PostgreSQL test instructions. The API
+does not apply inventory migrations at startup.
+
 ## Safety and scope
 
 This is **not real authentication**. Anyone who can access the local machine

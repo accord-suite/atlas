@@ -2,7 +2,7 @@
 
 ## Progress checklist
 
-- [ ] [1. Inventory foundation](#1-inventory-foundation)
+- [x] [1. Inventory foundation](#1-inventory-foundation)
 - [ ] [2. Federated authorization and visibility](#2-federated-authorization-and-visibility)
 - [ ] [3. Inventory workflows and taxonomy](#3-inventory-workflows-and-taxonomy)
 - [ ] [4. Dependency graph and status engine](#4-dependency-graph-and-status-engine)
@@ -55,8 +55,10 @@ node schema, PostgreSQL mappings and migrations, UUIDv7 IDs, concurrency and
 soft-delete rules, and DBA-run deployment scripts without runtime DDL.
 
 Model organizations, people, groups, owners, and node grants sufficiently to
-support authorization and inventory. Decide whether and how fictional demo
-data should be migrated before replacing or removing the demo tables.
+support authorization and inventory. The foundation schema is additive and
+leaves fictional demo data in its existing tables; decide separately whether
+to import that data before replacing or removing the demo tables. See
+[inventory database operations](./inventory-database-operations.md).
 
 **Exit:** A fresh database and an upgrade from the supported previous schema
 work; constraints, data preservation, and rollback or recovery procedures are
