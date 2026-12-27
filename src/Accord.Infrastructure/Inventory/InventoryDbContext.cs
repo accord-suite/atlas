@@ -28,6 +28,13 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<NodeFrameworkTag> NodeFrameworkTags => Set<NodeFrameworkTag>();
     public DbSet<UiLabelOverride> UiLabelOverrides => Set<UiLabelOverride>();
     public DbSet<CustomFieldDefinition> CustomFieldDefinitions => Set<CustomFieldDefinition>();
+    public DbSet<Outage> Outages => Set<Outage>();
+    public DbSet<OutageComponent> OutageComponents => Set<OutageComponent>();
+    public DbSet<OutageUpdate> OutageUpdates => Set<OutageUpdate>();
+    public DbSet<OutageImpactSnapshot> OutageImpactSnapshots => Set<OutageImpactSnapshot>();
+    public DbSet<OutageHealthCheckRequest> OutageHealthCheckRequests => Set<OutageHealthCheckRequest>();
+    public DbSet<OutageHealthCheckResponse> OutageHealthCheckResponses => Set<OutageHealthCheckResponse>();
+    public DbSet<DispatchControlRecord> DispatchControlRecords => Set<DispatchControlRecord>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

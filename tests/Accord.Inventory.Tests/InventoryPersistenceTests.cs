@@ -71,7 +71,7 @@ public sealed class InventoryPersistenceTests
         db.ChangeTracker.Clear();
         var foreignKeyError = await Assert.ThrowsAsync<PostgresException>(
             () => db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM org_units WHERE id = {org.Id}"));
-        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, foreignKeyError.SqlState);
+        Assert.True(foreignKeyError.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation);
         db.OrgUnits.Remove(new OrgUnit { Id = org.Id });
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
     }

@@ -93,7 +93,7 @@ dashboard and triage continue to use separate demo data; existing `demo_*`
 data is not automatically imported into inventory.
 
 An authorized DBA can apply `db-init\006-inventory.sql` through
-`db-init\013-inventory-dependency-concurrency.sql` in order to an empty dedicated database or
+`db-init\014-inventory-incidents.sql` in order to an empty dedicated database or
 a database containing the version-5 demo schema. The inventory scripts are
 idempotent and do not require the demo scripts. Take and verify a backup first;
 see [inventory database operations](docs/inventory-database-operations.md) for
@@ -125,6 +125,17 @@ yet implemented. Built-in COBIT/CAUDIT content is not bundled.
 Public anonymous publication is separate work in task 7. See
 [inventory database operations](docs/inventory-database-operations.md) for
 testing and authorization limitations.
+
+Task 5 adds production-inventory outage and planned-maintenance workflows at
+`/outages`, including severity/frequency, impact snapshots, timeline updates,
+maintenance conflict preview, impact correction, resolution, and owner health
+checks at `/outages/health-checks`. Incident and health-check changes persist
+notification intent transactionally; the delivery worker is task 6 and is not
+implemented yet. Future planned outages require an incident administrator to
+activate them after their start time until the worker gains scheduled
+activation; scheduled ends also require an explicit resolve action. The current
+severity/frequency-to-status matrix is provisional and requires product-owner
+confirmation.
 
 ## Safety and scope
 

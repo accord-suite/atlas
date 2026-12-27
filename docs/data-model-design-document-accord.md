@@ -184,6 +184,54 @@ Clearing one source leaves other sources active. Recalculation records a new
 effective history row only when the computed status changes. `Soft` edges cap
 an `Outage` at `Degraded`; `HostedOn` propagates full severity.
 
+### 3.3 Outages, health checks & dispatch intent
+
+#### `outages`
+
+`id` (UUIDv7 PK), `title` (required, 160 characters), `description` (optional,
+4000 characters), `outage_type` (`1 = Planned`, `2 = Unplanned`), `severity`
+and `frequency` (each `1 = Minor/Rare`, `2 = Moderate/Intermittent`,
+`3 = Major/Frequent`), `starts_at`, optional `ends_at`, creator and resolution
+actors/timestamps, `deleted_at`, `deleted_by_user_id`, and PostgreSQL `xmin`
+for optimistic concurrency. `ends_at`, when supplied, must be later than
+`starts_at`. Only an authorized incident administrator may create, edit,
+activate, or resolve an outage.
+
+The source documents require a 3-by-3 severity/frequency selection but do not
+define its values. The current provisional mapping treats a product below 4 as
+`Degraded` and a product of 4 or more as `Outage`; product-owner confirmation
+is still required. A future-dated planned outage remains scheduled until an
+incident administrator activates it; automatic activation is a background
+worker gate. A scheduled end is a planning value; the outage currently remains
+active until an incident administrator resolves it.
+
+#### `outage_components` and `outage_impact_snapshots`
+
+`outage_components` has the composite key `(outage_id, node_id)` and records
+the explicitly declared root systems. An impact snapshot has `outage_id`,
+`root_node_id`, `impacted_node_id`, propagated `status`, `hop_distance`, and
+the "Not Actually Affected" correction actor/time. The unique key
+`(outage_id, root_node_id, impacted_node_id)` retains one snapshot for each
+root/path result. A correction suppresses that outage's source at the selected
+node and below it; concurrent incidents and other status sources remain active.
+Readers see only direct systems they can Read and derived systems for which
+they have at least Reference access.
+
+#### `outage_updates`, health checks, and `dispatch_control_records`
+
+`outage_updates` stores timestamped incident narrative and actor. One
+`outage_health_check_requests` row is allowed per `(outage_id, node_id)`;
+requests target only snapshotted affected nodes. `outage_health_check_responses`
+stores Pass/Fail, optional comments, response actor/time, and `xmin`; a user
+may submit one versioned response per request. `SystemAdmin`, `IncidentAdmin`,
+registered node owners, and users with Write/Owner access may verify a node.
+
+`dispatch_control_records` stores a UUID, event type, aggregate ID, JSONB
+payload, and creation time in the same transaction as the domain change. Task
+6 adds durable claiming, retries, deduplication, recovery, and delivery
+outcomes; creation of a control record alone does not mean a notification was
+sent.
+
 ---
 
 ## 4. Key PostgreSQL Query Pattern (Cycle-Safe Multi-Hop Blast-Radius)

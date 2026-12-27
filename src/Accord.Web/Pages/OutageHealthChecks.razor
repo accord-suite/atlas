@@ -1,0 +1,124 @@
+@page "/outages/health-checks"
+@using System.Text.Json
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@inject InventoryApiService Api
+
+<PageTitle>Owner health checks - Accord</PageTitle>
+
+<h1>Owner health checks</h1>
+<p>Verify only inventory records you own or are authorized to manage.</p>
+<nav aria-label="Outage workflows">
+    <a href="/outages">Outages and maintenance</a>
+</nav>
+@if (_error is not null)
+{
+    <p role="alert" class="error">@_error</p>
+}
+@if (_loading)
+{
+    <p>Loading health-check requests...</p>
+}
+else if (_requests.Count == 0)
+{
+    <p>No pending health-check requests are available.</p>
+}
+else
+{
+    @foreach (var request in _requests)
+    {
+        <section aria-labelledby="@($"health-check-{request.Id}")">
+            <h2 id="@($"health-check-{request.Id}")">@request.OutageTitle — @request.NodeName</h2>
+            <p>Requested @request.RequestedAt.ToLocalTime().ToString("g")</p>
+            <fieldset>
+                <legend>Verification result</legend>
+                <label><input type="radio" name="@($"result-{request.Id}")" checked="@(_results[request.Id] == 1)"
+                              @onchange="args => SetResult(request.Id, 1, args)" /> Pass</label>
+                <label><input type="radio" name="@($"result-{request.Id}")" checked="@(_results[request.Id] == 2)"
+                              @onchange="args => SetResult(request.Id, 2, args)" /> Fail</label>
+            </fieldset>
+            <label for="@($"comments-{request.Id}")">Comments</label>
+            <textarea id="@($"comments-{request.Id}")" @bind="_comments[request.Id]" maxlength="2000"></textarea>
+            <button @onclick="() => SubmitAsync(request)" disabled="@_busy">Submit response</button>
+        </section>
+    }
+}
+
+@code {
+    private List<OutageHealthCheckRequestResponse> _requests = [];
+    private readonly Dictionary<Guid, short> _results = [];
+    private readonly Dictionary<Guid, string?> _comments = [];
+    private string? _error;
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            var response = await Api.GetMyHealthChecksAsync();
+            if (!response.IsSuccess || response.Value is null)
+            {
+                _error = response.Detail ?? "Unable to load health-check requests.";
+                return;
+            }
+            _requests = response.Value;
+            foreach (var request in _requests)
+            {
+                _results.TryAdd(request.Id, 1);
+                _comments.TryAdd(request.Id, null);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Unable to connect to the Accord API.";
+        }
+        catch (JsonException)
+        {
+            _error = "The Accord API returned an unexpected response.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SubmitAsync(OutageHealthCheckRequestResponse request)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var response = await Api.SubmitHealthCheckAsync(request.Id,
+                new(request.RowVersion, _results[request.Id], _comments[request.Id]));
+            if (!response.IsSuccess)
+            {
+                _error = response.Detail ?? "Unable to save the health-check response.";
+                return;
+            }
+            await LoadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Unable to connect to the Accord API.";
+        }
+        catch (JsonException)
+        {
+            _error = "The Accord API returned an unexpected response.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void SetResult(Guid requestId, short result, ChangeEventArgs args)
+    {
+        if (args.Value is true || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
+            _results[requestId] = result;
+    }
+}

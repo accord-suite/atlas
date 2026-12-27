@@ -309,8 +309,8 @@ public class InventoryGraphService(
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
         command.CommandText = """
-            WITH RECURSIVE propagation(node_id, status) AS (
-                SELECT status.node_id, status.status
+            WITH RECURSIVE propagation(node_id, status, status_source, source_id) AS (
+                SELECT status.node_id, status.status, status.status_source, status.source_id
                 FROM node_statuses status
                 JOIN nodes source ON source.id = status.node_id AND source.deleted_at IS NULL
                 WHERE NOT status.is_effective AND status.effective_to IS NULL AND status.status > 0
@@ -320,11 +320,19 @@ public class InventoryGraphService(
                         WHEN edge.relationship_type = 2 THEN propagation.status
                         WHEN edge.edge_severity = 2 AND propagation.status = 2 THEN 1::smallint
                         ELSE propagation.status
-                    END
+                    END,
+                    propagation.status_source,
+                    propagation.source_id
                 FROM propagation
                 JOIN dependency_edges edge ON edge.source_node_id = propagation.node_id
                 JOIN nodes target ON target.id = edge.target_node_id AND target.deleted_at IS NULL
                 WHERE edge.ended_at IS NULL AND edge.approval_status = 1
+                    AND NOT (propagation.status_source = 'Outage' AND EXISTS (
+                        SELECT 1 FROM outage_impact_snapshots correction
+                        WHERE correction.outage_id = propagation.source_id
+                            AND correction.impacted_node_id = edge.target_node_id
+                            AND correction.is_not_actually_affected
+                    ))
             )
             SELECT node.id, COALESCE(MAX(propagation.status), 0)::smallint
             FROM nodes node

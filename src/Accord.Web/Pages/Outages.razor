@@ -1,0 +1,387 @@
+@page "/outages"
+@using System.Text.Json
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@inject InventoryApiService Api
+
+<PageTitle>Outages and maintenance - Accord</PageTitle>
+
+<h1>Outages and maintenance</h1>
+<p>Record an outage, review its affected inventory, and check planned maintenance conflicts.</p>
+<nav aria-label="Outage workflows">
+    <a href="/outages/health-checks">Owner health checks</a>
+</nav>
+@if (_error is not null)
+{
+    <p role="alert" class="error">@_error</p>
+}
+@if (_notice is not null)
+{
+    <p role="status" class="notice">@_notice</p>
+}
+@if (_loading)
+{
+    <p>Loading outages and inventory...</p>
+}
+else
+{
+    <section aria-labelledby="declare-outage">
+        <h2 id="declare-outage">Record outage or maintenance</h2>
+        <label for="outage-title">Title</label>
+        <input id="outage-title" @bind="_title" maxlength="160" />
+        <label for="outage-description">Description</label>
+        <textarea id="outage-description" @bind="_description" maxlength="4000"></textarea>
+        <label for="outage-type">Type</label>
+        <select id="outage-type" @bind="_type">
+            <option value="2">Unplanned outage</option>
+            <option value="1">Planned maintenance</option>
+        </select>
+        <label for="outage-severity">Severity</label>
+        <select id="outage-severity" @bind="_severity">
+            <option value="1">Minor</option>
+            <option value="2">Moderate</option>
+            <option value="3">Major</option>
+        </select>
+        <label for="outage-frequency">Frequency</label>
+        <select id="outage-frequency" @bind="_frequency">
+            <option value="1">Rare</option>
+            <option value="2">Intermittent</option>
+            <option value="3">Frequent</option>
+        </select>
+        <label for="outage-start">Start</label>
+        <input id="outage-start" type="datetime-local" @bind="_startLocal" />
+        <label for="outage-end">End (optional)</label>
+        <input id="outage-end" type="datetime-local" @bind="_endLocal" />
+        <fieldset>
+            <legend>Affected inventory</legend>
+            @foreach (var node in _nodes)
+            {
+                <label><input type="checkbox" checked="@_selectedNodes.Contains(node.Id)"
+                              @onchange="args => ToggleNode(node.Id, args)" /> @node.Name (@node.NodeKind)</label>
+            }
+        </fieldset>
+        <button @onclick="CreateAsync" disabled="@_busy">Record outage</button>
+    </section>
+
+    <section aria-labelledby="incident-list">
+        <h2 id="incident-list">Outages</h2>
+        @if (_outages.Count == 0)
+        {
+            <p>No outages are available to your account.</p>
+        }
+        else
+        {
+            <div class="table-container">
+                <table>
+                    <thead><tr><th scope="col">Incident</th><th scope="col">Type</th><th scope="col">Severity / frequency</th><th scope="col">State</th><th scope="col">Started</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                        @foreach (var outage in _outages)
+                        {
+                            <tr>
+                                <td>@outage.Title</td><td>@outage.Type</td>
+                                <td>@outage.Severity / @outage.Frequency</td><td>@outage.Status</td>
+                                <td><time datetime="@outage.StartsAt.ToString("O")">@outage.StartsAt.ToLocalTime().ToString("g")</time></td>
+                                <td><button class="secondary" @onclick="() => SelectAsync(outage.Id)">View</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @if (_selected is not null)
+    {
+        <section aria-labelledby="outage-details">
+            <h2 id="outage-details">@_selected.Title</h2>
+            <p>@_selected.Description</p>
+            <p>Status: <strong>@_selected.Status</strong>. Listed impact values are the saved incident snapshot.</p>
+            <ul>
+                @foreach (var node in _selected.AffectedNodes)
+                {
+                    <li>
+                        @node.Name (@node.NodeKind) — @node.ImpactStatus
+                        @(node.IsDirectlyAffected ? " (directly affected)" : " (propagated impact)")
+                        <button class="secondary" @onclick="() => CorrectImpactAsync(node.Id)" disabled="@_busy">Not Actually Affected</button>
+                    </li>
+                }
+            </ul>
+            <h3>Update severity and frequency</h3>
+            <label for="edit-severity">Severity</label>
+            <select id="edit-severity" @bind="_editSeverity">
+                <option value="1">Minor</option><option value="2">Moderate</option><option value="3">Major</option>
+            </select>
+            <label for="edit-frequency">Frequency</label>
+            <select id="edit-frequency" @bind="_editFrequency">
+                <option value="1">Rare</option><option value="2">Intermittent</option><option value="3">Frequent</option>
+            </select>
+            <button class="secondary" @onclick="UpdateAsync" disabled="@_busy">Save severity</button>
+            <h3>Timeline updates</h3>
+            @if (_selected.Updates.Count == 0)
+            {
+                <p>No timeline updates.</p>
+            }
+            else
+            {
+                <ol>
+                    @foreach (var update in _selected.Updates)
+                    {
+                        <li><time datetime="@update.CreatedAt.ToString("O")">@update.CreatedAt.ToLocalTime().ToString("g")</time> — @update.CreatedBy: @update.Message</li>
+                    }
+                </ol>
+            }
+            <label for="outage-update">Add update</label>
+            <textarea id="outage-update" @bind="_updateMessage" maxlength="2000"></textarea>
+            <button class="secondary" @onclick="AddUpdateAsync" disabled="@_busy">Add timeline update</button>
+            <button @onclick="RequestHealthChecksAsync" disabled="@_busy">Request owner health checks</button>
+            <button class="secondary" @onclick="LoadHealthChecksAsync" disabled="@_busy">View health-check responses</button>
+            @if (_healthChecks is not null)
+            {
+                @if (_healthChecks.Count == 0)
+                {
+                    <p>No health checks have been requested.</p>
+                }
+                else
+                {
+                    <div class="table-container">
+                        <table>
+                            <thead><tr><th scope="col">Inventory</th><th scope="col">Requested</th><th scope="col">Response</th><th scope="col">Responder</th><th scope="col">Comments</th></tr></thead>
+                            <tbody>
+                                @foreach (var check in _healthChecks)
+                                {
+                                    <tr>
+                                        <td>@check.NodeName</td><td>@check.RequestedAt.ToLocalTime().ToString("g")</td>
+                                        <td>@(check.Result is short result ? result == 1 ? "Pass" : "Fail" : "Pending")</td>
+                                        <td>@(check.RespondedBy ?? "—")</td><td>@check.Comments</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            @if (_selected.Status == "Scheduled")
+            {
+                <button class="secondary" @onclick="ActivateAsync" disabled="@_busy">Activate planned outage</button>
+            }
+            @if (_selected.Status != "Resolved")
+            {
+                <button @onclick="ResolveAsync" disabled="@_busy">Resolve outage</button>
+            }
+        </section>
+    }
+
+    <section aria-labelledby="maintenance-preview">
+        <h2 id="maintenance-preview">Maintenance conflict preview</h2>
+        <p>Choose inventory above and a proposed window to find overlapping planned maintenance.</p>
+        <label for="preview-start">Proposed start</label>
+        <input id="preview-start" type="datetime-local" @bind="_previewStart" />
+        <label for="preview-end">Proposed end</label>
+        <input id="preview-end" type="datetime-local" @bind="_previewEnd" />
+        <button class="secondary" @onclick="PreviewAsync" disabled="@_busy">Preview conflicts</button>
+        @if (_conflicts is not null)
+        {
+            @if (_conflicts.Count == 0)
+            {
+                <p>No overlapping planned maintenance was found.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var conflict in _conflicts)
+                    {
+                        <li>@conflict.NodeName — @conflict.StartsAt.ToLocalTime().ToString("g") to @(conflict.EndsAt?.ToLocalTime().ToString("g") ?? "unscheduled end")</li>
+                    }
+                </ul>
+            }
+        }
+    </section>
+}
+
+@code {
+    private List<NodeReferenceResponse> _nodes = [];
+    private List<OutageResponse> _outages = [];
+    private OutageResponse? _selected;
+    private List<MaintenanceConflictResponse>? _conflicts;
+    private List<OutageHealthCheckRequestResponse>? _healthChecks;
+    private readonly HashSet<Guid> _selectedNodes = [];
+    private string _title = "";
+    private string? _description;
+    private string _updateMessage = "";
+    private short _type = 2;
+    private short _severity = 2;
+    private short _frequency = 1;
+    private short _editSeverity = 2;
+    private short _editFrequency = 1;
+    private DateTime _startLocal = DateTime.Now;
+    private DateTime? _endLocal;
+    private DateTime _previewStart = DateTime.Now;
+    private DateTime _previewEnd = DateTime.Now.AddHours(1);
+    private string? _error;
+    private string? _notice;
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var nodes = await Api.ListAsync();
+            var outages = await Api.GetOutagesAsync();
+            if (!nodes.IsSuccess || nodes.Value is null || !outages.IsSuccess || outages.Value is null)
+            {
+                _error = nodes.Detail ?? outages.Detail ?? "Unable to load outage workflows.";
+                return;
+            }
+            _nodes = nodes.Value;
+            _outages = outages.Value;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Unable to connect to the Accord API.";
+        }
+        catch (JsonException)
+        {
+            _error = "The Accord API returned an unexpected response.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ToggleNode(Guid id, ChangeEventArgs args)
+    {
+        if (args.Value is true || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
+            _selectedNodes.Add(id);
+        else
+            _selectedNodes.Remove(id);
+    }
+
+    private async Task CreateAsync() => await RunAsync(async () =>
+    {
+        var request = new CreateOutageRequest(_title, _description, _type, _severity, _frequency,
+            LocalTime(_startLocal), _endLocal is DateTime end ? LocalTime(end) : null, _selectedNodes.ToArray());
+        var response = await Api.CreateOutageAsync(request);
+        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to record outage."; return; }
+        _title = "";
+        _description = null;
+        await ReloadAsync(response.Value?.Id);
+    });
+
+    private async Task SelectAsync(Guid id) => await ReloadAsync(id);
+
+    private async Task UpdateAsync() => await RunAsync(async () =>
+    {
+        if (_selected is null) return;
+        var response = await Api.UpdateOutageAsync(_selected.Id,
+            new UpdateOutageRequest(_selected.RowVersion, _selected.Title, _selected.Description,
+                _editSeverity, _editFrequency, _selected.EndsAt));
+        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to update outage."; return; }
+        await ReloadAsync(_selected.Id);
+    });
+
+    private async Task AddUpdateAsync() => await RunAsync(async () =>
+    {
+        if (_selected is null) return;
+        var response = await Api.AddOutageUpdateAsync(_selected.Id, new(_updateMessage));
+        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to add timeline update."; return; }
+        _updateMessage = "";
+        await ReloadAsync(_selected.Id);
+    });
+
+    private async Task ResolveAsync() => await RunAsync(async () =>
+    {
+        if (_selected is null) return;
+        var response = await Api.ResolveOutageAsync(_selected.Id, _selected.RowVersion);
+        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to resolve outage."; return; }
+        await ReloadAsync(_selected.Id);
+    });
+
+    private async Task ActivateAsync() => await RunAsync(async () =>
+    {
+        if (_selected is null) return;
+        var response = await Api.ActivateOutageAsync(_selected.Id);
+        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to activate outage."; return; }
+        await ReloadAsync(_selected.Id);
+    });
+
+    private async Task CorrectImpactAsync(Guid nodeId) => await RunAsync(async () =>
+    {
+        if (_selected is null) return;
+        var response = await Api.MarkNotActuallyAffectedAsync(_selected.Id, nodeId);
+        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to correct outage impact."; return; }
+        await ReloadAsync(_selected.Id);
+    });
+
+    private async Task RequestHealthChecksAsync() => await RunAsync(async () =>
+    {
+        if (_selected is null) return;
+        var response = await Api.CreateHealthChecksAsync(_selected.Id,
+            new(_selected.AffectedNodes.Select(node => node.Id).ToArray()));
+        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to request health checks."; return; }
+        _notice = "Health-check requests were saved. Request delivery is pending the notification worker.";
+    });
+
+    private async Task LoadHealthChecksAsync() => await RunAsync(async () =>
+    {
+        if (_selected is null) return;
+        var response = await Api.GetHealthChecksAsync(_selected.Id);
+        if (!response.IsSuccess || response.Value is null)
+        {
+            _error = response.Detail ?? "Unable to load health-check responses.";
+            return;
+        }
+        _healthChecks = response.Value;
+    });
+
+    private async Task PreviewAsync() => await RunAsync(async () =>
+    {
+        var response = await Api.PreviewMaintenanceAsync(new(_selectedNodes.ToArray(),
+            LocalTime(_previewStart), LocalTime(_previewEnd)));
+        if (!response.IsSuccess || response.Value is null)
+        {
+            _error = response.Detail ?? "Unable to preview maintenance conflicts.";
+            return;
+        }
+        _conflicts = response.Value;
+    });
+
+    private async Task ReloadAsync(Guid? selectedId = null)
+    {
+        var response = await Api.GetOutagesAsync();
+        if (!response.IsSuccess || response.Value is null)
+        {
+            _error = response.Detail ?? "Unable to refresh outages.";
+            return;
+        }
+        _outages = response.Value;
+        if (selectedId is Guid id)
+        {
+            _selected = _outages.FirstOrDefault(outage => outage.Id == id);
+            if (_selected is not null)
+            {
+                _editSeverity = SeverityValue(_selected.Severity);
+                _editFrequency = FrequencyValue(_selected.Frequency);
+            }
+        }
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        _notice = null;
+        try { await action(); }
+        catch (HttpRequestException) { _error = "Unable to connect to the Accord API."; }
+        catch (JsonException) { _error = "The Accord API returned an unexpected response."; }
+        finally { _busy = false; }
+    }
+
+    private static DateTimeOffset LocalTime(DateTime value) =>
+        new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Local)).ToUniversalTime();
+
+    private static short SeverityValue(string value) => value switch { "Minor" => 1, "Moderate" => 2, _ => 3 };
+    private static short FrequencyValue(string value) => value switch { "Rare" => 1, "Intermittent" => 2, _ => 3 };
+}

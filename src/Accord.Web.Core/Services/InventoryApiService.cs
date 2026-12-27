@@ -63,6 +63,49 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<TaxonomyResponse>> GetTaxonomyAsync() =>
         SendAsync<TaxonomyResponse>(HttpMethod.Get, "api/v1/taxonomy", null);
 
+    public virtual Task<InventoryApiResponse<List<OutageResponse>>> GetOutagesAsync() =>
+        SendAsync<List<OutageResponse>>(HttpMethod.Get, "api/v1/outages", null);
+
+    public virtual Task<InventoryApiResponse<OutageResponse>> GetOutageAsync(Guid id) =>
+        SendAsync<OutageResponse>(HttpMethod.Get, $"api/v1/outages/{id}", null);
+
+    public virtual Task<InventoryApiResponse<OutageIdResponse>> CreateOutageAsync(CreateOutageRequest request) =>
+        SendAsync<OutageIdResponse>(HttpMethod.Post, "api/v1/outages", request);
+
+    public virtual Task<InventoryApiResponse<bool>> UpdateOutageAsync(Guid id, UpdateOutageRequest request) =>
+        SendWithoutContentAsync($"api/v1/outages/{id}/edit", request);
+
+    public virtual Task<InventoryApiResponse<bool>> ActivateOutageAsync(Guid id) =>
+        SendWithoutContentAsync($"api/v1/outages/{id}/activate", new { });
+
+    public virtual Task<InventoryApiResponse<bool>> AddOutageUpdateAsync(Guid id, AddOutageUpdateRequest request) =>
+        SendWithoutContentAsync($"api/v1/outages/{id}/updates", request);
+
+    public virtual Task<InventoryApiResponse<bool>> ResolveOutageAsync(Guid id, uint rowVersion) =>
+        SendWithoutContentAsync($"api/v1/outages/{id}/resolve", new ResolveOutageRequest(rowVersion));
+
+    public virtual Task<InventoryApiResponse<bool>> MarkNotActuallyAffectedAsync(Guid outageId, Guid nodeId) =>
+        SendWithoutContentAsync($"api/v1/outages/{outageId}/not-actually-affected/{nodeId}", new { });
+
+    public virtual Task<InventoryApiResponse<bool>> CreateHealthChecksAsync(
+        Guid outageId, CreateOutageHealthChecksRequest request) =>
+        SendWithoutContentAsync($"api/v1/outages/{outageId}/health-check-requests", request);
+
+    public virtual Task<InventoryApiResponse<List<OutageHealthCheckRequestResponse>>> GetHealthChecksAsync(Guid outageId) =>
+        SendAsync<List<OutageHealthCheckRequestResponse>>(HttpMethod.Get,
+            $"api/v1/outages/{outageId}/health-check-requests", null);
+
+    public virtual Task<InventoryApiResponse<List<OutageHealthCheckRequestResponse>>> GetMyHealthChecksAsync() =>
+        SendAsync<List<OutageHealthCheckRequestResponse>>(HttpMethod.Get, "api/v1/outages/health-check-requests/mine", null);
+
+    public virtual Task<InventoryApiResponse<bool>> SubmitHealthCheckAsync(
+        Guid requestId, SubmitOutageHealthCheckResponseRequest request) =>
+        SendWithoutContentAsync($"api/v1/outages/health-check-requests/{requestId}/response", request);
+
+    public virtual Task<InventoryApiResponse<List<MaintenanceConflictResponse>>> PreviewMaintenanceAsync(
+        PreviewMaintenanceRequest request) =>
+        SendAsync<List<MaintenanceConflictResponse>>(HttpMethod.Post, "api/v1/maintenance/conflicts", request);
+
     public virtual Task<InventoryApiResponse<CreateTaxonomyResponse>> CreatePresetAsync(CreateTaxonomyPresetRequest request) =>
         SendAsync<CreateTaxonomyResponse>(HttpMethod.Post, "api/v1/taxonomy/presets", request);
 

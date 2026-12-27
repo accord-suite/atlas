@@ -303,6 +303,41 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.DispatchControlRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AggregateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("aggregate_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("event_type");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt", "Id");
+
+                    b.ToTable("dispatch_control_records", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_dispatch_control_records_event_type", "length(trim(event_type)) > 0");
+                        });
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.IntegrationProfile", b =>
                 {
                     b.Property<Guid>("NodeId")
@@ -652,6 +687,293 @@ namespace Accord.Infrastructure.Inventory.Migrations
                             t.HasCheckConstraint("ck_node_statuses_source_type", "length(trim(status_source)) > 0");
 
                             t.HasCheckConstraint("ck_node_statuses_status", "status BETWEEN 0 AND 2");
+                        });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.Outage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by_user_id");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<short>("Frequency")
+                        .HasColumnType("smallint")
+                        .HasColumnName("frequency");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by_user_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<short>("Severity")
+                        .HasColumnType("smallint")
+                        .HasColumnName("severity");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("title");
+
+                    b.Property<short>("Type")
+                        .HasColumnType("smallint")
+                        .HasColumnName("outage_type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("DeletedByUserId");
+
+                    b.HasIndex("ResolvedAt");
+
+                    b.HasIndex("ResolvedByUserId");
+
+                    b.HasIndex("StartsAt");
+
+                    b.ToTable("outages", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_outages_frequency", "frequency BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("ck_outages_severity", "severity BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("ck_outages_title", "length(trim(title)) > 0");
+
+                            t.HasCheckConstraint("ck_outages_type", "outage_type BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("ck_outages_window", "ends_at IS NULL OR ends_at > starts_at");
+                        });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageComponent", b =>
+                {
+                    b.Property<Guid>("OutageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("outage_id");
+
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.HasKey("OutageId", "NodeId");
+
+                    b.HasIndex("NodeId");
+
+                    b.ToTable("outage_components", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageHealthCheckRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<Guid>("OutageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("outage_id");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NodeId");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("OutageId", "NodeId")
+                        .IsUnique();
+
+                    b.ToTable("outage_health_check_requests", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageHealthCheckResponse", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Comments")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("comments");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTimeOffset>("RespondedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("responded_at");
+
+                    b.Property<Guid>("RespondedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("responded_by_user_id");
+
+                    b.Property<short>("Result")
+                        .HasColumnType("smallint")
+                        .HasColumnName("result");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RespondedByUserId");
+
+                    b.HasIndex("RequestId", "RespondedByUserId")
+                        .IsUnique();
+
+                    b.ToTable("outage_health_check_responses", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_outage_health_check_responses_comments", "comments IS NULL OR length(comments) <= 2000");
+
+                            t.HasCheckConstraint("ck_outage_health_check_responses_result", "result BETWEEN 1 AND 2");
+                        });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageImpactSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CorrectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("corrected_at");
+
+                    b.Property<Guid?>("CorrectedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("corrected_by_user_id");
+
+                    b.Property<int>("HopDistance")
+                        .HasColumnType("integer")
+                        .HasColumnName("hop_distance");
+
+                    b.Property<Guid>("ImpactedNodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("impacted_node_id");
+
+                    b.Property<bool>("IsNotActuallyAffected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_not_actually_affected");
+
+                    b.Property<Guid>("OutageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("outage_id");
+
+                    b.Property<Guid>("RootNodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("root_node_id");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CorrectedByUserId");
+
+                    b.HasIndex("ImpactedNodeId");
+
+                    b.HasIndex("RootNodeId");
+
+                    b.HasIndex("OutageId", "ImpactedNodeId");
+
+                    b.HasIndex("OutageId", "RootNodeId", "ImpactedNodeId")
+                        .IsUnique();
+
+                    b.ToTable("outage_impact_snapshots", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_outage_impact_snapshots_hop", "hop_distance >= 0");
+
+                            t.HasCheckConstraint("ck_outage_impact_snapshots_status", "status BETWEEN 0 AND 2");
+                        });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageUpdate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("message");
+
+                    b.Property<Guid>("OutageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("outage_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("OutageId", "CreatedAt");
+
+                    b.ToTable("outage_updates", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_outage_updates_message", "length(trim(message)) > 0");
                         });
                 });
 
@@ -1107,6 +1429,117 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.HasOne("Accord.Domain.Inventory.Node", null)
                         .WithMany()
                         .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.Outage", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("DeletedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("ResolvedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageComponent", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Outage", null)
+                        .WithMany()
+                        .HasForeignKey("OutageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageHealthCheckRequest", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Outage", null)
+                        .WithMany()
+                        .HasForeignKey("OutageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageHealthCheckResponse", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.OutageHealthCheckRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("RespondedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageImpactSnapshot", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("CorrectedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("ImpactedNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Outage", null)
+                        .WithMany()
+                        .HasForeignKey("OutageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("RootNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageUpdate", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Outage", null)
+                        .WithMany()
+                        .HasForeignKey("OutageId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
