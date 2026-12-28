@@ -543,6 +543,17 @@ potential status propagation. The solution build, focused browser and
 accessibility checks, missed-system browser workflow and two dependency
 workflow tests passed.
 
+Inventory now separates browsing, registration, administration and record
+details. The authorized list supports search, filters, sorting and client-side
+20-item pages; Reference-only results contain only the authorized stub.
+Confirmations guard retirement, dependency removal and visibility changes,
+and draft warnings protect navigation and record reloads. The solution build,
+focused PostgreSQL authorization test, complete isolated inventory browser
+workflow, focused redesign and dependency-map browser checks, and JavaScript
+syntax checks passed. Browser checks included mobile reflow, automated
+accessibility, conflict handling, draft preservation, retry and role access.
+The existing application container was not redeployed.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
 metadata is not modeled. Complete
