@@ -344,6 +344,27 @@ async function verifyDependencyTerminology(page) {
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
 
+async function verifyCalendarRedesign(page) {
+    const id = "70000000-0000-0000-0000-000000000001";
+    await page.route("**/api/v1/outages", route => route.fulfill({ status: 200, json: [{
+        id, title: "Example calendar outage", description: null, type: "Unplanned", severity: "Minor",
+        frequency: "Rare", status: "Active", startsAt: new Date().toISOString(), endsAt: null,
+        createdAt: new Date().toISOString(), resolvedAt: null, rowVersion: 1, affectedNodes: [], updates: []
+    }] }));
+    await page.goto("http://127.0.0.1:5187/outages/calendar");
+    const month = await page.locator("#calendar-month").innerText();
+    await page.getByRole("button", { name: "Next month" }).click();
+    assert.notEqual(await page.locator("#calendar-month").innerText(), month);
+    await page.getByRole("button", { name: "Current month" }).click();
+    assert.equal(await page.locator("#calendar-month").innerText(), month);
+    await page.getByRole("link", { name: "Open outage details for Example calendar outage" }).click();
+    await page.getByRole("heading", { name: "Example calendar outage", exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement === document.querySelector("#outage-details"), null, { timeout: 5000 });
+    await page.goto("http://127.0.0.1:5187/outages?outageId=invalid");
+    await page.getByText("This outage is not available to your account.").waitFor();
+    await page.unroute("**/api/v1/outages");
+}
+
 async function verifyPublicPreviewRedesign(page) {
     let status = 200;
     await page.route("**/api/public-status/preview", route => status === 200
@@ -632,6 +653,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_CALENDAR_REDESIGN_ONLY === "1") {
+            await verifyCalendarRedesign(page);
+            console.log("Calendar redesign browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_PUBLIC_PREVIEW_ONLY === "1") {
             await verifyPublicPreviewRedesign(page);
             console.log("Public status preview browser checks passed.");

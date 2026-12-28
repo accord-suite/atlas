@@ -240,6 +240,7 @@ else
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "outageId")] public string? OutageId { get; set; }
     private List<NodeReferenceResponse> _nodes = [];
     private List<OutageResponse> _outages = [];
     private OutageResponse? _selected;
@@ -314,6 +315,19 @@ else
             }
             _nodes = nodes.Value;
             _outages = outages.Value;
+            if (OutageId is not null)
+            {
+                _selected = Guid.TryParse(OutageId, out var id)
+                    ? _outages.FirstOrDefault(outage => outage.Id == id) : null;
+                if (_selected is null)
+                    _notice = "This outage is not available to your account.";
+                else
+                {
+                    _editSeverity = SeverityValue(_selected.Severity);
+                    _editFrequency = FrequencyValue(_selected.Frequency);
+                    _focusDetails = true;
+                }
+            }
         }
         catch (HttpRequestException)
         {

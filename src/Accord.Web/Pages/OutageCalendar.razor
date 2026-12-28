@@ -29,8 +29,9 @@ else if (_lastUpdated is not null)
     <section aria-labelledby="calendar-month">
         <div class="calendar-controls">
             <button class="secondary" @onclick="PreviousMonth">Previous month</button>
-            <h2 id="calendar-month">@_month.ToString("MMMM yyyy")</h2>
+            <h2 id="calendar-month" aria-live="polite">@_month.ToString("MMMM yyyy")</h2>
             <button class="secondary" @onclick="NextMonth">Next month</button>
+            <button class="secondary" @onclick="CurrentMonth">Current month</button>
         </div>
         <p>Events with no recorded end appear on their start date only.</p>
         <div class="table-container" role="region" aria-label="Outage calendar for @_month.ToString("MMMM yyyy")" tabindex="0">
@@ -88,6 +89,7 @@ else if (_lastUpdated is not null)
                                 <span>End: Not recorded.</span>
                             }
                         </p>
+                        <p><a href="@($"/outages?outageId={outage.Id}")">Open outage details for @outage.Title</a></p>
                     </li>
                 }
             </ol>
@@ -100,6 +102,7 @@ else if (_lastUpdated is not null)
     private readonly CancellationTokenSource _cancellation = new();
     private List<OutageResponse> _outages = [];
     private DateTime _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private void CurrentMonth() => _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTimeOffset? _lastUpdated;
     private string? _error;
     private bool _loading, _hidden, _disposed;
