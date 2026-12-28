@@ -527,6 +527,14 @@ directly added to the outage. The solution build and focused browser checks
 passed, including invalid context, incompatible kinds, safe return links and
 rollback when provider validation fails.
 
+Dashboard health-check links now open only the matching authorized pending
+request and show a neutral unavailable state otherwise. Development sign-in
+requires returning to the link; production identity remains task 9. Responses
+now confirm success, clear request details on access denial, and correctly
+submit a selected Fail result. The solution build and focused browser checks
+passed, including sign-in and reauthorization, mismatched IDs, denied
+submission, Fail/comments submission and automated accessibility.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
 metadata is not modeled. Complete
