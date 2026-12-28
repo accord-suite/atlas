@@ -547,6 +547,27 @@ async function verifyDirectoryRedesign(page) {
         assert.deepEqual(accessibility.violations.map(item => item.id), []);
         await page.setViewportSize({ width: 1280, height: 720 });
     }
+    await page.getByLabel("Filter by interface type").fill("REST");
+    const navigation = page.getByRole("navigation", { name: "Primary navigation" });
+    await navigation.getByRole("link", { name: "Application catalogue" }).click();
+    await page.getByRole("heading", { name: "Application catalogue", exact: true }).waitFor();
+    await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
+    await page.getByRole("columnheader", { name: "Target state" }).waitFor();
+    await page.getByRole("button", { name: "View details for Example 01" }).click();
+    await page.getByRole("heading", { name: "Example 01", exact: true }).waitFor();
+    await page.getByLabel("Filter by target state").fill("Invest");
+    await navigation.getByRole("link", { name: "Integrations", exact: true }).click();
+    await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
+    await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
+    await page.getByRole("columnheader", { name: "Interface type" }).waitFor();
+    assert.equal(await page.getByLabel("Filter by interface type").inputValue(), "");
+    assert.equal(await page.getByRole("heading", { name: "Example 01", exact: true }).count(), 0);
+    await page.goBack();
+    await page.getByRole("heading", { name: "Application catalogue", exact: true }).waitFor();
+    await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
+    assert.equal(await page.getByLabel("Filter by target state").inputValue(), "");
+    await page.goForward();
+    await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
     await page.unroute("**/api/v1/nodes/directory");
 }
 

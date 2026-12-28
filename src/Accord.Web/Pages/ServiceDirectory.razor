@@ -3,6 +3,7 @@
 @implements IAsyncDisposable
 @using Accord.Shared.Inventory
 @using Accord.Web.Core.Services
+@using Microsoft.AspNetCore.Components.Routing
 @using System.Text.Json
 @inject InventoryApiService Api
 @inject NavigationManager Navigation
@@ -224,6 +225,7 @@ else if (_lastUpdated is not null)
     private string _directionFilter = "";
     private string _sort = "name";
     private string _sortOrder = "ascending";
+    private string? _directoryPath;
     private string? _error, _detailError;
     private bool _loading, _detailLoading, _hidden, _disposed;
     private bool _focusDetails;
@@ -269,18 +271,37 @@ else if (_lastUpdated is not null)
         }
     }
 
-    protected override Task OnInitializedAsync() => RefreshAsync();
-
-    protected override void OnParametersSet()
+    protected override Task OnInitializedAsync()
     {
+        Navigation.LocationChanged += OnLocationChanged;
+        return RefreshAsync();
+    }
+
+    protected override void OnParametersSet() => ResetForDirectory(Navigation.Uri);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (ResetForDirectory(args.Location))
+            _ = InvokeAsync(StateHasChanged);
+    }
+
+    private bool ResetForDirectory(string location)
+    {
+        var path = Navigation.ToBaseRelativePath(location).Split('?', '#')[0].TrimEnd('/');
+        if ((!path.Equals("catalogue", StringComparison.OrdinalIgnoreCase) &&
+             !path.Equals("integrations", StringComparison.OrdinalIgnoreCase)) ||
+            path.Equals(_directoryPath, StringComparison.OrdinalIgnoreCase)) return false;
+        _directoryPath = path;
         _selectionVersion++;
         _selected = null;
         _details = null;
         _detailError = null;
         _detailLoading = false;
+        _focusDetails = false;
         ResetFilters();
         _sort = "name";
         _sortOrder = "ascending";
+        return true;
     }
 
     private void ResetFilters()
@@ -439,6 +460,7 @@ else if (_lastUpdated is not null)
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        Navigation.LocationChanged -= OnLocationChanged;
         _cancellation.Cancel();
         if (_visibilityInitialization is not null) await _visibilityInitialization;
         if (_polling is not null) await _polling;
