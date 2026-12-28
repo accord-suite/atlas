@@ -443,10 +443,19 @@ Filters use only readable profile data and can be reset together. The
 containerized browser workflow verified combined filters, unavailable and
 Reference-only values, reset behavior, and the solution build.
 
+A selected-service Network / Request table now shows recorded traffic
+direction, protocol and port, with explicit unrecorded or unavailable states.
+Relationship notes and network metadata are withheld unless both endpoints
+are readable; the editor is unavailable for redacted relationships. The
+encryption field is not yet modeled. The focused PostgreSQL authorization
+test, full containerized browser workflow including accessibility checks,
+and solution build passed. An initial PostgreSQL test attempt timed out;
+the focused retry passed.
+
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
 need additional profile presentation;
 governance-attestation links, the full campus-wide Cytoscape/Dagre map,
-complete six-lane flow, and network/request lens remain outstanding. Complete
+complete six-lane flow, and a visual network/request lens remain outstanding. Complete
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
 
