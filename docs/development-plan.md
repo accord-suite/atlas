@@ -404,8 +404,14 @@ claim to check the unavailable academic calendar. The isolated browser suite
 passed calendar overlap, month navigation, access expiry, transient failure,
 mobile reflow, and automated accessibility checks; the solution build passed.
 
+The dedicated directories now support filtering by effective status and
+stable ascending or descending sorting by name or displayed status. Searches
+also match the displayed Operational and Unknown labels. The solution build
+and isolated full browser workflow passed, including filtering, sorting, and
+combined no-match behavior.
+
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
-need their full specified columns, filters, sorting, and profile presentation;
+need their full specified columns, profile-specific filters, and profile presentation;
 governance-attestation links, the full campus-wide Cytoscape/Dagre map,
 complete six-lane flow, and network/request lens remain outstanding. Complete
 manual accessibility review and the remaining representative-persona
