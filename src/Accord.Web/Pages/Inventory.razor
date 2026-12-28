@@ -26,7 +26,7 @@
                 <p>New nodes are restricted by default. Partners must choose an authorized owning group.</p>
                 @if (_upstreamContextUnavailable)
                 {
-                    <p role="status">The provider is unavailable for this node kind. Select a provider manually if needed.</p>
+                    <p role="status">The upstream provider is unavailable for this node kind. Select an upstream provider manually if needed.</p>
                 }
                 <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
                     <label for="new-name">Name</label>
@@ -46,15 +46,16 @@
                         @foreach (var group in _options.Groups.Where(group => group.OrgUnitId == _newOrg)) { <option value="@group.Id">@group.Name</option> }
                     </select>
                     <label for="new-upstream">Upstream provider (optional)</label>
-                    <select id="new-upstream" @bind="_newUpstreamProvider" @bind:after="ClearProviderWarning">
+                    <p id="new-upstream-help">An upstream provider is a component, service, or application that the new node relies on.</p>
+                    <select id="new-upstream" aria-describedby="new-upstream-help" @bind="_newUpstreamProvider" @bind:after="ClearProviderWarning">
                         <option value="">No upstream provider</option>
                         @foreach (var provider in UpstreamOptions(_newKind, null)) { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
                     </select>
                     @if (_newUpstreamProvider is not null)
                     {
-                        <label for="new-upstream-severity">Dependency severity</label>
+                        <label for="new-upstream-severity">Dependency strength</label>
                         <select id="new-upstream-severity" @bind="_newUpstreamSeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
-                        <label for="new-upstream-relationship">Relationship</label>
+                        <label for="new-upstream-relationship">Dependency relationship</label>
                         <select id="new-upstream-relationship" @bind="_newUpstreamRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
                         <p>The relationship is proposed and does not affect status until approved.</p>
                     }
@@ -141,6 +142,8 @@
                 @if (detail.Owners.Count == 0) { <p>No owners assigned.</p> }
                 else { <ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
                 <h3>Dependencies</h3>
+                <p>An upstream provider is a component, service, or application that a downstream consumer relies on.
+                    Once approved, status can propagate from the upstream provider to the downstream consumer.</p>
                 @if (_dependencies.Count == 0) { <p>No visible active dependencies.</p> }
                 else
                 {
@@ -148,9 +151,8 @@
                         @foreach (var dependency in _dependencies)
                         {
                             <li>
-                                @dependency.ProviderName → @dependency.ConsumerName
-                                (@(dependency.RelationshipType == 2 ? "Hosted on" : "Depends on"),
-                                @(dependency.Severity == 2 ? "Soft" : "Hard"),
+                                @dependency.ConsumerName @(dependency.RelationshipType == 2 ? "is hosted on" : "depends on") @dependency.ProviderName
+                                (@(dependency.Severity == 2 ? "Soft" : "Hard"),
                                 @ApprovalLabel(dependency.ApprovalStatus))
                                 @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
                                 { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
@@ -171,22 +173,22 @@
                                     <form @onsubmit="SaveDependencyAsync" @onsubmit:preventDefault>
                                         <label for="edit-dependency-provider">Upstream provider</label>
                                         <select id="edit-dependency-provider" @bind="_editDependencyProvider" required>
-                                            <option value="">Select a provider</option>
+                                            <option value="">Select an upstream provider</option>
                                             @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
                                             { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
                                         </select>
-                                        <label for="edit-dependency-severity">Severity</label>
+                                        <label for="edit-dependency-severity">Dependency strength</label>
                                         <select id="edit-dependency-severity" @bind="_editDependencySeverity">
                                             <option value="1">Hard</option><option value="2">Soft</option>
                                         </select>
-                                        <label for="edit-dependency-relationship">Relationship</label>
+                                        <label for="edit-dependency-relationship">Dependency relationship</label>
                                         <select id="edit-dependency-relationship" @bind="_editDependencyRelationship">
                                             <option value="1">Depends on</option><option value="2">Hosted on</option>
                                         </select>
                                         <label for="edit-dependency-direction">Request direction</label>
                                         <select id="edit-dependency-direction" @bind="_editDependencyDirection">
-                                            <option value="0">None</option><option value="1">Provider to consumer</option>
-                                            <option value="2">Consumer to provider</option><option value="3">Bidirectional</option>
+                                            <option value="0">None</option><option value="1">Upstream provider to downstream consumer</option>
+                                            <option value="2">Downstream consumer to upstream provider</option><option value="3">Bidirectional</option>
                                         </select>
                                         <label for="edit-dependency-notes">Notes</label>
                                         <textarea id="edit-dependency-notes" @bind="_editDependencyNotes" maxlength="4000"></textarea>
@@ -208,13 +210,13 @@
                     <form @onsubmit="CreateDependencyAsync" @onsubmit:preventDefault>
                         <label for="upstream-provider">Upstream provider</label>
                         <select id="upstream-provider" @bind="_selectedProvider" required>
-                            <option value="">Select a provider</option>
+                            <option value="">Select an upstream provider</option>
                             @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
                             { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
                         </select>
-                        <label for="dependency-severity">Severity</label>
+                        <label for="dependency-severity">Dependency strength</label>
                         <select id="dependency-severity" @bind="_dependencySeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
-                        <label for="dependency-relationship">Relationship</label>
+                        <label for="dependency-relationship">Dependency relationship</label>
                         <select id="dependency-relationship" @bind="_dependencyRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
                         <button type="submit" disabled="@_busy">Add dependency</button>
                     </form>

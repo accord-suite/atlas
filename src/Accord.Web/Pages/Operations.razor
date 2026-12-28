@@ -486,9 +486,10 @@ else
                 else
                 {
                 <h3>Dependency flow</h3>
-                <p>Showing direct visible dependencies. Arrows run from provider to consumer.
-                    Approved soft Depends-on relationships are dashed; proposed edges are dotted and flagged edges are dash-dotted.
-                    Hosted-on relationships propagate fully regardless of their configured severity.</p>
+                <p>A downstream consumer relies on an upstream provider. Arrows show potential status propagation
+                    from upstream provider to downstream consumer. Approved Soft Depends on relationships are dashed;
+                    proposed edges are dotted and flagged edges are dash-dotted.
+                    Hosted on relationships propagate fully when approved, regardless of their configured strength.</p>
                 <p>Technology without a recorded or accessible sublayer appears under Unclassified technology.</p>
                 <div class="graph-visual-container" role="region" aria-label="Dependency flow diagram" tabindex="0">
                     <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" aria-hidden="true" focusable="false">
@@ -565,7 +566,7 @@ else
                 <ul>
                     @foreach (var dependency in _dependencies)
                     {
-                        <li>@dependency.ProviderName provides to @dependency.ConsumerName
+                        <li>@dependency.ConsumerName @(dependency.RelationshipType == 2 ? "is hosted on" : "depends on") @dependency.ProviderName
                             (@RelationshipText(dependency.RelationshipType); configured @SeverityText(dependency.Severity);
                             @ApprovalText(dependency.ApprovalStatus); @PropagationText(dependency))</li>
                     }

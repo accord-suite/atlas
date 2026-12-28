@@ -131,7 +131,7 @@ async function verifyMissedSystemRegistration(page) {
     await page.getByRole("link", { name: "Return to owner health checks" }).waitFor();
     await page.locator("#new-kind").selectOption("1");
     assert.equal(await page.locator("#new-upstream").inputValue(), "");
-    await page.getByText("The provider is unavailable for this node kind.", { exact: false }).waitFor();
+    await page.getByText("The upstream provider is unavailable for this node kind.", { exact: false }).waitFor();
     await page.locator("#new-kind").selectOption("2");
     await page.locator("#new-upstream").selectOption(providerId);
     const name = `Missed system ${Date.now()}`;
@@ -146,13 +146,13 @@ async function verifyMissedSystemRegistration(page) {
 
     await page.goto("http://127.0.0.1:5187/inventory?upstreamNodeId=not-a-node&returnTo=https://example.invalid");
     await page.getByRole("heading", { name: "Quick register" }).waitFor();
-    await page.getByText("The provider is unavailable for this node kind.", { exact: false }).waitFor();
+    await page.getByText("The upstream provider is unavailable for this node kind.", { exact: false }).waitFor();
     assert.equal(await page.locator("#new-upstream").inputValue(), "");
     assert.equal(await page.getByRole("link", { name: "Return to owner health checks" }).count(), 0);
     const missingProvider = "90000000-0000-0000-0000-000000000001";
     await page.goto(`http://127.0.0.1:5187/inventory?upstreamNodeId=${missingProvider}`);
     await page.getByRole("heading", { name: "Quick register" }).waitFor();
-    await page.getByText("The provider is unavailable for this node kind.", { exact: false }).waitFor();
+    await page.getByText("The upstream provider is unavailable for this node kind.", { exact: false }).waitFor();
     assert.equal(await page.locator("#new-upstream").inputValue(), "");
     const rejectedName = `Rejected missed system ${Date.now()}`;
     const result = await page.evaluate(async ({ rejectedName, missingProvider }) => {
@@ -235,6 +235,64 @@ async function verifyHealthCheckDeepLinks(page) {
     await page.unroute(`**/api/v1/outages/health-check-requests/${requestId}/response`);
 }
 
+async function verifyDependencyTerminology(page) {
+    const providerId = "40000000-0000-0000-0000-000000000001";
+    const consumerId = "40000000-0000-0000-0000-000000000002";
+    const providerName = "Demo restricted application";
+    const consumerName = "Demo internal application";
+    const edge = {
+        id: "80000000-0000-0000-0000-000000000001",
+        providerNodeId: providerId, providerName, providerKind: "UserApplication",
+        consumerNodeId: consumerId, consumerName, consumerKind: "UserApplication",
+        severity: 1, approvalStatus: 1, relationshipType: 1, requestDirection: 0,
+        notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
+    };
+    const edges = [edge, { ...edge, id: "80000000-0000-0000-0000-000000000002", relationshipType: 2 }];
+    await page.route(`**/api/v1/nodes/${consumerId}/dependencies`, route => route.fulfill({ status: 200, json: edges }));
+    await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({ status: 200, json: {
+        nodes: [
+            { id: providerId, name: providerName, nodeKind: "UserApplication", effectiveStatus: "Healthy" },
+            { id: consumerId, name: consumerName, nodeKind: "UserApplication", effectiveStatus: "Healthy" }
+        ], edges, isTruncated: false
+    } }));
+
+    await page.goto(`http://127.0.0.1:5187/inventory/${consumerId}`);
+    await page.getByRole("heading", { name: consumerName, exact: true }).waitFor();
+    assert.equal(await page.locator('label[for="new-upstream"]').innerText(), "Upstream provider (optional)");
+    assert.equal(await page.locator('label[for="upstream-provider"]').innerText(), "Upstream provider");
+    assert.equal(await page.locator('label[for="dependency-severity"]').innerText(), "Dependency strength");
+    assert.equal(await page.locator('label[for="dependency-relationship"]').innerText(), "Dependency relationship");
+    await page.getByText(`${consumerName} depends on ${providerName}`, { exact: false }).waitFor();
+    await page.getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Edit dependency" }).first().click();
+    assert.equal(await page.locator('label[for="edit-dependency-provider"]').innerText(), "Upstream provider");
+    assert.equal(await page.locator('label[for="edit-dependency-severity"]').innerText(), "Dependency strength");
+    assert.equal(await page.locator('label[for="edit-dependency-relationship"]').innerText(), "Dependency relationship");
+    await page.locator("#new-upstream").selectOption(providerId);
+    assert.equal(await page.locator('label[for="new-upstream-severity"]').innerText(), "Dependency strength");
+    assert.equal(await page.locator('label[for="new-upstream-relationship"]').innerText(), "Dependency relationship");
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+
+    await page.goto("http://127.0.0.1:5187/dependencies");
+    await page.getByRole("columnheader", { name: "Upstream provider" }).waitFor();
+    await page.getByRole("columnheader", { name: "Downstream consumer" }).waitFor();
+    await page.getByText("A downstream consumer relies on an upstream provider.").waitFor();
+    await page.getByText("Arrows show potential status propagation from upstream provider to downstream consumer.", { exact: false }).waitFor();
+    await page.goto("http://127.0.0.1:5187/operations");
+    await page.locator("#graph-service").selectOption(consumerId);
+    await page.getByText("A downstream consumer relies on an upstream provider.", { exact: false }).waitFor();
+    await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).waitFor();
+    await page.locator("#graph").getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).waitFor();
+    await page.goto("http://127.0.0.1:5187/");
+    assert.equal(await page.locator('label[for="provider"]').innerText(), "Upstream provider");
+    assert.equal(await page.locator('label[for="consumer"]').innerText(), "Downstream consumer");
+    assert.equal(await page.locator('label[for="severity"]').innerText(), "Dependency strength");
+    await page.unroute(`**/api/v1/nodes/${consumerId}/dependencies`);
+    await page.unroute("**/api/v1/nodes/dependency-map");
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -254,6 +312,11 @@ async function main() {
         if (process.env.ACCORD_HEALTH_CHECK_LINK_ONLY === "1") {
             await verifyHealthCheckDeepLinks(page);
             console.log("Owner health-check deep-link browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_DEPENDENCY_TERMS_ONLY === "1") {
+            await verifyDependencyTerminology(page);
+            console.log("Dependency terminology browser checks passed.");
             return;
         }
         if (process.env.ACCORD_INCIDENT_TIMELINE_ONLY === "1") {
@@ -567,9 +630,9 @@ async function main() {
         await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).click();
         assert.equal(await serviceLane.locator("li").count(), 7);
         await page.locator("#graph li").filter({ hasText: "flagged for review, not propagating" }).waitFor();
-        const hostedFlow = page.locator("#graph li").filter({ hasText: "Visible service 2 provides to" });
+        const hostedFlow = page.locator("#graph li").filter({ hasText: "is hosted on Visible service 2" });
         assert.match(await hostedFlow.innerText(), /Hosted on; configured Soft; approved; full propagation/);
-        const softFlow = page.locator("#graph li").filter({ hasText: "Visible service 3 provides to" });
+        const softFlow = page.locator("#graph li").filter({ hasText: "depends on Visible service 3" });
         assert.match(await softFlow.innerText(), /Depends on; configured Soft; approved; outage capped at Degraded/);
         assert.equal(await page.locator("path.dependency-line.flagged").count(), 1);
         assert.equal(await page.locator("path.dependency-line.proposed").count(), 1);
@@ -622,7 +685,7 @@ async function main() {
             }])
         }));
         await page.locator("#graph-service").selectOption(hostId);
-        await page.getByText("Compute component provides to Business capability", { exact: false }).waitFor();
+        await page.getByText("Business capability depends on Compute component", { exact: false }).waitFor();
         assert.equal(await page.locator("path.dependency-line").count(), 1,
             "a direct technology-to-capability edge must be drawn without intermediate nodes");
         await page.locator("#graph-service").selectOption(selectedGraphNode);

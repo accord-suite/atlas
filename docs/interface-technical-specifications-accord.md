@@ -543,6 +543,12 @@ alone do not establish conformance.
   and safe access-level guidance. Explain direct/effective, provider/consumer
   and proposed/approved in context. Present service impact before server
   acronyms for Linda, David, Catherine and Jordan.
+* Use **upstream provider** for the record relied on and **downstream
+  consumer** for the record that relies on it. Use **Dependency relationship**
+  for “Depends on” or “Hosted on” and **Dependency strength** for Hard or
+  Soft. In dependency diagrams, arrows show potential status propagation from
+  upstream provider to downstream consumer; request direction is separate.
+  Proposed or flagged dependencies do not propagate status.
 * Use locale-aware dates/numbers, translatable resource strings and active
   institution-defined taxonomy labels, including accessible names and plural
   forms. Do not claim translated UI until supported and tested.

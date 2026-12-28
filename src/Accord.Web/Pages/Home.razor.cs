@@ -298,7 +298,7 @@ public partial class Home
         if (_addingEdge) return;
         if (_sourceId is null || _targetId is null)
         {
-            _error = "Select a provider and a consumer.";
+            _error = "Select an upstream provider and a downstream consumer.";
             return;
         }
         _addingEdge = true;

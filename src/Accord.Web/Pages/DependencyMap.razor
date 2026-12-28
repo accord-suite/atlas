@@ -69,7 +69,8 @@ else if (_map is not null)
     </section>
     <section aria-labelledby="map-heading">
         <h2 id="map-heading">Visible dependency map</h2>
-        <p>@(_lens == "dependency" ? "Arrows show provider to consumer. Dashed lines indicate unapproved relationships or approved soft Depends-on relationships; Hosted-on relationships propagate fully." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow; unapproved relationships are dashed.")</p>
+        <p>A downstream consumer relies on an upstream provider.</p>
+        <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Dashed lines indicate unapproved relationships or approved Soft Depends on relationships; Hosted on relationships propagate fully when approved." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow; unapproved relationships are dashed.")</p>
         @if (CanRenderGraph)
         {
             <div class="map-controls">
@@ -120,7 +121,7 @@ else if (_map is not null)
         {
             <div class="table-container" role="region" aria-label="Dependency map relationships" tabindex="0">
                 <table>
-                    <thead><tr><th scope="col">Provider</th><th scope="col">Consumer</th><th scope="col">Direction</th><th scope="col">Relationship</th><th scope="col">Approval</th>
+                    <thead><tr><th scope="col">Upstream provider</th><th scope="col">Downstream consumer</th><th scope="col">Direction</th><th scope="col">Dependency relationship and strength</th><th scope="col">Approval</th>
                         @if (_lens == "network") { <th scope="col">Protocol</th><th scope="col">Port</th><th scope="col">Encryption</th> }
                     </tr></thead>
                     <tbody>

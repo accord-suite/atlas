@@ -64,13 +64,13 @@ public class DemoGraphService(DemoDbContext db, DemoAuthorization authorization,
         var source = nodes.Find(node => node.Id == request.SourceId);
         var target = nodes.Find(node => node.Id == request.TargetId);
         if (source is null || target is null)
-            return user.IsInRole("SystemAdmin") ? ("Select existing provider and consumer services.", false) : ("You cannot link these services.", true);
+            return user.IsInRole("SystemAdmin") ? ("Select an existing upstream provider and downstream consumer.", false) : ("You cannot link these services.", true);
         var grants = await authorization.LoadGrantsAsync(user, cancellationToken);
         if (authorization.PermissionFor(user, source.Id, grants) < 1 ||
             authorization.PermissionFor(user, target.Id, grants) < 3)
-            return ("You need reference access to the provider and write access to the consumer.", true);
+            return ("You need reference access to the upstream provider and write access to the downstream consumer.", true);
         if (request.Severity is not ("Hard" or "Soft")) return ("Select a hard or soft dependency.", false);
-        if (source.Layer > target.Layer) return ("A provider cannot be in a higher architecture layer than its consumer.", false);
+        if (source.Layer > target.Layer) return ("An upstream provider cannot be in a higher architecture layer than its downstream consumer.", false);
         var edges = await db.Dependencies.AsNoTracking().ToListAsync(cancellationToken);
         if (source.Id == target.Id || HasPath(edges, target.Id, source.Id)) return ("This dependency would create a cycle.", false);
         if (edges.Any(edge => edge.SourceId == source.Id && edge.TargetId == target.Id))

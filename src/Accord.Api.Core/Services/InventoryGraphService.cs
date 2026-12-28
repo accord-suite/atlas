@@ -193,7 +193,7 @@ public class InventoryGraphService(
         if (oldProviderAccess < NodeAccessLevel.Reference || newProviderAccess < NodeAccessLevel.Reference ||
             consumerAccess < NodeAccessLevel.Write)
             return new(InventoryResultCode.Forbidden,
-                "Reference access to both providers and Write access to the consumer are required.");
+                "Reference access to both upstream providers and Write access to the downstream consumer are required.");
 
         var nodes = await db.Nodes.Where(node =>
             node.Id == providerId || node.Id == consumerId).ToListAsync(cancellationToken);
@@ -203,7 +203,7 @@ public class InventoryGraphService(
         if (provider.LifecycleStage == LifecycleStage.Retired || consumer.LifecycleStage == LifecycleStage.Retired)
             return new(InventoryResultCode.Conflict, "Retired nodes cannot be linked.");
         if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
-            return new(InventoryResultCode.Invalid, "A provider cannot be in a higher architecture layer than its consumer.");
+            return new(InventoryResultCode.Invalid, "An upstream provider cannot be in a higher architecture layer than its downstream consumer.");
 
         var closesCycle = await db.Database.SqlQuery<bool>($"""
             WITH RECURSIVE reachable(node_id) AS (
@@ -265,7 +265,7 @@ public class InventoryGraphService(
         var consumerAccess = await authorization.GetAccessAsync(principal, consumerId, cancellationToken);
         if (providerAccess is null || consumerAccess is null) return new(InventoryResultCode.NotFound);
         if (providerAccess < NodeAccessLevel.Reference || consumerAccess < NodeAccessLevel.Write)
-            return new(InventoryResultCode.Forbidden, "Reference access to the provider and Write access to the consumer are required.");
+            return new(InventoryResultCode.Forbidden, "Reference access to the upstream provider and Write access to the downstream consumer are required.");
         var nodes = await db.Nodes.Where(node => node.Id == request.ProviderNodeId || node.Id == consumerId)
             .ToListAsync(cancellationToken);
         var provider = nodes.SingleOrDefault(node => node.Id == request.ProviderNodeId);
@@ -274,7 +274,7 @@ public class InventoryGraphService(
         if (provider.LifecycleStage == LifecycleStage.Retired || consumer.LifecycleStage == LifecycleStage.Retired)
             return new(InventoryResultCode.Conflict, "Retired nodes cannot be linked.");
         if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
-            return new(InventoryResultCode.Invalid, "A provider cannot be in a higher architecture layer than its consumer.");
+            return new(InventoryResultCode.Invalid, "An upstream provider cannot be in a higher architecture layer than its downstream consumer.");
         var closesCycle = await db.Database.SqlQuery<bool>($"""
             WITH RECURSIVE reachable(node_id) AS (
                 SELECT {consumerId}::uuid
