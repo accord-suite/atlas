@@ -12,6 +12,8 @@ public partial class Inventory
     [Inject] private DemoApiService Sessions { get; set; } = default!;
     [Inject] private NavigationManager Navigation { get; set; } = default!;
     [Parameter] public Guid? NodeId { get; set; }
+    [SupplyParameterFromQuery(Name = "upstreamNodeId")] public string? UpstreamNodeId { get; set; }
+    [SupplyParameterFromQuery(Name = "returnTo")] public string? ReturnTo { get; set; }
 
     private sealed record Choice(short Value, string Label, string Key);
     private static readonly Choice[] Kinds = [new(1, "Technology component", "TechComponent"), new(2, "User application", "UserApplication"), new(3, "Automated process", "AutomatedProcess"), new(4, "Manual process", "ManualProcess"), new(5, "Business service", "BusinessService"), new(6, "Business capability", "BusinessCapability")];
@@ -53,7 +55,9 @@ public partial class Inventory
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
     private bool _loading = true, _signedIn, _busy, _isAdmin, _canApprove;
+    private bool _upstreamContextUnavailable;
     private long _loadVersion;
+    private bool ReturnToHealthChecks => ReturnTo == "health-checks";
     private IEnumerable<NodeReferenceResponse> FilteredNodes => _nodes.Where(n =>
         n.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
         n.NodeKind.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
@@ -83,6 +87,17 @@ public partial class Inventory
             var nodes = await Api.ListAsync();
             if (version != _loadVersion || !Check(nodes)) return;
             _nodes = nodes.Value!;
+            if (NodeId is null && UpstreamNodeId is not null)
+            {
+                _newUpstreamProvider = Guid.TryParse(UpstreamNodeId, out var upstreamId) &&
+                    UpstreamOptions(_newKind, null).Any(node => node.Id == upstreamId) ? upstreamId : null;
+                _upstreamContextUnavailable = _newUpstreamProvider is null;
+            }
+            else
+            {
+                _upstreamContextUnavailable = false;
+                if (NodeId is null) _newUpstreamProvider = null;
+            }
             var options = await Api.GetOptionsAsync();
             if (version != _loadVersion || !Check(options)) return;
             _options = options.Value;
@@ -224,10 +239,19 @@ public partial class Inventory
         var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment, 1, _newCriticality, group?.Id,
             _newUpstreamProvider, _newUpstreamSeverity, _newUpstreamRelationship));
         if (Check(response) && response.Value is not null)
-            Navigation.NavigateTo($"/inventory/{response.Value.Id}");
+            Navigation.NavigateTo($"/inventory/{response.Value.Id}{(ReturnToHealthChecks ? "?returnTo=health-checks" : "")}");
     });
 
     private void ClearNewGroup() => _newGroup = null;
+    private void ClearProviderWarning() => _upstreamContextUnavailable = false;
+    private void ValidateNewProvider()
+    {
+        if (_newUpstreamProvider is Guid id && !UpstreamOptions(_newKind, null).Any(node => node.Id == id))
+        {
+            _newUpstreamProvider = null;
+            _upstreamContextUnavailable = true;
+        }
+    }
 
     private Task SaveAsync() => RunAsync(async () =>
     {

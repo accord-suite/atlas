@@ -111,6 +111,11 @@ grid and chronological list, with local time-zone information and visible-tab
 refresh. Events without an end are displayed only on their start date; no
 academic-calendar conflict source is connected.
 
+Owner health checks link to Quick Register with a server-authorized upstream
+suggestion and a fixed return link. The server revalidates the proposed
+dependency on registration. A new record is not directly added to the outage,
+and its proposed dependency does not propagate status until approved.
+
 The `/dependencies` view provides an authorized Cytoscape/Dagre map, a
 synchronized keyboard-accessible node and relationship table, dependency and
 network/request lenses, search, filters, fit, zoom, and selection. Its

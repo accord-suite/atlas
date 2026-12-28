@@ -114,6 +114,62 @@ async function verifyTechnologyProfile(page) {
     }
 }
 
+async function verifyMissedSystemRegistration(page) {
+    const providerId = "40000000-0000-0000-0000-000000000001";
+    await page.route("**/api/v1/outages/health-check-requests/mine", route => route.fulfill({
+        status: 200, json: [{
+            id: "80000000-0000-0000-0000-000000000001",
+            outageId: "70000000-0000-0000-0000-000000000001",
+            outageTitle: "Fictional outage", nodeId: providerId,
+            nodeName: "Demo restricted application", requestedAt: "2025-01-01T10:00:00Z", rowVersion: 1
+        }]
+    }));
+    await page.goto("http://127.0.0.1:5187/outages/health-checks");
+    await page.getByRole("link", { name: "Add missed affected system" }).click();
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+    assert.equal(await page.locator("#new-upstream").inputValue(), providerId);
+    await page.getByRole("link", { name: "Return to owner health checks" }).waitFor();
+    await page.locator("#new-kind").selectOption("1");
+    assert.equal(await page.locator("#new-upstream").inputValue(), "");
+    await page.getByText("The provider is unavailable for this node kind.", { exact: false }).waitFor();
+    await page.locator("#new-kind").selectOption("2");
+    await page.locator("#new-upstream").selectOption(providerId);
+    const name = `Missed system ${Date.now()}`;
+    await page.locator("#new-name").fill(name);
+    await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
+    await page.getByRole("button", { name: "Register node" }).click();
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+    await page.getByRole("link", { name: "Return to owner health checks" }).waitFor();
+    assert.match(await page.locator("main").innerText(), /Proposed/);
+    await page.getByRole("link", { name: "Return to owner health checks" }).click();
+    await page.getByRole("heading", { name: "Owner health checks" }).waitFor();
+
+    await page.goto("http://127.0.0.1:5187/inventory?upstreamNodeId=not-a-node&returnTo=https://example.invalid");
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+    await page.getByText("The provider is unavailable for this node kind.", { exact: false }).waitFor();
+    assert.equal(await page.locator("#new-upstream").inputValue(), "");
+    assert.equal(await page.getByRole("link", { name: "Return to owner health checks" }).count(), 0);
+    const missingProvider = "90000000-0000-0000-0000-000000000001";
+    await page.goto(`http://127.0.0.1:5187/inventory?upstreamNodeId=${missingProvider}`);
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+    await page.getByText("The provider is unavailable for this node kind.", { exact: false }).waitFor();
+    assert.equal(await page.locator("#new-upstream").inputValue(), "");
+    const rejectedName = `Rejected missed system ${Date.now()}`;
+    const result = await page.evaluate(async ({ rejectedName, missingProvider }) => {
+        const response = await fetch("/api/v1/nodes", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: rejectedName, nodeKind: 2,
+                orgUnitId: "10000000-0000-0000-0000-000000000001", environment: 1,
+                lifecycleStage: 1, criticalityTier: 1, upstreamProviderId: missingProvider })
+        });
+        const records = await (await fetch("/api/v1/nodes")).json();
+        return { status: response.status, created: records.some(record => record.name === rejectedName) };
+    }, { rejectedName, missingProvider });
+    assert.equal(result.status, 404);
+    assert.equal(result.created, false, "an invalid provider must not leave a partial node");
+    await page.unroute("**/api/v1/outages/health-check-requests/mine");
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -125,6 +181,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        if (process.env.ACCORD_MISSED_SYSTEM_ONLY === "1") {
+            await verifyMissedSystemRegistration(page);
+            console.log("Missed-system registration browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_INCIDENT_TIMELINE_ONLY === "1") {
             await verifyOperationalIncidentTimeline(page);
             console.log("Operational incident timeline browser checks passed.");

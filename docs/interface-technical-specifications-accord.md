@@ -147,7 +147,7 @@ persona switcher to development.
 | My Services | `/` | Root currently uses demo data; `/operations` has a partial inventory dashboard. Switch root only when equivalent real workflows exist; preserve demo access until an explicit retirement decision. |
 | Service desk | `/triage` | Present as an operations alias. Preserve existing links. |
 | Inventory / detail | `/inventory`, `/inventory/{id}` | Present. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
-| Quick Register | `/nodes/quick-register` | Current form is on `/inventory`; support authorized `?upstreamNodeId=` context when the dedicated flow exists. |
+| Quick Register | `/nodes/quick-register` | Current form is on `/inventory`, with authorized `?upstreamNodeId=` context and a fixed return link for owner health checks. |
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
 | Dependency explorer | `/dependencies` | An authorized bounded overview and paginated node/relationship browsing provide Cytoscape/Dagre and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
@@ -476,8 +476,9 @@ or controls become available.
   Pass/Fail choice and optional comment. Confirm the saved response and
   handle repeat/version conflicts.
 * Show authorized responses and comments in the incident timeline for
-  Samira. Provide “Add Missed Affected System” to Quick Register with
-  validated upstream context and a safe return path.
+  Samira. “Add Missed Affected System” opens Quick Register with an authorized
+  upstream suggestion and fixed return link. Registration proposes a
+  dependency; it does not directly add the new record to the outage.
 * Priya's consolidated email can link to review, correction, and missed
   system workflows, but links never directly execute mutations. Clearly
   distinguish per-user mute, authorized impact correction and health-check

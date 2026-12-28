@@ -41,6 +41,8 @@ else
             <label for="@($"comments-{request.Id}")">Comments</label>
             <textarea id="@($"comments-{request.Id}")" @bind="_comments[request.Id]" maxlength="2000"></textarea>
             <button @onclick="() => SubmitAsync(request)" disabled="@_busy">Submit response</button>
+            <a href="@($"/inventory?upstreamNodeId={request.NodeId}&returnTo=health-checks")">Add missed affected system</a>
+            <p>Registration proposes a dependency; it does not directly add the system to this outage.</p>
         </section>
     }
 }

@@ -4,6 +4,7 @@
 
 <PageTitle>Inventory - Accord</PageTitle>
     <h1>Inventory</h1>
+    @if (ReturnToHealthChecks) { <p><a href="/outages/health-checks">Return to owner health checks</a></p> }
     @if (_error is not null) { <div class="error" role="alert">@_error</div> }
     @if (_message is not null) { <p role="status">@_message</p> }
     @if (_loading) { <p role="status">Loading inventory...</p> }
@@ -23,11 +24,15 @@
             <section aria-labelledby="create-heading">
                 <h2 id="create-heading">Quick register</h2>
                 <p>New nodes are restricted by default. Partners must choose an authorized owning group.</p>
+                @if (_upstreamContextUnavailable)
+                {
+                    <p role="status">The provider is unavailable for this node kind. Select a provider manually if needed.</p>
+                }
                 <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
                     <label for="new-name">Name</label>
                     <input id="new-name" @bind="_newName" maxlength="200" required />
                     <label for="new-kind">Kind</label>
-                    <select id="new-kind" @bind="_newKind">
+                    <select id="new-kind" @bind="_newKind" @bind:after="ValidateNewProvider">
                         @foreach (var option in Kinds.Where(option => _isAdmin || option.Value <= 4)) { <option value="@option.Value">@KindLabel(option.Key)</option> }
                     </select>
                     <label for="new-org">Organization</label>
@@ -41,7 +46,7 @@
                         @foreach (var group in _options.Groups.Where(group => group.OrgUnitId == _newOrg)) { <option value="@group.Id">@group.Name</option> }
                     </select>
                     <label for="new-upstream">Upstream provider (optional)</label>
-                    <select id="new-upstream" @bind="_newUpstreamProvider">
+                    <select id="new-upstream" @bind="_newUpstreamProvider" @bind:after="ClearProviderWarning">
                         <option value="">No upstream provider</option>
                         @foreach (var provider in UpstreamOptions(_newKind, null)) { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
                     </select>
