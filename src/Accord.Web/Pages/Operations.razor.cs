@@ -162,7 +162,7 @@ public partial class Operations
             else errors.Add($"Vendors: {vendorsTask.Result.Detail ?? "unable to load vendor names"}");
 
             _error = errors.Count == 0 ? null : string.Join(" ", errors);
-            _lastUpdated = DateTimeOffset.UtcNow;
+            if (errors.Count == 0) _lastUpdated = DateTimeOffset.UtcNow;
         }
         catch (HttpRequestException)
         {

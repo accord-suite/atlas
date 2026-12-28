@@ -70,15 +70,27 @@ name, kind, and effective status.
 Operational refresh runs every 30 seconds while visible and resynchronizes
 when the browser tab becomes visible.
 
+The shared responsive shell provides primary navigation, a skip link, and a
+development-only impersonation warning. Its dark navigation takes visual
+direction from the supplied example; the full dark theme and layered explorer
+remain future work, subject to the theme and accessibility checks in the
+technical specifications. Dedicated `/catalogue` and
+`/integrations` views list visible records, support name/status/authorized
+alias search and display permitted profiles on selection. They refresh every
+30 seconds while visible and on visibility restoration. These are initial
+views: the full specified columns, filters, sorting, and profile presentation
+remain to be completed.
+
 This is a development baseline, not completion of every target in the screen
 inventory above. The full campus-wide Cytoscape/Dagre map, six-lane layered
-flow and network/request lens, dedicated `/catalogue`, `/integrations`, and
-`/outages/calendar` routes, and governance-attestation links remain
+flow and network/request lens, dedicated `/outages/calendar` route, and
+governance-attestation links remain
 unimplemented. The browser smoke workflow passed against an isolated fresh
 API/Web host with a disposable fictional database. It covers the operational
 route, automated accessibility scan, mobile reflow, demo-triage preservation,
-API error recovery, visibility resynchronization, 30-second polling, and CSV
-initiation. Manual accessibility review remains necessary.
+API error recovery, visibility resynchronization, 30-second polling, CSV
+initiation, directory access restrictions, and mobile navigation focus.
+Manual accessibility review remains necessary.
 
 ---
 

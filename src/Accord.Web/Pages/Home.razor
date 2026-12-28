@@ -5,26 +5,11 @@
 
 <PageTitle>Accord demo</PageTitle>
 
-<header>
-    <div><strong>Accord</strong> <span>Local development demo</span></div>
     @if (_session is not null)
     {
-        <nav aria-label="Primary">
-            <a href="/">Dashboard</a>
-            <a href="/triage">Service desk triage</a>
-            <a href="/demo-triage">Demo triage</a>
-            <a href="/operations">Operations workspace</a>
-            <a href="/inventory">Inventory</a>
-            <a href="/outages">Outages and maintenance</a>
-            <a href="/outages/health-checks">Owner health checks</a>
-            <a href="/public-status-preview">Public status preview</a>
-        </nav>
-        <div>@_session.Name (@_session.Role) <button class="secondary" @onclick="SignOutAsync" disabled="@_signingOut">Sign out</button></div>
+        <div class="session-bar">@_session.Name (@_session.Role) <button class="secondary" @onclick="SignOutAsync" disabled="@_signingOut">Sign out</button></div>
     }
-</header>
-
-<main>
-    <div class="notice"><strong>Demo only.</strong> Impersonation is not authentication. Use fictional data only; demo data persists in the configured database.</div>
+    <div class="notice">Demo data persists in the configured database.</div>
     @if (_error is not null)
     {
         <div class="error" role="alert">@_error</div>
@@ -274,4 +259,3 @@
         }
         }
     }
-</main>

@@ -1,0 +1,266 @@
+@page "/catalogue"
+@page "/integrations"
+@implements IAsyncDisposable
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@using System.Text.Json
+@inject InventoryApiService Api
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@Title - Accord</PageTitle>
+<h1>@Title</h1>
+<p>@(IsCatalogue ? "Applications visible to your account." : "Automated processes and their integration profiles visible to your account.")</p>
+@if (_error is not null)
+{
+    <p role="alert" class="error">@_error</p>
+}
+<p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
+<button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh @Title</button>
+@if (_loading && _lastUpdated is null)
+{
+    <p>Loading @Title...</p>
+}
+else if (_lastUpdated is not null)
+{
+    <section aria-labelledby="directory-heading">
+        <h2 id="directory-heading">Visible @Title</h2>
+        <label for="directory-search">Search by name, status, or authorized alias</label>
+        <input id="directory-search" type="search" @bind="_search" @bind:event="oninput" />
+        @if (FilteredItems.Count == 0)
+        {
+            <p>@(_search.Length == 0 ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the search.")</p>
+        }
+        else
+        {
+            <div class="table-container" role="region" aria-label="@Title results" tabindex="0">
+                <table>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Effective status</th><th scope="col">Support queue</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                        @foreach (var item in FilteredItems)
+                        {
+                            <tr>
+                                <td>@item.Name</td>
+                                <td><AccordStatus Status="@item.EffectiveStatus" /></td>
+                                <td>@(item.DirectStatus is null ? "Not available at your access level" : item.TicketCategoryQueue ?? "Not recorded")</td>
+                                <td><button class="link-button" @onclick="() => SelectAsync(item.Id)">View details<span class="visually-hidden"> for @item.Name</span></button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+@if (_selected is not null)
+{
+    <section aria-labelledby="directory-detail">
+        <h2 id="directory-detail">@_selected.Name</h2>
+        @if (_detailLoading)
+        {
+            <p role="status">Loading details...</p>
+        }
+        else if (_detailError is not null)
+        {
+            <p role="alert" class="error">@_detailError</p>
+        }
+        else if (_details is null)
+        {
+            <p>Profile details are not available at your current access level.</p>
+        }
+        else if (IsCatalogue && _details.Profile?.Application is { } application)
+        {
+            <dl class="operations-details">
+                <dt>Target state</dt><dd>@(application.TargetState ?? "Not recorded")</dd>
+                <dt>Support contract</dt><dd>@(application.HasSupportContract ? "In place" : "Not recorded")</dd>
+                <dt>WAF enabled</dt><dd>@BoolText(application.WafEnabled)</dd>
+                <dt>Internet-facing</dt><dd>@BoolText(application.InternetFacing)</dd>
+                <dt>Data residency</dt><dd>@(application.DataResidency ?? "Not recorded")</dd>
+            </dl>
+        }
+        else if (!IsCatalogue && _details.Profile?.Integration is { } integration)
+        {
+            <dl class="operations-details">
+                <dt>Interface type</dt><dd>@(integration.InterfaceType ?? "Not recorded")</dd>
+                <dt>Direction</dt><dd>@(integration.Direction ?? "Not recorded")</dd>
+                <dt>Frequency</dt><dd>@(integration.Frequency ?? "Not recorded")</dd>
+                <dt>Volume</dt><dd>@(integration.Volume ?? "Not recorded")</dd>
+                <dt>Data format</dt><dd>@(integration.DataFormat ?? "Not recorded")</dd>
+                <dt>SLA window</dt><dd>@(integration.SlaWindow ?? "Not recorded")</dd>
+            </dl>
+        }
+        else
+        {
+            <p>No profile has been recorded.</p>
+        }
+        <p><a href="@($"/inventory/{_selected.Id}")">Open inventory record</a></p>
+    </section>
+}
+
+@code {
+    private List<OperationalNodeResponse> _items = [];
+    private OperationalNodeResponse? _selected;
+    private NodeDetailsResponse? _details;
+    private string _search = "";
+    private string? _error, _detailError;
+    private bool _loading, _detailLoading, _hidden, _disposed;
+    private long _selectionVersion;
+    private DateTimeOffset? _lastUpdated;
+    private readonly CancellationTokenSource _cancellation = new();
+    private Task? _visibilityInitialization, _polling;
+    private IJSObjectReference? _browserModule, _visibilitySubscription;
+    private DotNetObjectReference<ServiceDirectory>? _visibilityCallback;
+
+    private bool IsCatalogue => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/')
+        .Equals("catalogue", StringComparison.OrdinalIgnoreCase);
+    private string Title => IsCatalogue ? "Application catalogue" : "Integrations";
+    private List<OperationalNodeResponse> FilteredItems => _items
+        .Where(item => item.NodeKind == (IsCatalogue ? "UserApplication" : "AutomatedProcess") &&
+            (item.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             (item.EffectiveStatus?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
+             (item.Aliases?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)))
+        .OrderBy(item => item.Name).ToList();
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    protected override void OnParametersSet()
+    {
+        _selectionVersion++;
+        _selected = null;
+        _details = null;
+        _detailError = null;
+        _detailLoading = false;
+        _search = "";
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return Task.CompletedTask;
+        _visibilityInitialization = InitializeVisibilityAsync();
+        return _visibilityInitialization;
+    }
+
+    private async Task InitializeVisibilityAsync()
+    {
+        _browserModule = await JS.InvokeAsync<IJSObjectReference>("import", "./browserUtils.js");
+        if (_disposed) return;
+        _visibilityCallback = DotNetObjectReference.Create(this);
+        _visibilitySubscription = await _browserModule.InvokeAsync<IJSObjectReference>("observeVisibility", _visibilityCallback);
+        if (_disposed) return;
+        _hidden = await _visibilitySubscription.InvokeAsync<bool>("isHidden");
+        if (!_disposed) _polling = PollAsync(_cancellation.Token);
+    }
+
+    [JSInvokable]
+    public async Task OnVisibilityChanged(bool isHidden)
+    {
+        if (_disposed) return;
+        _hidden = isHidden;
+        if (!_hidden)
+        {
+            await RefreshAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+                await InvokeAsync(async () =>
+                {
+                    if (!_hidden && !_disposed)
+                    {
+                        await RefreshAsync();
+                        StateHasChanged();
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_loading) return;
+        _loading = true;
+        _error = null;
+        try
+        {
+            var result = await Api.ListOperationalAsync();
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _error = result.Detail ?? $"Unable to load visible records (HTTP {(int)result.StatusCode}).";
+                if (result.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                {
+                    _items = [];
+                    _selected = null;
+                    _details = null;
+                    _selectionVersion++;
+                    _detailLoading = false;
+                    _lastUpdated = null;
+                }
+            }
+            else
+            {
+                _items = result.Value;
+                _lastUpdated = DateTimeOffset.UtcNow;
+                if (_selected is not null)
+                {
+                    var refreshed = _items.FirstOrDefault(item => item.Id == _selected.Id);
+                    if (refreshed is null || refreshed.DirectStatus is null)
+                    {
+                        _selectionVersion++;
+                        _details = null;
+                        _detailLoading = false;
+                    }
+                    _selected = refreshed;
+                    if (refreshed is not null && refreshed.DirectStatus is not null)
+                        await SelectAsync(refreshed.Id);
+                }
+            }
+        }
+        catch (HttpRequestException) { _error = "Unable to connect to the Accord API."; }
+        catch (JsonException) { _error = "The Accord API returned an unexpected response."; }
+        finally { _loading = false; }
+    }
+
+    private async Task SelectAsync(Guid id)
+    {
+        var version = ++_selectionVersion;
+        _selected = _items.First(item => item.Id == id);
+        _details = null;
+        _detailError = null;
+        _detailLoading = true;
+        try
+        {
+            var result = await Api.GetAsync(id);
+            if (_disposed || version != _selectionVersion) return;
+            if (!result.IsSuccess || result.Value is null)
+                _detailError = result.Detail ?? $"Unable to load details (HTTP {(int)result.StatusCode}).";
+            else _details = result.Value.Details;
+        }
+        catch (HttpRequestException) { if (version == _selectionVersion) _detailError = "Unable to connect to the Accord API."; }
+        catch (JsonException) { if (version == _selectionVersion) _detailError = "The Accord API returned an unexpected response."; }
+        finally { if (version == _selectionVersion) _detailLoading = false; }
+    }
+
+    private static string BoolText(bool? value) => value switch { true => "Yes", false => "No", null => "Not recorded" };
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _cancellation.Cancel();
+        if (_visibilityInitialization is not null) await _visibilityInitialization;
+        if (_polling is not null) await _polling;
+        if (_visibilitySubscription is not null)
+        {
+            await _visibilitySubscription.InvokeVoidAsync("dispose");
+            await _visibilitySubscription.DisposeAsync();
+        }
+        _visibilityCallback?.Dispose();
+        if (_browserModule is not null) await _browserModule.DisposeAsync();
+        _cancellation.Dispose();
+    }
+}

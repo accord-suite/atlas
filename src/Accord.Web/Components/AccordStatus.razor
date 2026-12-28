@@ -1,0 +1,31 @@
+<FluentBadge Class="@($"accord-status {StatusClass}")">
+    <span aria-hidden="true">@Icon</span> @Label
+</FluentBadge>
+
+@code {
+    [Parameter] public string? Status { get; set; }
+
+    private string StatusClass => Status switch
+    {
+        "Healthy" => "operational",
+        "Degraded" => "degraded",
+        "Outage" => "outage",
+        _ => "unknown"
+    };
+
+    private string Label => Status switch
+    {
+        "Healthy" => "Operational",
+        "Degraded" => "Degraded",
+        "Outage" => "Outage",
+        _ => "Unknown"
+    };
+
+    private string Icon => Status switch
+    {
+        "Healthy" => "✓",
+        "Degraded" => "▲",
+        "Outage" => "⛔",
+        _ => "?"
+    };
+}

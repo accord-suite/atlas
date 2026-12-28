@@ -3,12 +3,6 @@
 @using Accord.Shared.Inventory
 
 <PageTitle>Inventory - Accord</PageTitle>
-<header>
-    <div><strong>Accord</strong> <span>Local development demo</span></div>
-    <nav aria-label="Primary"><a href="/">Dashboard</a><a href="/triage">Service desk triage</a><a href="/inventory">Inventory</a></nav>
-</header>
-<main>
-    <div class="notice"><strong>Demo only.</strong> Use fictional data; impersonation is not authentication.</div>
     <h1>Inventory</h1>
     @if (_error is not null) { <div class="error" role="alert">@_error</div> }
     @if (_message is not null) { <p role="status">@_message</p> }
@@ -340,4 +334,3 @@
             </section>
         }
     }
-</main>

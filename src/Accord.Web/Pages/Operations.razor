@@ -8,13 +8,7 @@
 
 <h1>Operations dashboard and service-desk triage</h1>
 <p>Current service status, owned services, dependencies, incidents, and support routing.</p>
-<nav aria-label="Primary">
-    <a href="/">Dashboard</a>
-    <a href="/inventory">Inventory</a>
-    <a href="/outages">Outages and maintenance</a>
-    <a href="/public-status-preview">Public status preview</a>
-</nav>
-<nav aria-label="Operational views">
+<nav class="section-navigation" aria-label="Operational views">
     <a href="#dashboard">My dashboard</a>
     <a href="#triage">Service triage</a>
     <a href="#catalogue">Application catalogue</a>
@@ -33,7 +27,7 @@ else
     {
         <p role="alert" class="error">@_error</p>
     }
-    <p role="status">Last updated: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")</p>
+    <p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (some data may be stale)" : "")</p>
     <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh operational data</button>
 
     @if (CurrentMaintenance.Count > 0)
@@ -70,7 +64,7 @@ else
                             <tr>
                                 <td><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button></td>
                                 <td>@service.NodeKind</td>
-                                <td><strong>@StatusText(service.EffectiveStatus)</strong></td>
+                                <td><AccordStatus Status="@service.EffectiveStatus" /></td>
                             </tr>
                         }
                     </tbody>
@@ -108,7 +102,7 @@ else
                             <td><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button></td>
                             <td>@service.NodeKind</td>
                             <td>@(service.DirectStatus is null ? "Restricted" : StatusText(service.DirectStatus))</td>
-                            <td><strong>@StatusText(service.EffectiveStatus)</strong></td>
+                            <td><AccordStatus Status="@service.EffectiveStatus" /></td>
                         </tr>
                     }
                 </tbody>

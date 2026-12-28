@@ -1,3 +1,70 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
 
-@Body
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<FluentHeader Class="app-header">
+    <a class="app-brand" href="/">Accord <span>Development demo</span></a>
+    <button class="nav-toggle secondary" aria-expanded="@_navigationOpen.ToString().ToLowerInvariant()"
+            aria-controls="app-navigation" @onclick="ToggleNavigation" @ref="_navigationButton">
+        Menu
+    </button>
+</FluentHeader>
+<div class="app-layout">
+    <nav id="app-navigation" class="@(_navigationOpen ? "app-navigation open" : "app-navigation")"
+         aria-label="Primary navigation" tabindex="-1" @onkeydown="HandleNavigationKeyAsync" @ref="_navigation">
+        <NavLink href="/" Match="NavLinkMatch.All">Demo dashboard</NavLink>
+        <NavLink href="/operations">My services</NavLink>
+        <NavLink href="/triage">Service desk triage</NavLink>
+        <NavLink href="/inventory">Inventory</NavLink>
+        <NavLink href="/catalogue">Application catalogue</NavLink>
+        <NavLink href="/integrations">Integrations</NavLink>
+        <NavLink href="/outages" Match="NavLinkMatch.All">Outages and maintenance</NavLink>
+        <NavLink href="/outages/health-checks">Owner health checks</NavLink>
+        <NavLink href="/public-status-preview">Public status preview</NavLink>
+        <NavLink href="/demo-triage">Demo triage</NavLink>
+    </nav>
+    <main id="main-content" tabindex="-1">
+        <p class="demo-banner"><strong>Development demo.</strong> Impersonation is not authentication. Use fictional data only.</p>
+        @Body
+    </main>
+</div>
+
+@code {
+    private bool _navigationOpen;
+    private bool _focusNavigation;
+    private ElementReference _navigationButton;
+    private ElementReference _navigation;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    private void ToggleNavigation()
+    {
+        _navigationOpen = !_navigationOpen;
+        _focusNavigation = _navigationOpen;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusNavigation)
+        {
+            _focusNavigation = false;
+            await _navigation.FocusAsync();
+        }
+    }
+
+    private async Task HandleNavigationKeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key != "Escape" || !_navigationOpen) return;
+        _navigationOpen = false;
+        await _navigationButton.FocusAsync();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _navigationOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

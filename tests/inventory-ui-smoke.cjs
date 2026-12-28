@@ -14,6 +14,7 @@ async function main() {
         await page.goto("http://127.0.0.1:5187");
         await page.locator("#persona").selectOption("admin");
         await page.getByRole("button", { name: "Sign in as persona" }).click();
+        await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Quick register" }).waitFor();
         await page.goto("http://127.0.0.1:5187/operations");
@@ -43,15 +44,78 @@ async function main() {
         await page.unroute("**/api/v1/nodes/operational");
         await page.getByRole("button", { name: "Refresh operational data" }).click();
         await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
+        const lastSuccessfulUpdate = await page.getByRole("status").filter({ hasText: "Last successful update:" }).innerText();
+        await page.route("**/api/v1/nodes/operational", route => route.fulfill({
+            status: 503,
+            contentType: "application/problem+json",
+            body: JSON.stringify({ detail: "Fictional operational service failure" })
+        }));
+        await page.getByRole("button", { name: "Refresh operational data" }).click();
+        await page.getByRole("alert").filter({ hasText: "Fictional operational service failure" }).waitFor();
+        assert.equal(await page.getByRole("status").filter({ hasText: "Last successful update:" }).innerText(),
+            `${lastSuccessfulUpdate} (some data may be stale)`);
+        await page.unroute("**/api/v1/nodes/operational");
+        await page.getByRole("button", { name: "Refresh operational data" }).click();
+        await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
         const visibleRefresh = page.waitForRequest(request =>
             new URL(request.url()).pathname === "/api/v1/nodes/operational");
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await visibleRefresh;
         await page.waitForRequest(request =>
             new URL(request.url()).pathname === "/api/v1/nodes/operational", { timeout: 35000 });
+        await page.goto("http://127.0.0.1:5187/catalogue");
+        await page.getByRole("heading", { name: "Application catalogue", exact: true }).waitFor();
+        await page.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
+        const catalogueRow = page.getByRole("row").filter({ hasText: "Demo restricted application" });
+        await catalogueRow.getByRole("button", { name: "View details for Demo restricted application" }).click();
+        await page.getByRole("link", { name: "Open inventory record" }).waitFor();
+        const catalogueAccessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(catalogueAccessibility.violations.map(item => item.id), [],
+            "catalogue must not have automatically detectable WCAG A/AA violations");
+        await page.route("**/api/v1/nodes/operational", route => route.fulfill({ status: 401 }));
+        await page.getByRole("button", { name: "Refresh Application catalogue" }).click();
+        await page.getByRole("alert").waitFor();
+        assert.equal(await page.getByRole("link", { name: "Open inventory record" }).count(), 0,
+            "directory must discard selected details when authorization expires");
+        await page.unroute("**/api/v1/nodes/operational");
+        await page.route("**/api/v1/nodes/operational", route => route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(["Healthy", "Degraded", "Outage", null].map((status, index) => ({
+                id: `00000000-0000-0000-0000-00000000000${index + 1}`,
+                name: `Status example ${index + 1}`,
+                nodeKind: "UserApplication",
+                directStatus: null,
+                effectiveStatus: status,
+                owners: []
+            })))
+        }));
+        await page.getByRole("button", { name: "Refresh Application catalogue" }).click();
+        await page.getByLabel("Search by name, status, or authorized alias").fill("Status example");
+        for (const [index, label] of ["Operational", "Degraded", "Outage", "Unknown"].entries()) {
+            const row = page.getByRole("row").filter({ hasText: `Status example ${index + 1}` });
+            await row.waitFor();
+            assert.match(await row.innerText(), new RegExp(`\\b${label}\\b`));
+        }
+        await page.unroute("**/api/v1/nodes/operational");
+        await page.goto("http://127.0.0.1:5187/integrations");
+        await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
+        await page.getByText("No visible integrations records were found.").waitFor();
+        await page.goto("http://127.0.0.1:5187/operations");
+        await page.getByRole("heading", { name: "My dashboard" }).waitFor();
         await page.setViewportSize({ width: 320, height: 800 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
             "operations views must reflow without page-level horizontal scrolling");
+        const menu = page.getByRole("button", { name: "Menu", exact: true });
+        const navigation = page.getByRole("navigation", { name: "Primary navigation" });
+        await menu.click();
+        assert.equal(await navigation.evaluate(element => document.activeElement === element), true,
+            "opening navigation should move focus into it");
+        await page.keyboard.press("Escape");
+        assert.equal(await menu.evaluate(element => document.activeElement === element), true,
+            "closing navigation with Escape should return focus to its trigger");
+        assert.equal(await menu.getAttribute("aria-expanded"), "false");
         await page.setViewportSize({ width: 1280, height: 720 });
         await page.goto("http://127.0.0.1:5187/triage");
         await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
@@ -209,6 +273,14 @@ async function main() {
             await partner.getByText("Reference access:", { exact: false }).waitFor();
             assert.equal(await partner.getByText("Private demo details").count(), 0);
             assert.equal(await partner.getByRole("heading", { name: "Edit node" }).count(), 0);
+            await partner.goto("http://127.0.0.1:5187/catalogue");
+            await partner.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
+            const referenceRow = partner.getByRole("row").filter({ hasText: "Demo restricted application" });
+            await referenceRow.getByRole("button", { name: "View details for Demo restricted application" }).click();
+            await partner.getByText("Profile details are not available at your current access level.").waitFor();
+            assert.equal(await partner.getByText("Browser support queue").count(), 0);
+            await partner.goto("http://127.0.0.1:5187/inventory/40000000-0000-0000-0000-000000000001");
+            await partner.getByText("Reference access:", { exact: false }).waitFor();
             const referenceAccessibility = await new AxeBuilder({ page: partner })
                 .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
             assert.deepEqual(referenceAccessibility.violations.map(item => item.id), [],
