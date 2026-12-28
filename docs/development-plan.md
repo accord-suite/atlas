@@ -554,6 +554,19 @@ syntax checks passed. Browser checks included mobile reflow, automated
 accessibility, conflict handling, draft preservation, retry and role access.
 The existing application container was not redeployed.
 
+The remaining current screens now include workflow-specific usability
+improvements: operations and dependency selections focus their details;
+catalogue, integration and outage lists use responsive filters and client-side
+pages; outage and demo forms protect drafts and confirm consequential actions;
+owner health checks require an explicit result; calendar events link to
+authorized details; and the internal public preview can be refreshed safely.
+The solution build, focused browser checks for each area, dependency-map
+browser checks, demo session/polling regression checks, the complete inventory
+and operations browser workflow, and JavaScript syntax checks passed.
+Automated accessibility and mobile checks covered the relevant changed views,
+but do not replace manual review. These changes have not been deployed to the
+running application container.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
 metadata is not modeled. Complete
