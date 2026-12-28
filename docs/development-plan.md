@@ -437,8 +437,14 @@ empty list when no owners exist. Two focused PostgreSQL tests, the containerized
 browser workflow (including a Reference demotion), and the solution build
 passed.
 
+Directory filters now cover application target state, vendor and
+internet-facing status as well as integration interface type and direction.
+Filters use only readable profile data and can be reset together. The
+containerized browser workflow verified combined filters, unavailable and
+Reference-only values, reset behavior, and the solution build.
+
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
-need additional profile-specific filters and profile presentation;
+need additional profile presentation;
 governance-attestation links, the full campus-wide Cytoscape/Dagre map,
 complete six-lane flow, and network/request lens remain outstanding. Complete
 manual accessibility review and the remaining representative-persona
