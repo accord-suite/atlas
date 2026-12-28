@@ -575,6 +575,62 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task TechnologySublayerIsValidatedPreservedForOlderClientsAndOnlyShownWithReadAccess()
+    {
+        await using var db = CreateContext();
+        var adminSubject = Guid.NewGuid().ToString();
+        var readerSubject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Technology sublayer test" };
+        var admin = new User { DisplayName = "Admin", ExternalSubjectId = adminSubject };
+        var reader = new User { DisplayName = "Partner", ExternalSubjectId = readerSubject };
+        var group = new Group { Name = "Technology access", OrgUnitId = org.Id };
+        var node = NewNode(org.Id);
+        node.NodeKind = NodeKind.TechComponent;
+        node.ArchitectureLayer = ArchitectureLayer.Technology;
+        db.AddRange(org, admin, reader, group, node,
+            new GroupMember { GroupId = group.Id, UserId = reader.Id },
+            new NodeGroupPermission { NodeId = node.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var auth = new NodeAuthorizationService(db);
+        var profiles = new InventoryProfileService(db, auth, new InventoryMutationLock(db), new InventoryAuditService(db, auth));
+        var principal = Principal(adminSubject, "SystemAdmin");
+        var nodes = Nodes(db);
+        var detail = (await nodes.GetAsync(principal, node.Id, default))!.Details!;
+        Assert.Equal(InventoryResultCode.Invalid, (await profiles.UpdateAsync(principal, node.Id,
+            new(detail.RowVersion, new(null, null, new ComponentProfileData { TechnologySublayer = 42 })), default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await profiles.UpdateAsync(principal, node.Id,
+            new(detail.RowVersion, new(null, null, new ComponentProfileData { TechnologySublayer = 1 })), default)).Code);
+        db.ChangeTracker.Clear();
+
+        detail = (await nodes.GetAsync(principal, node.Id, default))!.Details!;
+        Assert.Equal((short)1, detail.Profile!.Component!.TechnologySublayer);
+        var reference = Assert.Single((await nodes.ListOperationalAsync(Principal(readerSubject), default))!, item => item.Id == node.Id);
+        Assert.Null(reference.TechnologySublayer);
+        Assert.Null(reference.CriticalityTier);
+        var permission = await db.NodeGroupPermissions.SingleAsync(item => item.NodeId == node.Id);
+        permission.AccessLevel = NodeAccessLevel.Read;
+        await db.SaveChangesAsync();
+        var readable = Assert.Single((await nodes.ListOperationalAsync(Principal(readerSubject), default))!, item => item.Id == node.Id);
+        Assert.Equal((short)1, readable.TechnologySublayer);
+        Assert.Equal((short)node.CriticalityTier, readable.CriticalityTier);
+
+        var legacyProfile = JsonSerializer.Deserialize<ComponentProfileData>(
+            """{"hostnameOrFqdn":"legacy.example"}""", new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(InventoryResultCode.Success, (await profiles.UpdateAsync(principal, node.Id,
+            new(detail.RowVersion, new(null, null, legacyProfile)), default)).Code);
+        db.ChangeTracker.Clear();
+        detail = (await nodes.GetAsync(principal, node.Id, default))!.Details!;
+        Assert.Equal((short)1, detail.Profile!.Component!.TechnologySublayer);
+        Assert.Equal("legacy.example", detail.Profile.Component.HostnameOrFqdn);
+        Assert.Equal(InventoryResultCode.Success, (await profiles.UpdateAsync(principal, node.Id,
+            new(detail.RowVersion, new(null, null, new ComponentProfileData { TechnologySublayer = null })), default)).Code);
+        db.ChangeTracker.Clear();
+        Assert.Null((await nodes.GetAsync(principal, node.Id, default))!.Details!.Profile!.Component!.TechnologySublayer);
+    }
+
+    [Fact]
     public async Task TaxonomyTagsRequireWriteAndPreserveInactivePresetTags()
     {
         await using var db = CreateContext();

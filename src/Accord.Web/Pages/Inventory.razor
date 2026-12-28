@@ -296,6 +296,12 @@
                             }
                             @if (_profile.Component is { } component)
                             {
+                                <label for="profile-sublayer">Technology sublayer</label>
+                                <select id="profile-sublayer" @bind="component.TechnologySublayer">
+                                    <option value="">Unclassified</option>
+                                    <option value="1">Hosted service</option>
+                                    <option value="2">Compute / OS host</option>
+                                </select>
                                 <label for="profile-host">Hostname or FQDN</label><input id="profile-host" @bind="component.HostnameOrFqdn" />
                                 <label for="profile-ip">IP or subnet</label><input id="profile-ip" @bind="component.IpOrSubnet" />
                                 <label for="profile-os">OS platform</label><input id="profile-os" @bind="component.OsPlatform" />

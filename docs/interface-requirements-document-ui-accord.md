@@ -67,10 +67,13 @@ focused dependency diagram for the selected service. The API projection
 includes contact, alias, routing, and direct-status details only when the
 caller has Read access; Reference-only results retain the existing sanitized
 name, kind, and effective status.
-The focused diagram groups direct visible dependencies into business
-capability, business service, application, process, and unclassified
-technology lanes. It limits each lane to six records until expanded and
-provides a text alternative. Dependency-list requests require Read access to
+The focused diagram groups direct visible dependencies into six business,
+application/process, hosted-service, and compute/OS lanes, plus an
+unclassified technology group when needed. Technology classification is
+explicitly entered on the component profile; missing or inaccessible
+classification is not inferred. It limits each lane to six records until
+expanded, prioritizes degraded or Tier-1 nodes, and provides a text
+alternative. Dependency-list requests require Read access to
 the selected node and exclude endpoints the caller cannot see. A Network /
 Request table shows recorded direction, protocol and port only when both
 endpoints are readable; encryption is not currently recorded. Relationship
@@ -81,8 +84,8 @@ when the browser tab becomes visible.
 
 The shared responsive shell provides primary navigation, a skip link, and a
 development-only impersonation warning. Its dark navigation takes visual
-direction from the supplied example; the full dark theme and layered explorer
-remain future work, subject to the theme and accessibility checks in the
+direction from the supplied example; the full dark theme and additional
+layered-explorer interactions remain future work, subject to the checks in the
 technical specifications. Dedicated `/catalogue` and
 `/integrations` views list visible records, support name/status/authorized
 alias search, effective-status filtering, name/status sorting, and display
@@ -111,8 +114,8 @@ or if the graph library cannot load. The map refreshes while visible and on
 visibility restoration.
 
 This is a development baseline, not completion of every target in the screen
-inventory above. An unbounded campus-wide map, complete six-lane layered flow,
-and governance-attestation links remain unimplemented. The browser smoke workflow passed against an isolated fresh
+inventory above. An unbounded campus-wide map, remaining layered-flow
+interactions and semantics, and governance-attestation links remain unimplemented. The browser smoke workflow passed against an isolated fresh
 API/Web host with a disposable fictional database. It covers the operational
 route, automated accessibility scan, mobile reflow, demo-triage preservation,
 API error recovery, visibility resynchronization, 30-second polling, CSV

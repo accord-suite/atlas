@@ -70,11 +70,14 @@ public class InventoryNodeService(
         var readableNodeIds = await ReadableNodeIdsAsync(principal, userId.Value, nodeIds, cancellationToken);
 
         var details = await db.Nodes.AsNoTracking().Where(node => readableNodeIds.Contains(node.Id))
-            .Select(node => new { node.Id, node.KnowledgebaseUrl })
-            .ToDictionaryAsync(node => node.Id, node => node.KnowledgebaseUrl, cancellationToken);
+            .Select(node => new { node.Id, node.KnowledgebaseUrl, node.CriticalityTier })
+            .ToDictionaryAsync(node => node.Id, cancellationToken);
         var profiles = await db.ApplicationProfiles.AsNoTracking()
             .Where(profile => readableNodeIds.Contains(profile.NodeId))
             .ToDictionaryAsync(profile => profile.NodeId, cancellationToken);
+        var sublayers = await db.ComponentProfiles.AsNoTracking()
+            .Where(profile => readableNodeIds.Contains(profile.NodeId))
+            .ToDictionaryAsync(profile => profile.NodeId, profile => profile.TechnologySublayer, cancellationToken);
         var owners = await (from owner in db.NodeOwners.AsNoTracking()
                             join user in db.Users.AsNoTracking() on owner.UserId equals user.Id
                             where readableNodeIds.Contains(owner.NodeId)
@@ -96,11 +99,13 @@ public class InventoryNodeService(
                 return new OperationalNodeResponse(reference.Id, reference.Name, reference.NodeKind, null,
                     reference.EffectiveStatus, null, null, null, null, null);
             profiles.TryGetValue(reference.Id, out var profile);
+            details.TryGetValue(reference.Id, out var detail);
             directStatuses.TryGetValue(reference.Id, out var directStatus);
             return new OperationalNodeResponse(reference.Id, reference.Name, reference.NodeKind,
                 (directStatus).ToString(), reference.EffectiveStatus,
-                details.GetValueOrDefault(reference.Id), profile?.TicketCategoryQueue,
-                profile?.SupportTier, profile?.Aliases, ownersByNode.GetValueOrDefault(reference.Id, []));
+                detail?.KnowledgebaseUrl, profile?.TicketCategoryQueue,
+                profile?.SupportTier, profile?.Aliases, ownersByNode.GetValueOrDefault(reference.Id, []),
+                (short?)sublayers.GetValueOrDefault(reference.Id), (short?)detail?.CriticalityTier);
         }).ToArray();
     }
 

@@ -356,7 +356,7 @@ public partial class Operations
         if (changed) await LoadOutageMuteAsync(outageId);
     }
 
-    private IEnumerable<KeyValuePair<string, List<NodeReferenceResponse>>> GraphLayers()
+    private IEnumerable<KeyValuePair<string, List<GraphNode>>> GraphLayers()
     {
         var nodes = _dependencies.SelectMany(edge => new[]
             {
@@ -368,22 +368,26 @@ public partial class Operations
             {
                 var reference = _services.FirstOrDefault(service => service.Id == node.Id);
                 return reference is null
-                    ? new NodeReferenceResponse(node.Id, node.Name, node.Kind, null)
-                    : new NodeReferenceResponse(reference.Id, reference.Name, reference.NodeKind, reference.EffectiveStatus);
+                    ? new GraphNode(node.Id, node.Name, node.Kind, null, null, null)
+                    : new GraphNode(reference.Id, reference.Name, reference.NodeKind, reference.EffectiveStatus,
+                        reference.TechnologySublayer, reference.CriticalityTier);
             })
             .ToList();
         if (_selectedService is not null && nodes.All(node => node.Id != _selectedService.Id))
-            nodes.Add(new NodeReferenceResponse(_selectedService.Id, _selectedService.Name,
-                _selectedService.NodeKind, _selectedService.EffectiveStatus));
-        return nodes.GroupBy(node => LayerName(node.NodeKind))
-            .OrderBy(group => LayerOrder(group.Key))
-            .Select(group => new KeyValuePair<string, List<NodeReferenceResponse>>(
-                group.Key, group.OrderByDescending(node => node.Id == _selectedService?.Id)
-                    .ThenBy(node => node.EffectiveStatus is "Outage" or "Degraded" ? 0 : 1)
+            nodes.Add(new GraphNode(_selectedService.Id, _selectedService.Name, _selectedService.NodeKind,
+                _selectedService.EffectiveStatus, _selectedService.TechnologySublayer, _selectedService.CriticalityTier));
+        var groups = nodes.GroupBy(LayerName).ToDictionary(group => group.Key, group => group.ToList());
+        var lanes = new[] { "Business capabilities", "Business services", "Applications",
+            "Processes and integrations", "Hosted services", "Compute / OS hosts" };
+        return lanes.Concat(groups.Keys.Except(lanes).OrderBy(LayerOrder))
+            .Select(lane => new KeyValuePair<string, List<GraphNode>>(
+                lane, groups.GetValueOrDefault(lane, [])
+                    .OrderByDescending(node => node.Id == _selectedService?.Id)
+                    .ThenBy(node => node.EffectiveStatus is "Outage" or "Degraded" || node.CriticalityTier == 1 ? 0 : 1)
                     .ThenBy(node => node.Name).ToList()));
     }
 
-    private IEnumerable<NodeReferenceResponse> VisibleLayerNodes(KeyValuePair<string, List<NodeReferenceResponse>> layer) =>
+    private IEnumerable<GraphNode> VisibleLayerNodes(KeyValuePair<string, List<GraphNode>> layer) =>
         _expandedGraphLayers.Contains(layer.Key) ? layer.Value : layer.Value.Take(GraphLaneLimit);
 
     private void ToggleGraphLayer(string layer)
@@ -460,12 +464,14 @@ public partial class Operations
             ? $"{port} (destination not specified)"
             : NetworkField(edge, edge.NetworkPort?.ToString());
 
-    private static string LayerName(string kind) => kind switch
+    private static string LayerName(GraphNode node) => node.NodeKind switch
     {
         "BusinessCapability" => "Business capabilities",
         "BusinessService" => "Business services",
         "UserApplication" => "Applications",
         "AutomatedProcess" or "ManualProcess" => "Processes and integrations",
+        "TechComponent" when node.TechnologySublayer == 1 => "Hosted services",
+        "TechComponent" when node.TechnologySublayer == 2 => "Compute / OS hosts",
         "TechComponent" => "Unclassified technology",
         _ => "Other visible inventory"
     };
@@ -476,8 +482,10 @@ public partial class Operations
         "Business services" => 1,
         "Applications" => 2,
         "Processes and integrations" => 3,
-        "Unclassified technology" => 4,
-        _ => 5
+        "Hosted services" => 4,
+        "Compute / OS hosts" => 5,
+        "Unclassified technology" => 6,
+        _ => 7
     };
 
     private static string LayerId(string layer) => layer switch
@@ -486,6 +494,8 @@ public partial class Operations
         "Business services" => "layer-business-services",
         "Applications" => "layer-applications",
         "Processes and integrations" => "layer-processes",
+        "Hosted services" => "layer-hosted-services",
+        "Compute / OS hosts" => "layer-compute-hosts",
         "Unclassified technology" => "layer-unclassified-technology",
         _ => "layer-other"
     };
@@ -625,7 +635,9 @@ public partial class Operations
 
     private static string Csv(string? value) => $"\"{(value ?? "").Replace("\"", "\"\"")}\"";
 
-    private sealed record GraphVisualNode(NodeReferenceResponse Node, int X, int Y);
+    private sealed record GraphNode(Guid Id, string Name, string NodeKind, string? EffectiveStatus,
+        short? TechnologySublayer, short? CriticalityTier);
+    private sealed record GraphVisualNode(GraphNode Node, int X, int Y);
     private sealed record GraphVisualLane(string Name, int Y, int Height);
     private sealed record GraphVisualEdge(string Path, string CssClass);
 

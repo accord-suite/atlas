@@ -1,5 +1,7 @@
 namespace Accord.Domain.Inventory;
 
+public enum TechnologySublayer : short { HostedService = 1, ComputeHost = 2 }
+
 public class Vendor : SoftDeletableEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
@@ -46,6 +48,7 @@ public class IntegrationProfile
 public class ComponentProfile
 {
     public Guid NodeId { get; set; }
+    public TechnologySublayer? TechnologySublayer { get; set; }
     public string? HostnameOrFqdn { get; set; }
     public string? IpOrSubnet { get; set; }
     public string? OsPlatform { get; set; }

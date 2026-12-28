@@ -375,9 +375,12 @@ internal sealed class NodeGroupPermissionConfiguration : IEntityTypeConfiguratio
         {
             public void Configure(EntityTypeBuilder<ComponentProfile> entity)
             {
-                entity.ToTable("component_profiles");
+                entity.ToTable("component_profiles", table => table.HasCheckConstraint(
+                    "ck_component_profiles_technology_sublayer",
+                    "technology_sublayer IS NULL OR technology_sublayer BETWEEN 1 AND 2"));
                 entity.HasKey(profile => profile.NodeId);
                 entity.Property(profile => profile.NodeId).HasColumnName("node_id").ValueGeneratedNever();
+                entity.Property(profile => profile.TechnologySublayer).HasColumnName("technology_sublayer");
                 entity.Property(profile => profile.HostnameOrFqdn).HasColumnName("hostname_or_fqdn");
                 entity.Property(profile => profile.IpOrSubnet).HasColumnName("ip_or_subnet");
                 entity.Property(profile => profile.OsPlatform).HasColumnName("os_platform");

@@ -36,7 +36,8 @@ public class InventoryProfileService(
             var profile = await db.ComponentProfiles.AsNoTracking().Where(p => p.NodeId == id)
                 .Select(p => new ComponentProfileData { HostnameOrFqdn = p.HostnameOrFqdn, IpOrSubnet = p.IpOrSubnet,
                     OsPlatform = p.OsPlatform, HostingLocation = p.HostingLocation, PatchWindow = p.PatchWindow,
-                    MonitoringUrl = p.MonitoringUrl }).SingleOrDefaultAsync(cancellationToken);
+                    MonitoringUrl = p.MonitoringUrl,
+                    TechnologySublayer = (short?)p.TechnologySublayer }).SingleOrDefaultAsync(cancellationToken);
             return profile is null ? null : new(null, null, profile);
         }
         return null;
@@ -122,6 +123,9 @@ public class InventoryProfileService(
         var profile = request.Profile;
         if (!ValidScore(profile.Application?.AssessmentScore) || !ValidScore(profile.Integration?.AssessmentScore))
             return new(InventoryResultCode.Invalid, "Assessment score must fit within 999.99 and have at most two decimal places.");
+        if (profile.Component?.TechnologySublayer is short sublayer &&
+            !Enum.IsDefined(typeof(TechnologySublayer), sublayer))
+            return new(InventoryResultCode.Invalid, "Select a valid technology sublayer.");
         await using var transaction = await mutationLock.BeginAsync(cancellationToken);
         var access = await authorization.GetAccessAsync(principal, id, cancellationToken);
         if (access is null) return new(InventoryResultCode.NotFound);
@@ -161,6 +165,8 @@ public class InventoryProfileService(
             saved.HostnameOrFqdn = component.HostnameOrFqdn; saved.IpOrSubnet = component.IpOrSubnet;
             saved.OsPlatform = component.OsPlatform; saved.HostingLocation = component.HostingLocation;
             saved.PatchWindow = component.PatchWindow; saved.MonitoringUrl = component.MonitoringUrl;
+            if (component.TechnologySublayerSpecified)
+                saved.TechnologySublayer = (TechnologySublayer?)component.TechnologySublayer;
         }
         else return new(InventoryResultCode.Invalid, "The profile must match the node kind.");
         node.UpdatedAt = DateTimeOffset.UtcNow;

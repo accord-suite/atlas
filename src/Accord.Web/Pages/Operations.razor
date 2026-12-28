@@ -401,6 +401,7 @@ else
                 {
                 <h3>Dependency flow</h3>
                 <p>Showing direct visible dependencies. Arrows run from provider to consumer; dashed lines indicate soft dependencies or edges awaiting approval.</p>
+                <p>Technology without a recorded or accessible sublayer appears under Unclassified technology.</p>
                 <div class="graph-visual-container" role="region" aria-label="Dependency flow diagram" tabindex="0">
                     <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" aria-hidden="true" focusable="false">
                         <defs>
@@ -435,6 +436,12 @@ else
                     {
                         <section class="graph-lane" aria-labelledby="@LayerId(layer.Key)">
                             <h3 id="@LayerId(layer.Key)">@layer.Key</h3>
+                            @if (layer.Value.Count == 0)
+                            {
+                                <p>No visible nodes in this lane.</p>
+                            }
+                            else
+                            {
                             <ul>
                                 @foreach (var node in VisibleLayerNodes(layer))
                                 {
@@ -451,6 +458,7 @@ else
                                     </li>
                                 }
                             </ul>
+                            }
                             @if (layer.Value.Count > GraphLaneLimit)
                             {
                                 <button class="secondary" @onclick="() => ToggleGraphLayer(layer.Key)">

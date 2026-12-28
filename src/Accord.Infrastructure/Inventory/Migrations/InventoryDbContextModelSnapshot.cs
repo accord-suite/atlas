@@ -131,9 +131,16 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("text")
                         .HasColumnName("patch_window");
 
+                    b.Property<short?>("TechnologySublayer")
+                        .HasColumnType("smallint")
+                        .HasColumnName("technology_sublayer");
+
                     b.HasKey("NodeId");
 
-                    b.ToTable("component_profiles", (string)null);
+                    b.ToTable("component_profiles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_component_profiles_technology_sublayer", "technology_sublayer IS NULL OR technology_sublayer BETWEEN 1 AND 2");
+                        });
                 });
 
             modelBuilder.Entity("Accord.Domain.Inventory.CustomFieldDefinition", b =>

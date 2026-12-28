@@ -403,8 +403,9 @@ or controls become available.
   reset, zoom, selection and a visible legend.
 * Six flow lanes, top to bottom: `BusinessCapability`, `BusinessService`,
   `UserApplication`, `AutomatedProcess`/`ManualProcess`, hosted services,
-  compute/OS hosts. The technology sublane classification needs an explicit
-  API/data contract; use an “Unclassified technology” group if missing.
+  compute/OS hosts. The component profile has an explicit, optional technology
+  sublayer; use an “Unclassified technology” group when it is missing or not
+  accessible, without inferring it from other fields.
   Support Tanya's direct Layer 1 → Layer 3 relationship without requiring
   invented intermediate nodes.
 * Show 6–8 cards per lane, prioritizing degraded/Tier-1 nodes, with a

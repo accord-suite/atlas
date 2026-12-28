@@ -7,7 +7,7 @@ public sealed record NodeReferenceResponse(Guid Id, string Name, string NodeKind
 public sealed record OperationalNodeResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus,
     string? KnowledgebaseUrl, string? TicketCategoryQueue, string? SupportTier, string? Aliases,
-    IReadOnlyList<NodeOwnerResponse>? Owners);
+    IReadOnlyList<NodeOwnerResponse>? Owners, short? TechnologySublayer = null, short? CriticalityTier = null);
 
 public sealed record DirectoryNodeResponse(
     Guid Id, string Name, string NodeKind, string? EffectiveStatus,
@@ -117,6 +117,14 @@ public sealed class IntegrationProfileData
 }
 public sealed class ComponentProfileData
 {
+    private short? _technologySublayer;
+    [JsonIgnore]
+    public bool TechnologySublayerSpecified { get; private set; }
+    public short? TechnologySublayer
+    {
+        get => _technologySublayer;
+        set { _technologySublayer = value; TechnologySublayerSpecified = true; }
+    }
     public string? HostnameOrFqdn { get; set; }
     public string? IpOrSubnet { get; set; }
     public string? OsPlatform { get; set; }

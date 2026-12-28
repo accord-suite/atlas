@@ -6,6 +6,25 @@ const launchOptions = process.env.ACCORD_BROWSER_PATH
     ? { executablePath: process.env.ACCORD_BROWSER_PATH }
     : { channel: process.env.ACCORD_BROWSER_CHANNEL || "msedge" };
 
+async function verifyTechnologyProfile(page) {
+    const name = `Technology UI ${Date.now()}`;
+    await page.locator("#new-name").fill(name);
+    await page.locator("#new-kind").selectOption("1");
+    await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
+    await page.getByRole("button", { name: "Register node" }).click();
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+    const sublayer = page.getByLabel("Technology sublayer");
+    assert.equal(await sublayer.inputValue(), "");
+    for (const value of ["1", "2", ""]) {
+        await sublayer.selectOption(value);
+        await page.getByRole("button", { name: "Save profile" }).click();
+        await page.getByRole("status").filter({ hasText: "Profile saved." }).waitFor();
+        await page.reload();
+        await page.getByRole("heading", { name, exact: true }).waitFor();
+        assert.equal(await sublayer.inputValue(), value, "technology sublayer must persist after reload");
+    }
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -17,6 +36,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        await verifyTechnologyProfile(page);
+        if (process.env.ACCORD_TECHNOLOGY_PROFILE_ONLY === "1") {
+            console.log("Technology profile browser checks passed.");
+            return;
+        }
         await page.goto("http://127.0.0.1:5187/operations");
         await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
         await page.getByRole("heading", { name: "My dashboard" }).waitFor();
@@ -256,9 +280,30 @@ async function main() {
         assert.equal(await page.getByText("Cross-month maintenance").count(), 0,
             "calendar must discard retained outages when authorization expires");
         await page.unroute("**/api/v1/outages");
+        const selectedGraphNode = "40000000-0000-0000-0000-000000000001";
+        const hostedId = "30000000-0000-0000-0000-000000000001";
+        const hostId = "30000000-0000-0000-0000-000000000002";
+        const referenceId = "30000000-0000-0000-0000-000000000003";
+        const capabilityId = "30000000-0000-0000-0000-000000000004";
+        await page.route("**/api/v1/nodes/operational", async route => {
+            const response = await route.fetch();
+            const services = await response.json();
+            const fixture = (id, name, nodeKind, extra = {}) => ({
+                id, name, nodeKind, directStatus: "Operational", effectiveStatus: "Operational",
+                owners: [], ...extra
+            });
+            services.push(...Array.from({ length: 7 }, (_, index) =>
+                fixture(`20000000-0000-0000-0000-00000000000${index}`,
+                    `Visible service ${index + 1}`, "BusinessService",
+                    { criticalityTier: index === 6 ? 1 : 2 })));
+            services.push(fixture(hostedId, "Hosted component", "TechComponent", { technologySublayer: 1 }),
+                fixture(hostId, "Compute component", "TechComponent", { technologySublayer: 2 }),
+                { id: referenceId, name: "Reference component", nodeKind: "TechComponent", effectiveStatus: "Operational" },
+                fixture(capabilityId, "Business capability", "BusinessCapability"));
+            await route.fulfill({ response, json: services });
+        });
         await page.goto("http://127.0.0.1:5187/operations");
         await page.getByRole("heading", { name: "My dashboard" }).waitFor();
-        const selectedGraphNode = "40000000-0000-0000-0000-000000000001";
         const graphEdges = Array.from({ length: 7 }, (_, index) => ({
             id: `10000000-0000-0000-0000-00000000000${index}`,
             providerNodeId: `20000000-0000-0000-0000-00000000000${index}`,
@@ -276,6 +321,12 @@ async function main() {
             networkPort: index === 0 ? 443 : index === 3 ? 1234 : null,
             rowVersion: 1
         }));
+        for (const [id, name] of [[hostedId, "Hosted component"], [hostId, "Compute component"],
+            [referenceId, "Reference component"]]) {
+            graphEdges.push({ ...graphEdges[0], id, providerNodeId: id, providerName: name,
+                providerKind: "TechComponent", approvalStatus: 1,
+                requestDirection: 0, networkProtocol: null, networkPort: null });
+        }
         await page.route(`**/api/v1/nodes/${selectedGraphNode}/dependencies`, route => route.fulfill({
             status: 200, contentType: "application/json", body: JSON.stringify(graphEdges)
         }));
@@ -285,10 +336,19 @@ async function main() {
         });
         await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).waitFor();
         assert.equal(await serviceLane.locator("li").count(), 6);
+        assert.match(await serviceLane.locator("li").first().innerText(), /Visible service 7/,
+            "Tier 1 nodes should take precedence over other operational nodes");
         await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).click();
         assert.equal(await serviceLane.locator("li").count(), 7);
         await page.getByText(/flagged for review, not propagating/).waitFor();
-        assert.equal(await page.locator(".graph-lane-background").count(), 2);
+        assert.deepEqual(await page.locator(".graph-lane > h3").allTextContents(), [
+            "Business capabilities", "Business services", "Applications", "Processes and integrations",
+            "Hosted services", "Compute / OS hosts", "Unclassified technology"
+        ]);
+        assert.match(await page.locator("#layer-hosted-services + ul").innerText(), /Hosted component/);
+        assert.match(await page.locator("#layer-compute-hosts + ul").innerText(), /Compute component/);
+        assert.match(await page.locator("#layer-unclassified-technology + ul").innerText(), /Reference component/);
+        assert.equal(await page.locator(".graph-lane-background").count(), 7);
         const graphAccessibility = await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(graphAccessibility.violations.map(item => item.id), [],
@@ -308,7 +368,22 @@ async function main() {
         assert.deepEqual(networkAccessibility.violations.map(item => item.id), [],
             "network/request table must not have automatically detectable WCAG A/AA violations");
         await page.getByLabel("Graph lens").selectOption("dependency");
+        await page.route(`**/api/v1/nodes/${hostId}/dependencies`, route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify([{
+                ...graphEdges[0], providerNodeId: hostId, providerName: "Compute component",
+                providerKind: "TechComponent", consumerNodeId: capabilityId,
+                consumerName: "Business capability", consumerKind: "BusinessCapability", approvalStatus: 1
+            }])
+        }));
+        await page.locator("#graph-service").selectOption(hostId);
+        await page.getByText("Compute component provides to Business capability", { exact: false }).waitFor();
+        assert.equal(await page.locator("path.dependency-line").count(), 1,
+            "a direct technology-to-capability edge must be drawn without intermediate nodes");
+        await page.locator("#graph-service").selectOption(selectedGraphNode);
+        await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).waitFor();
+        await page.unroute(`**/api/v1/nodes/${hostId}/dependencies`);
         await page.unroute(`**/api/v1/nodes/${selectedGraphNode}/dependencies`);
+        await page.unroute("**/api/v1/nodes/operational");
         await page.route("**/api/v1/nodes/operational", async route => {
             const response = await route.fetch();
             const services = await response.json();
