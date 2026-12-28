@@ -475,6 +475,18 @@ else
         var response = await Api.GetOutagesAsync();
         if (!response.IsSuccess || response.Value is null)
         {
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            {
+                _nodes = [];
+                _outages = [];
+                _selected = null;
+                _healthChecks = null;
+                _conflicts = null;
+                _selectedNodes.Clear();
+                _severityDirty = _updateDirty = false;
+                _updateMessage = "";
+                _loadFailed = true;
+            }
             _error = response.Detail ?? "Unable to refresh outages.";
             return;
         }

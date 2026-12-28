@@ -445,7 +445,10 @@ async function verifyOutageRedesign(page) {
             id: nodeId, name: "Example service", nodeKind: "UserApplication", impactStatus: "Degraded", isDirectlyAffected: true
         }]
     }));
-    await page.route("**/api/v1/outages", route => route.fulfill({ status: 200, json: events }));
+    let outagesDenied = false;
+    await page.route("**/api/v1/outages", route => outagesDenied
+        ? route.fulfill({ status: 403 })
+        : route.fulfill({ status: 200, json: events }));
     await page.route(`**/api/v1/outages/${events[0].id}/health-check-requests`, route => route.fulfill({
         status: 200, json: [{ id: "80000000-0000-0000-0000-000000000001", nodeName: "Example service",
             requestedAt: "2025-01-01T10:00:00Z", result: 2, respondedBy: "Owner", comments: "First outage response" }]
@@ -494,6 +497,14 @@ async function verifyOutageRedesign(page) {
     await page.getByRole("button", { name: "View details for Example outage 01" }).click();
     await page.getByRole("heading", { name: "Example outage 01", exact: true }).waitFor();
     assert.equal(await page.getByText("First outage response").count(), 0);
+    outagesDenied = true;
+    await page.getByLabel("Search by title").fill("Example outage 00");
+    await page.getByRole("button", { name: "View details for Example outage 00" }).click();
+    await page.getByRole("button", { name: "Retry loading outages" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Example outage 01", exact: true }).count(), 0);
+    outagesDenied = false;
+    await page.getByRole("button", { name: "Retry loading outages" }).click();
+    await page.getByRole("heading", { name: "Outages", exact: true }).waitFor();
     await page.getByText("Record outage or maintenance", { exact: true }).click();
     await page.locator("#outage-title").fill("Unsaved outage");
     page.once("dialog", dialog => dialog.dismiss());
