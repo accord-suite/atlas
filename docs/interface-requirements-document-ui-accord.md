@@ -73,7 +73,9 @@ unclassified technology group when needed. Technology classification is
 explicitly entered on the component profile; missing or inaccessible
 classification is not inferred. It limits each lane to six records until
 expanded, prioritizes degraded or Tier-1 nodes, and provides a text
-alternative. Dependency-list requests require Read access to
+alternative. Relationship labels distinguish HostedOn, configured severity,
+approval and status propagation; proposed and flagged lines have distinct
+patterns. Dependency-list requests require Read access to
 the selected node and exclude endpoints the caller cannot see. A Network /
 Request table shows recorded direction, protocol and port only when both
 endpoints are readable; encryption is not currently recorded. Relationship

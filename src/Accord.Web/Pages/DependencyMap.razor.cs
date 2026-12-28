@@ -257,7 +257,8 @@ public partial class DependencyMap
             ? $"{NetworkField(edge, edge.NetworkProtocol)}; {PortText(edge)}"
             : $"{RelationshipText(edge)}; {ApprovalText(edge.ApprovalStatus)}";
         return new(edge.Id.ToString(), source.ToString(), target.ToString(), label,
-            edge.Severity == 2 || edge.ApprovalStatus != 1 ? "dashed" : "solid", sourceArrow, targetArrow);
+            edge.ApprovalStatus != 1 || (_lens == "dependency" && edge.RelationshipType != 2 && edge.Severity == 2)
+                ? "dashed" : "solid", sourceArrow, targetArrow);
     }
 
     private async Task DisposeGraphAsync()

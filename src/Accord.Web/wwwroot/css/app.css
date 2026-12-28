@@ -62,6 +62,10 @@ th { background: #edf2f8; }
 .graph-lane-label { fill: #173c66; font-size: 14px; font-weight: 700; }
 .dependency-line { fill: none; stroke: #334155; stroke-width: 2.5; }
 .dependency-line.soft { stroke-dasharray: 7 5; }
+.dependency-line.proposed { stroke-dasharray: 1 5; stroke-linecap: round; }
+.dependency-line.flagged { stroke-dasharray: 10 4 2 4; }
+.dependency-line.unknown { stroke-dasharray: 2 3; }
+.dependency-label { fill: #17243b; stroke: #f8fafc; stroke-width: 4px; paint-order: stroke; font-size: 11px; }
 .graph-node-card { fill: white; stroke: #334155; stroke-width: 2; }
 .graph-node-name { fill: #17243b; font-size: 13px; font-weight: 700; }
 .graph-node-status { fill: #334155; font-size: 12px; }

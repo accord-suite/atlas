@@ -312,9 +312,9 @@ async function main() {
             consumerNodeId: selectedGraphNode,
             consumerName: "Demo restricted application",
             consumerKind: "UserApplication",
-            severity: 1,
-            approvalStatus: index === 0 ? 2 : 1,
-            relationshipType: 1,
+            severity: index === 1 || index === 2 ? 2 : 1,
+            approvalStatus: index === 0 ? 2 : index === 3 ? 0 : 1,
+            relationshipType: index === 1 ? 2 : 1,
             requestDirection: index === 3 ? null : index < 3 ? index + 1 : 0,
             notes: null,
             networkProtocol: index === 0 ? "HTTPS" : index === 3 ? "Hidden protocol" : null,
@@ -340,7 +340,18 @@ async function main() {
             "Tier 1 nodes should take precedence over other operational nodes");
         await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).click();
         assert.equal(await serviceLane.locator("li").count(), 7);
-        await page.getByText(/flagged for review, not propagating/).waitFor();
+        await page.locator("#graph li").filter({ hasText: "flagged for review, not propagating" }).waitFor();
+        const hostedFlow = page.locator("#graph li").filter({ hasText: "Visible service 2 provides to" });
+        assert.match(await hostedFlow.innerText(), /Hosted on; configured Soft; approved; full propagation/);
+        const softFlow = page.locator("#graph li").filter({ hasText: "Visible service 3 provides to" });
+        assert.match(await softFlow.innerText(), /Depends on; configured Soft; approved; outage capped at Degraded/);
+        assert.equal(await page.locator("path.dependency-line.flagged").count(), 1);
+        assert.equal(await page.locator("path.dependency-line.proposed").count(), 1);
+        assert.equal(await page.locator("path.dependency-line.soft").count(), 1);
+        const hostedLabel = page.locator("text.dependency-label").filter({ hasText: "Hosted on; Soft; approved" });
+        assert.equal(await hostedLabel.count(), 1);
+        assert.equal(await hostedLabel.evaluate(element => element.previousElementSibling.getAttribute("class")),
+            "dependency-line", "approved HostedOn must use a full-propagation line even with Soft severity");
         assert.deepEqual(await page.locator(".graph-lane > h3").allTextContents(), [
             "Business capabilities", "Business services", "Applications", "Processes and integrations",
             "Hosted services", "Compute / OS hosts", "Unclassified technology"

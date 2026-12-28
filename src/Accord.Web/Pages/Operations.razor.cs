@@ -425,12 +425,16 @@ public partial class Operations
                 !nodes.TryGetValue(dependency.ConsumerNodeId, out var consumer))
                 continue;
             string path;
+            int labelX;
+            int labelY;
             if (provider.Y == consumer.Y)
             {
                 var forward = provider.X < consumer.X;
                 var startX = provider.X + (forward ? 220 : 0);
                 var endX = consumer.X + (forward ? 0 : 220);
                 path = $"M {startX} {provider.Y + 28} L {endX} {consumer.Y + 28}";
+                labelX = (startX + endX) / 2;
+                labelY = provider.Y + 24;
             }
             else
             {
@@ -439,9 +443,22 @@ public partial class Operations
                 var endY = consumer.Y + (down ? 0 : 56);
                 var offset = Math.Max(30, Math.Abs(endY - startY) / 2) * (down ? 1 : -1);
                 path = $"M {provider.X + 110} {startY} C {provider.X + 110} {startY + offset}, {consumer.X + 110} {endY - offset}, {consumer.X + 110} {endY}";
+                labelX = (provider.X + consumer.X) / 2 + 110;
+                labelY = (startY + endY) / 2 - 4;
             }
-            yield return new GraphVisualEdge(path, dependency.Severity == 2 || dependency.ApprovalStatus != 1
-                ? "dependency-line soft" : "dependency-line");
+            var style = dependency.ApprovalStatus switch
+            {
+                0 => "dependency-line proposed",
+                2 => "dependency-line flagged",
+                1 when dependency.RelationshipType is not (1 or 2) || dependency.Severity is not (1 or 2)
+                    => "dependency-line unknown",
+                1 when dependency.RelationshipType != 2 && dependency.Severity == 2 => "dependency-line soft",
+                1 => "dependency-line",
+                _ => "dependency-line proposed"
+            };
+            yield return new GraphVisualEdge(path, style,
+                $"{RelationshipText(dependency.RelationshipType)}; {SeverityText(dependency.Severity)}; {ApprovalText(dependency.ApprovalStatus)}",
+                labelX, labelY);
         }
     }
 
@@ -514,6 +531,19 @@ public partial class Operations
         2 => "Soft",
         _ => "Unknown severity"
     };
+
+    private static string RelationshipText(short relationship) => relationship switch
+    {
+        1 => "Depends on",
+        2 => "Hosted on",
+        _ => "Unknown relationship"
+    };
+
+    private static string PropagationText(DependencyResponse dependency) =>
+        dependency.ApprovalStatus != 1 ? "not propagating" :
+        dependency.RelationshipType == 2 ? "full propagation" :
+        dependency.RelationshipType == 1 && dependency.Severity == 1 ? "full propagation" :
+        dependency.RelationshipType == 1 && dependency.Severity == 2 ? "outage capped at Degraded" : "unknown propagation";
 
     private static string StatusText(string? status) => string.IsNullOrWhiteSpace(status) ? "Unknown" : status;
 
@@ -639,7 +669,7 @@ public partial class Operations
         short? TechnologySublayer, short? CriticalityTier);
     private sealed record GraphVisualNode(GraphNode Node, int X, int Y);
     private sealed record GraphVisualLane(string Name, int Y, int Height);
-    private sealed record GraphVisualEdge(string Path, string CssClass);
+    private sealed record GraphVisualEdge(string Path, string CssClass, string Label, int LabelX, int LabelY);
 
     public async ValueTask DisposeAsync()
     {

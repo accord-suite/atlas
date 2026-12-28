@@ -56,6 +56,12 @@ async function main() {
             consumerNodeId: nodes[1].id, consumerName: nodes[1].name, consumerKind: nodes[1].nodeKind,
             severity: 1, approvalStatus: 0, relationshipType: 2, requestDirection: null,
             notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
+        }, {
+            id: "20000000-0000-0000-0000-000000000003",
+            providerNodeId: nodes[0].id, providerName: nodes[0].name, providerKind: nodes[0].nodeKind,
+            consumerNodeId: nodes[2].id, consumerName: nodes[2].name, consumerKind: nodes[2].nodeKind,
+            severity: 2, approvalStatus: 1, relationshipType: 2, requestDirection: null,
+            notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
         }];
         await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
             status: 200, contentType: "application/json", body: JSON.stringify({ nodes, edges, isPartial: true })
@@ -66,6 +72,10 @@ async function main() {
         await page.locator(".dependency-map-canvas canvas").first().waitFor();
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
         await page.evaluate(() => { window.testMapGraph = document.querySelector(".dependency-map-canvas")._cyreg.cy; });
+        await page.waitForFunction(ids =>
+            window.testMapGraph.getElementById(ids[0]).data("lineStyle") === "dashed" &&
+            window.testMapGraph.getElementById(ids[1]).data("lineStyle") === "dashed" &&
+            window.testMapGraph.getElementById(ids[2]).data("lineStyle") === "solid", edges.map(edge => edge.id));
         await page.getByRole("button", { name: "Fit map" }).click();
         await page.getByRole("button", { name: "Zoom in" }).click();
         await page.getByRole("button", { name: "Zoom out" }).click();
@@ -97,6 +107,8 @@ async function main() {
             const edge = window.testMapGraph.getElementById(edgeId);
             return edge.data("source") === source && edge.data("target") === target;
         }, { edgeId: edges[0].id, source: nodes[1].id, target: nodes[0].id });
+        assert.equal(await page.evaluate(id => window.testMapGraph.getElementById(id).data("lineStyle"), edges[0].id),
+            "solid", "network traffic should not use the soft dependency propagation style");
         await edgeTable.getByText("Readable consumer → Readable provider", { exact: true }).waitFor();
         await edgeTable.getByText("HTTPS", { exact: true }).waitFor();
         await edgeTable.getByText("443", { exact: true }).waitFor();
