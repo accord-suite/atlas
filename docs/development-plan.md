@@ -494,9 +494,19 @@ a node is hovered; its keyboard-accessible text alternative does not depend on
 hover. The solution build and isolated inventory browser workflow passed,
 including highlighting, reset on pointer exit, and automated accessibility.
 
-**Remaining gates:** Task 8 is not complete. Governance-attestation links,
-an unbounded or paginated campus-wide map, and the remaining layered-flow
-interactions remain outstanding; encryption
+The dependency map now also offers independently authorized node pages
+(150 nodes) and relationship pages (75 edges, with both visible endpoints).
+This allows browsing isolated nodes and relationships crossing node-page
+boundaries without an unbounded client graph. Filters apply to the current
+page, and concurrent inventory changes can affect subsequent pages. Four
+focused PostgreSQL tests covered authorization, revocation, redaction, exact
+limits and cross-page edges; the focused browser workflow covered page
+navigation, retry, access expiry and accessibility. The solution build passed.
+An initial test-container commit stalled on a PostgreSQL WAL write; all four
+tests passed on a separate memory-backed disposable database.
+
+**Remaining gates:** Task 8 is not complete. Governance-attestation links
+and remaining layered-flow interactions remain outstanding; encryption
 metadata is not modeled. Complete
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
