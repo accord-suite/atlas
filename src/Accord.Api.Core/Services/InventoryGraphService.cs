@@ -12,6 +12,50 @@ namespace Accord.Api.Core.Services;
 public class InventoryGraphService(
     InventoryDbContext db, NodeAuthorizationService authorization, InventoryMutationLock mutationLock, InventoryAuditService audit)
 {
+    public const int MapNodeLimit = 500;
+    public const int MapEdgeLimit = 2000;
+
+    public virtual async Task<DependencyMapResponse?> GetMapAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (userId is null) return null;
+
+        var visible = await authorization.VisibleNodes(principal, userId.Value)
+            .OrderBy(node => node.Name).ThenBy(node => node.Id).Take(MapNodeLimit + 1)
+            .ToListAsync(cancellationToken);
+        var partial = visible.Count > MapNodeLimit;
+        var included = visible.Take(MapNodeLimit).ToArray();
+        var byId = included.ToDictionary(node => node.Id);
+        var ids = byId.Keys.ToArray();
+        var readableIds = included.Where(node => node.CanRead).Select(node => node.Id).ToArray();
+        var statuses = await db.NodeStatuses.AsNoTracking().Where(status => status.IsEffective &&
+                status.EffectiveTo == null && ids.Contains(status.NodeId))
+            .ToDictionaryAsync(status => status.NodeId, status => status.Status, cancellationToken);
+        var edges = await db.DependencyEdges.AsNoTracking()
+            .Where(edge => edge.EndedAt == null && ids.Contains(edge.SourceNodeId) && ids.Contains(edge.TargetNodeId) &&
+                (readableIds.Contains(edge.SourceNodeId) || readableIds.Contains(edge.TargetNodeId)))
+            .OrderBy(edge => edge.CreatedAt).ThenBy(edge => edge.Id).Take(MapEdgeLimit + 1)
+            .ToListAsync(cancellationToken);
+        partial |= edges.Count > MapEdgeLimit;
+        var nodes = included.Select(node => new NodeReferenceResponse(node.Id, node.Name, node.NodeKind.ToString(),
+            statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString())).ToArray();
+        var relationships = edges.Take(MapEdgeLimit).Select(edge =>
+        {
+            var provider = byId[edge.SourceNodeId];
+            var consumer = byId[edge.TargetNodeId];
+            var canReadDetails = provider.CanRead && consumer.CanRead;
+            return new DependencyResponse(edge.Id, provider.Id, provider.Name, provider.NodeKind.ToString(),
+                consumer.Id, consumer.Name, consumer.NodeKind.ToString(), (short)edge.Severity,
+                (short)edge.ApprovalStatus, (short)edge.RelationshipType,
+                canReadDetails ? (short)edge.RequestDirection : null, canReadDetails ? edge.Notes : null,
+                canReadDetails ? edge.NetworkProtocol : null, canReadDetails ? edge.NetworkPort : null, edge.RowVersion);
+        }).ToArray();
+        await transaction.CommitAsync(cancellationToken);
+        return new DependencyMapResponse(nodes, relationships, partial);
+    }
+
     public virtual async Task<IReadOnlyList<DependencyResponse>?> ListForNodeAsync(
         ClaimsPrincipal principal, Guid nodeId, CancellationToken cancellationToken)
     {

@@ -123,6 +123,154 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task DependencyMapExcludesHiddenTopologyAndRedactsReferenceRelationships()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Map visibility test" };
+        var user = new User { DisplayName = "Map partner", ExternalSubjectId = subject };
+        var group = new Group { Name = "Map reference", OrgUnitId = org.Id };
+        var readable = NewNode(org.Id);
+        readable.VisibilityTier = VisibilityTier.Internal;
+        var firstReference = NewNode(org.Id);
+        var secondReference = NewNode(org.Id);
+        var hidden = NewNode(org.Id);
+        var permittedEdge = new DependencyEdge
+        {
+            SourceNodeId = firstReference.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id,
+            RequestDirection = DependencyRequestDirection.TargetToSource, NetworkProtocol = "HTTPS", NetworkPort = 443
+        };
+        db.AddRange(org, user, group, readable, firstReference, secondReference, hidden, permittedEdge,
+            new GroupMember { GroupId = group.Id, UserId = user.Id },
+            new NodeGroupPermission { NodeId = firstReference.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
+            new NodeGroupPermission { NodeId = secondReference.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
+            new DependencyEdge { SourceNodeId = firstReference.Id, TargetNodeId = secondReference.Id, CreatedByUserId = user.Id },
+            new DependencyEdge { SourceNodeId = hidden.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var graph = Graph(db);
+        var principal = Principal(subject);
+        var map = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(map);
+        Assert.Contains(map.Nodes, node => node.Id == firstReference.Id);
+        Assert.Contains(map.Nodes, node => node.Id == secondReference.Id);
+        Assert.DoesNotContain(map.Nodes, node => node.Id == hidden.Id);
+        var edge = Assert.Single(map.Edges, item => item.Id == permittedEdge.Id);
+        Assert.Null(edge.RequestDirection);
+        Assert.Null(edge.NetworkProtocol);
+        Assert.Null(edge.NetworkPort);
+        Assert.DoesNotContain(map.Edges, item => item.ProviderNodeId == hidden.Id || item.ConsumerNodeId == hidden.Id);
+        Assert.DoesNotContain(map.Edges, item => item.ProviderNodeId == firstReference.Id && item.ConsumerNodeId == secondReference.Id);
+        using var json = JsonSerializer.SerializeToDocument(
+            Assert.Single(map.Nodes, node => node.Id == firstReference.Id), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(["effectiveStatus", "id", "name", "nodeKind"],
+            json.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray());
+
+        var permission = await db.NodeGroupPermissions.SingleAsync(item => item.NodeId == firstReference.Id);
+        permission.AccessLevel = NodeAccessLevel.Read;
+        await db.SaveChangesAsync();
+        var upgraded = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(upgraded);
+        var readableEdge = Assert.Single(upgraded.Edges, item => item.Id == permittedEdge.Id);
+        Assert.Equal((short)DependencyRequestDirection.TargetToSource, readableEdge.RequestDirection);
+        Assert.Equal("HTTPS", readableEdge.NetworkProtocol);
+        Assert.Equal(443, readableEdge.NetworkPort);
+
+        var member = await db.GroupMembers.SingleAsync(item => item.GroupId == group.Id && item.UserId == user.Id);
+        db.GroupMembers.Remove(member);
+        await db.SaveChangesAsync();
+        var revoked = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(revoked);
+        Assert.DoesNotContain(revoked.Nodes, node => node.Id == firstReference.Id || node.Id == secondReference.Id);
+        Assert.DoesNotContain(revoked.Edges, item => item.Id == permittedEdge.Id);
+        Assert.Null(await graph.GetMapAsync(Principal(Guid.NewGuid().ToString()), default));
+    }
+
+    [Fact]
+    public async Task DependencyMapReportsAuthorizedNodeLimit()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Map limit test" };
+        var user = new User { DisplayName = "Map viewer", ExternalSubjectId = subject };
+        var group = new Group { Name = "Map scope", OrgUnitId = org.Id };
+        db.AddRange(org, user, group, new GroupMember { GroupId = group.Id, UserId = user.Id });
+        await db.SaveChangesAsync();
+        var graph = Graph(db);
+        var principal = Principal(subject);
+        var baseline = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(baseline);
+        Assert.False(baseline.IsPartial);
+        var newNodeCount = InventoryGraphService.MapNodeLimit - baseline.Nodes.Count;
+        foreach (var index in Enumerable.Range(0, newNodeCount))
+        {
+            var node = NewNode(org.Id);
+            node.Name = $"Map limit {index:D4}";
+            db.AddRange(node, new NodeGroupPermission { NodeId = node.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference });
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var exact = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(exact);
+        Assert.False(exact.IsPartial);
+        Assert.Equal(InventoryGraphService.MapNodeLimit, exact.Nodes.Count);
+        var extra = NewNode(org.Id);
+        db.AddRange(extra, new NodeGroupPermission { NodeId = extra.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference });
+        await db.SaveChangesAsync();
+        var map = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(map);
+        Assert.True(map.IsPartial);
+        Assert.Equal(InventoryGraphService.MapNodeLimit, map.Nodes.Count);
+    }
+
+    [Fact]
+    public async Task DependencyMapReportsAuthorizedEdgeLimit()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Map edge limit test" };
+        var user = new User { DisplayName = "Map edge viewer", ExternalSubjectId = subject };
+        var group = new Group { Name = "Map edge scope", OrgUnitId = org.Id };
+        db.AddRange(org, user, group, new GroupMember { GroupId = group.Id, UserId = user.Id });
+        var nodes = Enumerable.Range(0, 65).Select(index =>
+        {
+            var node = NewNode(org.Id);
+            node.Name = $"Edge limit {index:D2}";
+            return node;
+        }).ToArray();
+        db.AddRange(nodes);
+        db.AddRange(nodes.Select(node => new NodeGroupPermission
+            { NodeId = node.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Read }));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var graph = Graph(db);
+        var principal = Principal(subject);
+        var baseline = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(baseline);
+        Assert.False(baseline.IsPartial);
+        var edgeCount = InventoryGraphService.MapEdgeLimit - baseline.Edges.Count;
+        var pairs = (from source in Enumerable.Range(0, nodes.Length)
+                     from target in Enumerable.Range(source + 1, nodes.Length - source - 1)
+                     select (Source: nodes[source].Id, Target: nodes[target].Id)).Take(edgeCount + 1).ToArray();
+        Assert.Equal(edgeCount + 1, pairs.Length);
+        db.AddRange(pairs.Take(edgeCount).Select(pair => new DependencyEdge
+            { SourceNodeId = pair.Source, TargetNodeId = pair.Target, CreatedByUserId = user.Id }));
+        await db.SaveChangesAsync();
+        var exact = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(exact);
+        Assert.False(exact.IsPartial);
+        Assert.Equal(InventoryGraphService.MapEdgeLimit, exact.Edges.Count);
+        db.Add(new DependencyEdge
+            { SourceNodeId = pairs[^1].Source, TargetNodeId = pairs[^1].Target, CreatedByUserId = user.Id });
+        await db.SaveChangesAsync();
+        var truncated = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(truncated);
+        Assert.True(truncated.IsPartial);
+        Assert.Equal(InventoryGraphService.MapEdgeLimit, truncated.Edges.Count);
+    }
+
+    [Fact]
     public async Task DirectoryProjectsProfilesOnlyForReadableNodes()
     {
         await using var db = CreateContext();

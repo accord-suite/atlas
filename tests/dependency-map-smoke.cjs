@@ -1,0 +1,213 @@
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright-core");
+const AxeBuilder = require("@axe-core/playwright").default;
+
+const launchOptions = process.env.ACCORD_BROWSER_PATH
+    ? { executablePath: process.env.ACCORD_BROWSER_PATH }
+    : { channel: process.env.ACCORD_BROWSER_CHANNEL || "msedge" };
+
+async function main() {
+    const browser = await chromium.launch({ ...launchOptions, headless: true });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    try {
+        await page.goto("http://127.0.0.1:5187");
+        await page.locator("#persona").selectOption("admin");
+        await page.getByRole("button", { name: "Sign in as persona" }).click();
+        await page.getByRole("button", { name: "Sign out" }).waitFor();
+        const revokeStatus = await page.evaluate(async () =>
+            (await fetch("/api/v1/groups/30000000-0000-0000-0000-000000000002/members/20000000-0000-0000-0000-000000000004/remove",
+                { method: "POST" })).status);
+        assert.equal(revokeStatus, 204);
+        const partnerContext = await browser.newContext();
+        try {
+            const partner = await partnerContext.newPage();
+            await partner.goto("http://127.0.0.1:5187");
+            await partner.locator("#persona").selectOption("partner");
+            await partner.getByRole("button", { name: "Sign in as persona" }).click();
+            await partner.getByRole("button", { name: "Sign out" }).waitFor();
+            const referenceFields = await partner.evaluate(async () => {
+                const response = await fetch("/api/v1/nodes/dependency-map");
+                if (!response.ok) throw new Error(`Map request failed: ${response.status}`);
+                const map = await response.json();
+                return Object.keys(map.nodes.find(node => node.id === "40000000-0000-0000-0000-000000000001")).sort();
+            });
+            assert.deepEqual(referenceFields, ["effectiveStatus", "id", "name", "nodeKind"]);
+        } finally {
+            await partnerContext.close();
+        }
+
+        const nodes = [
+            { id: "10000000-0000-0000-0000-000000000001", name: "Readable provider", nodeKind: "TechComponent", effectiveStatus: "Degraded" },
+            { id: "10000000-0000-0000-0000-000000000002", name: "Readable consumer", nodeKind: "UserApplication", effectiveStatus: "Healthy" },
+            { id: "10000000-0000-0000-0000-000000000003", name: "Reference node", nodeKind: "BusinessService", effectiveStatus: "Healthy" }
+        ];
+        const edges = [{
+            id: "20000000-0000-0000-0000-000000000001",
+            providerNodeId: nodes[0].id, providerName: nodes[0].name, providerKind: nodes[0].nodeKind,
+            consumerNodeId: nodes[1].id, consumerName: nodes[1].name, consumerKind: nodes[1].nodeKind,
+            severity: 2, approvalStatus: 1, relationshipType: 1, requestDirection: 2,
+            notes: null, networkProtocol: "HTTPS", networkPort: 443, rowVersion: 1
+        }, {
+            id: "20000000-0000-0000-0000-000000000002",
+            providerNodeId: nodes[2].id, providerName: nodes[2].name, providerKind: nodes[2].nodeKind,
+            consumerNodeId: nodes[1].id, consumerName: nodes[1].name, consumerKind: nodes[1].nodeKind,
+            severity: 1, approvalStatus: 0, relationshipType: 2, requestDirection: null,
+            notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
+        }];
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify({ nodes, edges, isPartial: true })
+        }));
+        await page.goto("http://127.0.0.1:5187/dependencies");
+        await page.getByRole("heading", { name: "Dependency map", exact: true }).waitFor();
+        await page.getByText("It is not a complete view of your authorized inventory.", { exact: false }).waitFor();
+        await page.locator(".dependency-map-canvas canvas").first().waitFor();
+        await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
+        await page.evaluate(() => { window.testMapGraph = document.querySelector(".dependency-map-canvas")._cyreg.cy; });
+        await page.getByRole("button", { name: "Fit map" }).click();
+        await page.getByRole("button", { name: "Zoom in" }).click();
+        await page.getByRole("button", { name: "Zoom out" }).click();
+        const nodeTable = page.getByRole("region", { name: "Dependency map nodes" });
+        const edgeTable = page.getByRole("region", { name: "Dependency map relationships" });
+        await page.evaluate(id => window.testMapGraph.getElementById(id).emit("tap"), nodes[0].id);
+        await page.getByRole("heading", { name: "Selected node: Readable provider" }).waitFor({ timeout: 5000 });
+        await nodeTable.getByRole("button", { name: "Select Readable consumer" }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("heading", { name: "Selected node: Readable consumer" }).waitFor();
+        await edgeTable.getByText("Readable provider → Readable consumer", { exact: true }).waitFor();
+        await edgeTable.getByText("Depends on; Soft", { exact: true }).waitFor();
+        await edgeTable.getByText("Proposed", { exact: true }).waitFor();
+        await page.evaluate(() => {
+            Object.defineProperty(document, "hidden", { configurable: true, value: true });
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        const visibilityRefresh = page.waitForRequest(request =>
+            new URL(request.url()).pathname === "/api/v1/nodes/dependency-map");
+        await page.evaluate(() => {
+            Object.defineProperty(document, "hidden", { configurable: true, value: false });
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await visibilityRefresh;
+        await page.getByRole("heading", { name: "Selected node: Readable consumer" }).waitFor();
+
+        await page.getByLabel("Graph lens").selectOption("network");
+        await page.waitForFunction(({ edgeId, source, target }) => {
+            const edge = window.testMapGraph.getElementById(edgeId);
+            return edge.data("source") === source && edge.data("target") === target;
+        }, { edgeId: edges[0].id, source: nodes[1].id, target: nodes[0].id });
+        await edgeTable.getByText("Readable consumer → Readable provider", { exact: true }).waitFor();
+        await edgeTable.getByText("HTTPS", { exact: true }).waitFor();
+        await edgeTable.getByText("443", { exact: true }).waitFor();
+        assert.ok(await edgeTable.getByText("Not available at your access level", { exact: true }).count() > 0);
+        assert.ok(await edgeTable.getByText("Not recorded", { exact: true }).count() > 0);
+        const accessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(accessibility.violations.map(item => item.id), []);
+
+        await page.getByLabel("Search visible node names").fill("consumer");
+        assert.equal(await nodeTable.getByRole("row").count(), 2);
+        await page.waitForFunction(() => window.testMapGraph.nodes().length === 1 && window.testMapGraph.edges().length === 0);
+        await page.getByText("No visible relationships match the current filters.").waitFor();
+        await page.getByLabel("Search visible node names").fill("provider");
+        assert.equal(await page.getByRole("heading", { name: "Selected node: Readable consumer" }).count(), 0);
+        await page.getByRole("button", { name: "Reset filters" }).click();
+        assert.equal(await nodeTable.getByRole("row").count(), 4);
+        await page.getByLabel("Filter by effective status").selectOption("Degraded");
+        assert.equal(await nodeTable.getByRole("row").count(), 2);
+        await page.getByRole("button", { name: "Reset filters" }).click();
+        await page.unroute("**/api/v1/nodes/dependency-map");
+        const largeNodes = Array.from({ length: 151 }, (_, index) => ({
+            id: `30000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+            name: index === 150 ? "Excluded service" : `Large service ${index}`,
+            nodeKind: "UserApplication", effectiveStatus: "Healthy"
+        }));
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify({ nodes: largeNodes, edges: [], isPartial: false })
+        }));
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.getByText("The diagram is limited to 150 visible nodes", { exact: false }).waitFor();
+        assert.equal(await page.locator(".dependency-map-canvas").count(), 0);
+        assert.equal(await nodeTable.getByRole("row").count(), 152);
+        await page.getByLabel("Search visible node names").fill("Large service");
+        await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 150);
+        await page.getByLabel("Search visible node names").fill("");
+        await page.getByText("The diagram is limited to 150 visible nodes", { exact: false }).waitFor();
+        await page.unroute("**/api/v1/nodes/dependency-map");
+        const boundaryNodes = Array.from({ length: 41 }, (_, index) => ({
+            id: `40000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+            name: index === 40 ? "Excluded service" : `Boundary service ${index}`,
+            nodeKind: "UserApplication", effectiveStatus: "Healthy"
+        }));
+        const boundaryEdges = [];
+        for (let source = 0; source < 20; source++) {
+            for (let target = 20; target < 40; target++) {
+                boundaryEdges.push({
+                    id: `50000000-0000-0000-0000-${String(boundaryEdges.length).padStart(12, "0")}`,
+                    providerNodeId: boundaryNodes[source].id, providerName: boundaryNodes[source].name,
+                    consumerNodeId: boundaryNodes[target].id, consumerName: boundaryNodes[target].name,
+                    severity: 1, approvalStatus: 1, relationshipType: 1, requestDirection: 0
+                });
+            }
+        }
+        boundaryEdges.push({
+            id: "50000000-0000-0000-0000-000000000400",
+            providerNodeId: boundaryNodes[0].id, providerName: boundaryNodes[0].name,
+            consumerNodeId: boundaryNodes[40].id, consumerName: boundaryNodes[40].name,
+            severity: 1, approvalStatus: 1, relationshipType: 1, requestDirection: 0
+        });
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
+            status: 200, contentType: "application/json",
+            body: JSON.stringify({ nodes: boundaryNodes, edges: boundaryEdges, isPartial: false })
+        }));
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.getByText("The diagram is limited to 150 visible nodes", { exact: false }).waitFor();
+        assert.equal(await page.locator(".dependency-map-canvas").count(), 0);
+        await page.getByLabel("Search visible node names").fill("Boundary service");
+        await page.waitForFunction(() => {
+            const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
+            return graph?.nodes().length === 40 && graph.edges().length === 400;
+        }, null, { timeout: 10000 });
+        await page.getByLabel("Search visible node names").fill("");
+        await page.unroute("**/api/v1/nodes/dependency-map");
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify({ nodes, edges, isPartial: true })
+        }));
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
+        await page.setViewportSize({ width: 320, height: 800 });
+        await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, { timeout: 5000 });
+
+        await page.route("**/graphInterop*.js", route => route.fulfill({ status: 503 }));
+        await page.reload();
+        await page.getByRole("heading", { name: "Dependency map", exact: true }).waitFor();
+        await page.getByText("The diagram could not be displayed.", { exact: false }).waitFor({ timeout: 8000 });
+        await page.getByRole("region", { name: "Dependency map nodes" })
+            .getByRole("cell", { name: "Readable provider", exact: true }).waitFor();
+        await page.unroute("**/graphInterop*.js");
+        await page.reload();
+        await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
+        await page.evaluate(() => { window.testMapGraph = document.querySelector(".dependency-map-canvas")._cyreg.cy; });
+        await page.unroute("**/api/v1/nodes/dependency-map");
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({ status: 503 }));
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.getByRole("alert").waitFor();
+        assert.ok(await nodeTable.getByText("Readable provider").count() > 0);
+        await page.unroute("**/api/v1/nodes/dependency-map");
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({ status: 403 }));
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.getByRole("alert").waitFor();
+        assert.equal(await page.getByText("Readable provider").count(), 0);
+        await page.waitForFunction(() => window.testMapGraph.destroyed());
+        await page.goto("http://127.0.0.1:5187/inventory");
+        await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        assert.deepEqual(pageErrors, []);
+        console.log("Dependency map browser smoke checks passed.");
+    } finally {
+        await context.close();
+        await browser.close();
+    }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

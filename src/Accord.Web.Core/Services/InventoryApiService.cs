@@ -31,6 +31,9 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<List<DependencyResponse>>> GetDependenciesAsync(Guid id) =>
         SendAsync<List<DependencyResponse>>(HttpMethod.Get, $"api/v1/nodes/{id}/dependencies", null);
 
+    public virtual Task<InventoryApiResponse<DependencyMapResponse>> GetDependencyMapAsync() =>
+        SendAsync<DependencyMapResponse>(HttpMethod.Get, "api/v1/nodes/dependency-map", null);
+
     public virtual Task<InventoryApiResponse<List<NodeStatusHistoryEntry>>> GetStatusHistoryAsync(Guid id) =>
         SendAsync<List<NodeStatusHistoryEntry>>(HttpMethod.Get, $"api/v1/nodes/{id}/status-history", null);
 

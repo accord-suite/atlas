@@ -5,8 +5,40 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Accord.Api.Core.Services;
 
+public sealed class VisibleInventoryNode
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = "";
+    public NodeKind NodeKind { get; init; }
+    public bool CanRead { get; init; }
+}
+
 public class NodeAuthorizationService(InventoryDbContext db)
 {
+    public virtual IQueryable<VisibleInventoryNode> VisibleNodes(ClaimsPrincipal principal, Guid userId)
+    {
+        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
+                         principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
+        return from node in db.Nodes.AsNoTracking()
+               join nodeOrg in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals nodeOrg.Id
+               let grant = (from permission in db.NodeGroupPermissions.AsNoTracking()
+                            join grp in db.Groups.AsNoTracking() on permission.GroupId equals grp.Id
+                            join groupOrg in db.OrgUnits.AsNoTracking() on grp.OrgUnitId equals groupOrg.Id
+                            join member in db.GroupMembers.AsNoTracking() on grp.Id equals member.GroupId
+                            where permission.NodeId == node.Id && member.UserId == userId
+                            select (short?)permission.AccessLevel).Max() ?? 0
+               where privileged || node.VisibilityTier == VisibilityTier.Internal ||
+                     node.VisibilityTier == VisibilityTier.Public || grant >= (short)NodeAccessLevel.Reference
+               select new VisibleInventoryNode
+               {
+                   Id = node.Id,
+                   Name = node.Name,
+                   NodeKind = node.NodeKind,
+                   CanRead = privileged || node.VisibilityTier == VisibilityTier.Internal ||
+                             node.VisibilityTier == VisibilityTier.Public || grant >= (short)NodeAccessLevel.Read
+               };
+    }
+
     public virtual async Task<Guid?> ResolveUserIdAsync(ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         if (principal.Identity?.IsAuthenticated != true) return null;

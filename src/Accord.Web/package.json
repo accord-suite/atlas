@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "scripts": {
+    "build:graph": "node build-graph.mjs"
+  },
+  "dependencies": {
+    "cytoscape": "3.35.1",
+    "cytoscape-dagre": "2.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -114,7 +114,9 @@ public class InventoryNodeService(
         if (userId is null) return null;
         var items = operational.Where(node => node.NodeKind is "UserApplication" or "AutomatedProcess").ToArray();
         var itemIds = items.Select(node => node.Id).ToArray();
-        var visible = await VisibleDirectoryAccessAsync(principal, userId.Value, itemIds, cancellationToken);
+        var visible = await authorization.VisibleNodes(principal, userId.Value)
+            .Where(node => itemIds.Contains(node.Id))
+            .ToDictionaryAsync(node => node.Id, node => node.CanRead, cancellationToken);
         var readable = items.Where(node => node.DirectStatus is not null && visible.GetValueOrDefault(node.Id))
             .Select(node => node.Id).ToHashSet();
         var readableIds = readable.ToArray();
@@ -168,30 +170,6 @@ public class InventoryNodeService(
                                    permission.AccessLevel >= NodeAccessLevel.Read
                              select permission.NodeId).Any())
                      select node.Id).ToHashSetAsync(cancellationToken);
-    }
-
-    private async Task<Dictionary<Guid, bool>> VisibleDirectoryAccessAsync(
-        ClaimsPrincipal principal, Guid userId, Guid[] nodeIds, CancellationToken cancellationToken)
-    {
-        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
-                         principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
-        return await (from node in db.Nodes.AsNoTracking()
-                      join nodeOrg in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals nodeOrg.Id
-                      where nodeIds.Contains(node.Id)
-                      let grant = (from permission in db.NodeGroupPermissions.AsNoTracking()
-                                   join grp in db.Groups.AsNoTracking() on permission.GroupId equals grp.Id
-                                   join groupOrg in db.OrgUnits.AsNoTracking() on grp.OrgUnitId equals groupOrg.Id
-                                   join member in db.GroupMembers.AsNoTracking() on grp.Id equals member.GroupId
-                                   where permission.NodeId == node.Id && member.UserId == userId
-                                   select (short?)permission.AccessLevel).Max() ?? 0
-                      where privileged || node.VisibilityTier == VisibilityTier.Internal ||
-                            node.VisibilityTier == VisibilityTier.Public || grant >= (short)NodeAccessLevel.Reference
-                      select new
-                      {
-                          node.Id,
-                          CanRead = privileged || node.VisibilityTier == VisibilityTier.Internal ||
-                                    node.VisibilityTier == VisibilityTier.Public || grant >= (short)NodeAccessLevel.Read
-                      }).ToDictionaryAsync(node => node.Id, node => node.CanRead, cancellationToken);
     }
 
     public virtual async Task<NodeReadResult?> GetAsync(ClaimsPrincipal principal, Guid id, CancellationToken cancellationToken)

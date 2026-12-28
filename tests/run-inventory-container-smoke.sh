@@ -7,6 +7,11 @@ root=$PWD
 if [ "${1:-}" = "--inside" ]; then
     socket_dir=$2
     api_log=$3
+    test_script=$4
+    case "$test_script" in
+        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs) ;;
+        *) echo "Invalid browser test script." >&2; exit 2 ;;
+    esac
     ip link set lo up
     export ASPNETCORE_ENVIRONMENT=Development
     export ConnectionStrings__Demo="Host=$socket_dir;Port=5432;Database=accord_ui_spec;Username=accord_test"
@@ -37,14 +42,16 @@ if [ "${1:-}" = "--inside" ]; then
         cat "$api_log" >&2
         exit 1
     fi
-    node tests/inventory-ui-smoke.cjs
+    node "$test_script"
     exit
 fi
 
-if [ "$#" -ne 0 ]; then
-    echo "Usage: $0" >&2
-    exit 2
-fi
+case "${1:-}" in
+    "") test_script=tests/inventory-ui-smoke.cjs ;;
+    --dependency-map) test_script=tests/dependency-map-smoke.cjs ;;
+    *) echo "Usage: $0 [--dependency-map]" >&2; exit 2 ;;
+esac
+if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map]" >&2; exit 2; fi
 if ! docker image inspect postgres:16 >/dev/null; then
     echo "Cannot inspect postgres:16; ensure Docker is available and the image is present locally." >&2
     exit 1
@@ -87,8 +94,18 @@ container_id=$(docker run -d --network none --pull never \
     -c listen_addresses= -c unix_socket_directories=/var/run/postgresql)
 
 ready=false
-for attempt in $(seq 1 60); do
-    if docker exec "$container_id" pg_isready -U accord_test -d accord_ui_spec >/dev/null 2>&1; then
+for attempt in $(seq 1 30); do
+    state=$(timeout 3 docker inspect --format '{{.State.Running}}' "$container_id") || {
+        echo "Cannot inspect test PostgreSQL container." >&2
+        exit 1
+    }
+    if [ "$state" != true ]; then
+        echo "Test PostgreSQL container exited before becoming ready:" >&2
+        docker logs "$container_id" >&2
+        exit 1
+    fi
+    if timeout 3 docker exec "$container_id" sh -c '[ "$(cat /proc/1/comm)" = postgres ]' >/dev/null 2>&1 &&
+       timeout 3 docker exec "$container_id" pg_isready -U accord_test -d accord_ui_spec >/dev/null 2>&1; then
         ready=true
         break
     fi
@@ -106,4 +123,4 @@ for file in db-init/0*.sql tests/fixtures/inventory-personas.sql tests/fixtures/
 done
 
 dotnet build Accord.sln --no-restore -p:EnableSourceControlManagerQueries=false
-unshare --user --map-root-user --net sh "$root/tests/run-inventory-container-smoke.sh" --inside "$socket_dir" "$temp_dir/api.log"
+unshare --user --map-root-user --net sh "$root/tests/run-inventory-container-smoke.sh" --inside "$socket_dir" "$temp_dir/api.log" "$test_script"

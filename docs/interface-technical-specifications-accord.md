@@ -149,7 +149,7 @@ persona switcher to development.
 | Inventory / detail | `/inventory`, `/inventory/{id}` | Present. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
 | Quick Register | `/nodes/quick-register` | Current form is on `/inventory`; support authorized `?upstreamNodeId=` context when the dedicated flow exists. |
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
-| Dependency explorer | `/dependencies` | Proposed; current view is a selected-service diagram and Network / Request table, not the full map or visual lens. |
+| Dependency explorer | `/dependencies` | A bounded authorized Cytoscape/Dagre map and synchronized tables provide both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
 | Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate page exists; authenticated deep link remains target work. |
 | Status preview | `/public-status-preview` | Authenticated internal re-render, not a public static page. |

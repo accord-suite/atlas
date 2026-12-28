@@ -1,0 +1,129 @@
+@page "/dependencies"
+@implements IAsyncDisposable
+@using Accord.Shared.Inventory
+
+<PageTitle>Dependency map - Accord</PageTitle>
+<h1>Dependency map</h1>
+<p>Explore the nodes and relationships visible to your account. The table provides the same information as the diagram.</p>
+@if (_error is not null)
+{
+    <p role="alert" class="error">@_error</p>
+}
+@if (_graphError is not null)
+{
+    <p role="alert" class="error">@_graphError The accessible tables remain available.</p>
+}
+<p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
+<button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh dependency map</button>
+@if (_loading && _map is null)
+{
+    <p>Loading dependency map...</p>
+}
+else if (_map is not null)
+{
+    @if (_map.IsPartial)
+    {
+        <p class="notice">This map is limited to the first 500 visible nodes and 2,000 visible relationships. It is not a complete view of your authorized inventory.</p>
+    }
+    <section aria-labelledby="map-filters-heading">
+        <h2 id="map-filters-heading">Map filters</h2>
+        <label for="map-search">Search visible node names</label>
+        <input id="map-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="FiltersChanged" />
+        <label for="map-kind">Filter by node kind</label>
+        <select id="map-kind" @bind="_kind" @bind:after="FiltersChanged">
+            <option value="">All node kinds</option>
+            @foreach (var kind in _map.Nodes.Select(node => node.NodeKind).Distinct().Order())
+            {
+                <option value="@kind">@kind</option>
+            }
+        </select>
+        <label for="map-status">Filter by effective status</label>
+        <select id="map-status" @bind="_status" @bind:after="FiltersChanged">
+            <option value="">All statuses</option>
+            <option value="Operational">Operational</option>
+            <option value="Degraded">Degraded</option>
+            <option value="Outage">Outage</option>
+            <option value="Unknown">Unknown</option>
+        </select>
+        <label for="map-lens">Graph lens</label>
+        <select id="map-lens" @bind="_lens" @bind:after="FiltersChanged">
+            <option value="dependency">Dependency</option>
+            <option value="network">Network / Request</option>
+        </select>
+        <button class="secondary" @onclick="ResetFilters">Reset filters</button>
+    </section>
+    <section aria-labelledby="map-heading">
+        <h2 id="map-heading">Visible dependency map</h2>
+        <p>@(_lens == "dependency" ? "Arrows show provider to consumer. Dashed lines indicate soft or unapproved relationships." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow.")</p>
+        @if (CanRenderGraph)
+        {
+            <div class="map-controls">
+                <button class="secondary" @onclick="FitAsync" disabled="@(_graph is null)">Fit map</button>
+                <button class="secondary" @onclick="ZoomInAsync" disabled="@(_graph is null)">Zoom in</button>
+                <button class="secondary" @onclick="ZoomOutAsync" disabled="@(_graph is null)">Zoom out</button>
+            </div>
+            <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
+        }
+        else
+        {
+            <p class="notice">The diagram is limited to 150 visible nodes and 400 visible relationships. Use the filters to narrow the diagram or use the tables below.</p>
+        }
+        @if (VisibleNodes.Count == 0)
+        {
+            <p>No visible nodes match the current filters.</p>
+        }
+        else
+        {
+            <h3>Visible nodes</h3>
+            <div class="table-container" role="region" aria-label="Dependency map nodes" tabindex="0">
+                <table>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                        @foreach (var node in VisibleNodes)
+                        {
+                            <tr>
+                                <td>@node.Name</td><td>@node.NodeKind</td><td><AccordStatus Status="@node.EffectiveStatus" /></td>
+                                <td><button class="link-button map-node-select" @onclick="() => SelectNodeAsync(node.Id)">Select<span class="visually-hidden"> @node.Name</span></button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (_selectedId is Guid selectedId && _map.Nodes.FirstOrDefault(node => node.Id == selectedId) is { } selected)
+        {
+            <h3>Selected node: @selected.Name</h3>
+            <p>@selected.NodeKind — <AccordStatus Status="@selected.EffectiveStatus" /></p>
+            <p><a href="@($"/inventory/{selected.Id}")">Open inventory record for @selected.Name</a></p>
+        }
+        <h3>Visible relationships</h3>
+        @if (VisibleEdges.Count == 0)
+        {
+            <p>No visible relationships match the current filters.</p>
+        }
+        else
+        {
+            <div class="table-container" role="region" aria-label="Dependency map relationships" tabindex="0">
+                <table>
+                    <thead><tr><th scope="col">Provider</th><th scope="col">Consumer</th><th scope="col">Direction</th><th scope="col">Relationship</th><th scope="col">Approval</th>
+                        @if (_lens == "network") { <th scope="col">Protocol</th><th scope="col">Port</th><th scope="col">Encryption</th> }
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var edge in VisibleEdges)
+                        {
+                            <tr>
+                                <td>@edge.ProviderName</td><td>@edge.ConsumerName</td><td>@EdgeDirection(edge)</td><td>@RelationshipText(edge)</td><td>@ApprovalText(edge.ApprovalStatus)</td>
+                                @if (_lens == "network")
+                                {
+                                    <td>@NetworkField(edge, edge.NetworkProtocol)</td>
+                                    <td>@PortText(edge)</td>
+                                    <td>@NetworkField(edge, null)</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}

@@ -43,6 +43,13 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
         return result is null ? Forbid() : Ok(result);
     }
 
+    [HttpGet("dependency-map")]
+    public async Task<IActionResult> DependencyMap(CancellationToken cancellationToken)
+    {
+        var result = await graph.GetMapAsync(User, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken)
     {

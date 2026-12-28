@@ -130,6 +130,14 @@ volume are removed afterward. User namespaces must be enabled. Set
 `ACCORD_BROWSER_PATH` or `ACCORD_BROWSER_CHANNEL` as needed for the browser;
 some Chromium installations require a wrapper configured for the isolated
 namespace. Use fictional data only.
+Pass `--dependency-map` to run the focused map browser checks instead of the
+full inventory workflow.
+
+The dependency map uses a committed Cytoscape/Dagre browser bundle, so normal
+.NET builds do not need npm. To update that bundle, run `npm ci` and then
+`npm run build:graph` in `src/Accord.Web`; commit the generated bundle and
+license notices with the source and lockfile. The licenses are available in
+`src/Accord.Web/wwwroot/graph-licenses.txt`.
 
 The authenticated `api/v1/nodes` endpoints return sanitized reference stubs
 or authorized details, create and edit nodes, retire nodes, change visibility,
@@ -138,6 +146,12 @@ Inventory supports node-kind profiles, sanitized vendor selection, and
 administrator-managed custom taxonomy tags. Label overrides and custom fields
 can be displayed, but their administration and custom-field editing are not
 yet implemented. Built-in COBIT/CAUDIT content is not bundled.
+The dependency-map endpoint returns at most 500 visible nodes and 2,000 visible
+relationships and explicitly marks partial results. Edges require both
+endpoints to be visible and at least one to be readable; network metadata
+requires Read access to both endpoints. The interactive diagram is limited to
+150 displayed nodes and 400 displayed relationships; larger views use the
+tables until filters narrow the selection.
 `api/v1/groups/{groupId}/members` provides SystemAdmin membership management.
 Public anonymous publication is separate work in task 7. See
 [inventory database operations](docs/inventory-database-operations.md) for
