@@ -84,6 +84,7 @@ async function main() {
         await page.goto("http://127.0.0.1:5187/dependencies");
         await page.getByRole("heading", { name: "Dependency map", exact: true }).waitFor();
         await page.getByText("It is not a complete view of your authorized inventory.", { exact: false }).waitFor();
+        await page.getByRole("status").filter({ hasText: "3 visible nodes and 3 visible relationships" }).waitFor();
         await page.locator(".dependency-map-canvas canvas").first().waitFor();
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
         await page.evaluate(() => { window.testMapGraph = document.querySelector(".dependency-map-canvas")._cyreg.cy; });
@@ -101,6 +102,7 @@ async function main() {
         await nodeTable.getByRole("button", { name: "Select Readable consumer" }).focus();
         await page.keyboard.press("Enter");
         await page.getByRole("heading", { name: "Selected node: Readable consumer" }).waitFor();
+        await page.waitForFunction(() => document.activeElement?.textContent === "Selected node: Readable consumer", null, { timeout: 5000 });
         await edgeTable.getByText("Readable provider → Readable consumer", { exact: true }).waitFor();
         await edgeTable.getByText("Depends on; Soft", { exact: true }).waitFor();
         await edgeTable.getByText("Proposed", { exact: true }).waitFor();

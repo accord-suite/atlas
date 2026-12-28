@@ -28,6 +28,7 @@
         ? "Relationship pages include both visible endpoints, including relationships across node pages."
         : "Node pages include all visible nodes, including isolated nodes; they do not show relationships.")</p>
     <button class="secondary" @onclick="PreviousPageAsync" disabled="@(_loading || _pageCursors.Count <= 1)">Previous page</button>
+    <span>Page @_pageCursors.Count</span>
     <button class="secondary" @onclick="NextPageAsync" disabled="@(_loading || _nextCursor is null)">Next page</button>
 }
 @if (_loading && _map is null)
@@ -42,8 +43,11 @@ else if (_map is not null)
     }
     <section aria-labelledby="map-filters-heading">
         <h2 id="map-filters-heading">Map filters</h2>
+        <div class="inventory-filters">
+        <div>
         <label for="map-search">Search visible node names</label>
         <input id="map-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="FiltersChanged" />
+        </div><div>
         <label for="map-kind">Filter by node kind</label>
         <select id="map-kind" @bind="_kind" @bind:after="FiltersChanged">
             <option value="">All node kinds</option>
@@ -52,6 +56,7 @@ else if (_map is not null)
                 <option value="@kind">@kind</option>
             }
         </select>
+        </div><div>
         <label for="map-status">Filter by effective status</label>
         <select id="map-status" @bind="_status" @bind:after="FiltersChanged">
             <option value="">All statuses</option>
@@ -60,15 +65,19 @@ else if (_map is not null)
             <option value="Outage">Outage</option>
             <option value="Unknown">Unknown</option>
         </select>
+        </div><div>
         <label for="map-lens">Graph lens</label>
         <select id="map-lens" @bind="_lens" @bind:after="FiltersChanged">
             <option value="dependency">Dependency</option>
             <option value="network">Network / Request</option>
         </select>
+        </div>
+        </div>
         <button class="secondary" @onclick="ResetFilters">Reset filters</button>
     </section>
     <section aria-labelledby="map-heading">
         <h2 id="map-heading">Visible dependency map</h2>
+        <p role="status">@VisibleNodes.Count visible nodes and @VisibleEdges.Count visible relationships match the current filters.</p>
         <p>A downstream consumer relies on an upstream provider.</p>
         <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Dashed lines indicate unapproved relationships or approved Soft Depends on relationships; Hosted on relationships propagate fully when approved." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow; unapproved relationships are dashed.")</p>
         @if (CanRenderGraph)
@@ -99,7 +108,7 @@ else if (_map is not null)
                         {
                             <tr>
                                 <td>@node.Name</td><td>@node.NodeKind</td><td><AccordStatus Status="@node.EffectiveStatus" /></td>
-                                <td><button class="link-button map-node-select" @onclick="() => SelectNodeAsync(node.Id)">Select<span class="visually-hidden"> @node.Name</span></button></td>
+                                <td><button class="link-button map-node-select" @onclick="() => SelectNodeFromTableAsync(node.Id)">Select<span class="visually-hidden"> @node.Name</span></button></td>
                             </tr>
                         }
                     </tbody>
@@ -108,7 +117,7 @@ else if (_map is not null)
         }
         @if (_selectedId is Guid selectedId && _map.Nodes.FirstOrDefault(node => node.Id == selectedId) is { } selected)
         {
-            <h3>Selected node: @selected.Name</h3>
+            <h3 tabindex="-1" @ref="_selectedHeading">Selected node: @selected.Name</h3>
             <p>@selected.NodeKind — <AccordStatus Status="@selected.EffectiveStatus" /></p>
             <p><a href="@($"/inventory/{selected.Id}")">Open inventory record for @selected.Name</a></p>
         }

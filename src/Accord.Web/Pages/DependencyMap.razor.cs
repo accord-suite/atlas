@@ -23,8 +23,10 @@ public partial class DependencyMap
     private Guid? _selectedId;
     private DateTimeOffset? _lastUpdated;
     private bool _loading, _hidden, _disposed, _graphDirty, _graphUpdating;
+    private bool _focusSelection;
     private long _graphRevision;
     private ElementReference _canvas;
+    private ElementReference _selectedHeading;
     private IJSObjectReference? _browserModule, _visibilitySubscription, _graphModule, _graph;
     private DotNetObjectReference<DependencyMap>? _callback;
     private readonly CancellationTokenSource _cancellation = new();
@@ -51,6 +53,11 @@ public partial class DependencyMap
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_focusSelection && _selectedId is not null)
+        {
+            _focusSelection = false;
+            await _selectedHeading.FocusAsync();
+        }
         if (firstRender)
         {
             _visibilityInitialization = InitializeVisibilityAsync();
@@ -248,6 +255,12 @@ public partial class DependencyMap
         if (VisibleNodes.All(node => node.Id != id)) return;
         _selectedId = id;
         if (_graph is not null) await _graph.InvokeVoidAsync("select", id.ToString());
+    }
+
+    private Task SelectNodeFromTableAsync(Guid id)
+    {
+        _focusSelection = true;
+        return SelectNodeAsync(id);
     }
 
     [JSInvokable]

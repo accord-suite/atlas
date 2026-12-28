@@ -160,7 +160,9 @@ persona switcher to development.
 Catalogue and integration filters use a responsive layout, and their
 authorized results are paged in the browser in groups of 20. Selecting a
 record moves focus to its details; these pages do not implement server-side
-pagination.
+pagination. The dependency map reports filtered visible node and relationship
+counts, identifies the current server-authorized page, and moves focus to a
+node selected from its table.
 
 Keep old links working through safe aliases/redirects. Notification links
 must require sign-in and reauthorize the target after sign-in; do not
