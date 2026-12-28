@@ -67,6 +67,11 @@ focused dependency diagram for the selected service. The API projection
 includes contact, alias, routing, and direct-status details only when the
 caller has Read access; Reference-only results retain the existing sanitized
 name, kind, and effective status.
+The focused diagram groups direct visible dependencies into business
+capability, business service, application, process, and unclassified
+technology lanes. It limits each lane to six records until expanded and
+provides a text alternative. Dependency-list requests require Read access to
+the selected node and exclude endpoints the caller cannot see.
 Operational refresh runs every 30 seconds while visible and resynchronizes
 when the browser tab becomes visible.
 

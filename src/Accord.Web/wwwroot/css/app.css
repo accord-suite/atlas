@@ -51,12 +51,15 @@ th { background: #edf2f8; }
 .month-calendar { min-width: 56rem; table-layout: fixed; }
 .month-calendar td { vertical-align: top; border: 1px solid #c8d1df; }
 .month-calendar td a { display: block; overflow-wrap: anywhere; margin-top: .5rem; }
-.layered-graph { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.layered-graph { display: grid; grid-template-columns: 1fr; gap: .75rem; }
 .graph-lane { margin: 0; min-width: 0; }
+.graph-lane h3 { margin-top: 0; }
 .graph-lane ul { padding-left: 1.2rem; overflow-wrap: anywhere; }
 .graph-visual-container { overflow-x: auto; border: 1px solid #c8d1df; border-radius: .4rem; background: #f8fafc; }
 .graph-visual-container:focus-visible { outline: 3px solid #875800; outline-offset: 2px; }
 .graph-visual-container svg { display: block; width: 820px; max-width: none; }
+.graph-lane-background { fill: #e8f3fa; stroke: #728ca2; }
+.graph-lane-label { fill: #173c66; font-size: 14px; font-weight: 700; }
 .dependency-line { fill: none; stroke: #334155; stroke-width: 2.5; }
 .dependency-line.soft { stroke-dasharray: 7 5; }
 .graph-node-card { fill: white; stroke: #334155; stroke-width: 2; }

@@ -76,6 +76,34 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task DependencyListsRequireReadAccessAndExcludeHiddenEndpoints()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Dependency visibility test" };
+        var user = new User { DisplayName = "Partner", ExternalSubjectId = subject };
+        var group = new Group { Name = "Reference", OrgUnitId = org.Id };
+        var readable = NewNode(org.Id);
+        readable.VisibilityTier = VisibilityTier.Internal;
+        var reference = NewNode(org.Id);
+        var hidden = NewNode(org.Id);
+        db.AddRange(org, user, group, readable, reference, hidden,
+            new GroupMember { GroupId = group.Id, UserId = user.Id },
+            new NodeGroupPermission { NodeId = reference.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
+            new DependencyEdge { SourceNodeId = reference.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id },
+            new DependencyEdge { SourceNodeId = hidden.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var graph = Graph(db);
+        var principal = Principal(subject);
+        Assert.Null(await graph.ListForNodeAsync(principal, reference.Id, default));
+        var visible = await graph.ListForNodeAsync(principal, readable.Id, default);
+        Assert.NotNull(visible);
+        Assert.Equal(reference.Id, Assert.Single(visible).ProviderNodeId);
+    }
+
+    [Fact]
     public async Task VisibilityAndRolesRequireActiveMappedUsers()
     {
         await using var db = CreateContext();

@@ -358,6 +358,10 @@ else
             {
                 <p role="alert" class="error">@_graphError</p>
             }
+            else if (_selectedService.DirectStatus is null)
+            {
+                <p>Dependency details are not available at your current access level.</p>
+            }
             else if (_dependencies.Count == 0)
             {
                 <p>No visible dependency edges are recorded for @_selectedService.Name.</p>
@@ -365,6 +369,7 @@ else
             else
             {
                 <h3>Dependency flow</h3>
+                <p>Showing direct visible dependencies. Arrows run from provider to consumer; dashed lines indicate soft dependencies or edges awaiting approval.</p>
                 <div class="graph-visual-container" role="region" aria-label="Dependency flow diagram" tabindex="0">
                     <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" aria-hidden="true" focusable="false">
                         <defs>
@@ -373,6 +378,13 @@ else
                                 <path d="M 0 0 L 10 5 L 0 10 z" />
                             </marker>
                         </defs>
+                        @foreach (var lane in GraphVisualLanes())
+                        {
+                            <g>
+                                <rect class="graph-lane-background" x="10" y="@lane.Y" width="800" height="@lane.Height" rx="6" />
+                                <text class="graph-lane-label" x="25" y="@(lane.Y + 24)">@lane.Name</text>
+                            </g>
+                        }
                         @foreach (var edge in GraphVisualEdges())
                         {
                             <path class="@edge.CssClass" d="@edge.Path" marker-end="url(#dependency-arrow)" />
@@ -391,13 +403,29 @@ else
                     @foreach (var layer in GraphLayers())
                     {
                         <section class="graph-lane" aria-labelledby="@LayerId(layer.Key)">
-                            <h3 id="@LayerId(layer.Key)">@layer.Key layer</h3>
+                            <h3 id="@LayerId(layer.Key)">@layer.Key</h3>
                             <ul>
-                                @foreach (var node in layer.Value)
+                                @foreach (var node in VisibleLayerNodes(layer))
                                 {
-                                    <li><strong>@node.Name</strong> — @node.NodeKind — @StatusText(node.EffectiveStatus)</li>
+                                    <li>
+                                        @if (_services.Any(service => service.Id == node.Id))
+                                        {
+                                            <button class="link-button" @onclick="() => SelectServiceAsync(node.Id)">@node.Name</button>
+                                        }
+                                        else
+                                        {
+                                            <strong>@node.Name</strong>
+                                        }
+                                        — @node.NodeKind — @StatusText(node.EffectiveStatus)
+                                    </li>
                                 }
                             </ul>
+                            @if (layer.Value.Count > GraphLaneLimit)
+                            {
+                                <button class="secondary" @onclick="() => ToggleGraphLayer(layer.Key)">
+                                    @(_expandedGraphLayers.Contains(layer.Key) ? $"Show fewer {layer.Key}" : $"Show {layer.Value.Count - GraphLaneLimit} more {layer.Key}")
+                                </button>
+                            }
                         </section>
                     }
                 </div>

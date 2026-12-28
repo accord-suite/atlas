@@ -24,6 +24,8 @@ public partial class Operations
     private readonly Dictionary<Guid, string> _muteErrors = [];
     private readonly HashSet<Guid> _muteLoading = [];
     private readonly HashSet<Guid> _muteBusy = [];
+    private readonly HashSet<string> _expandedGraphLayers = [];
+    private const int GraphLaneLimit = 6;
     private OperationalNodeResponse? _selectedService;
     private NodeDetailsResponse? _selectedDetails;
     private string _search = "";
@@ -142,7 +144,26 @@ public partial class Operations
             {
                 _services = servicesTask.Result.Value;
                 if (_selectedService is not null)
+                {
                     _selectedService = _services.FirstOrDefault(service => service.Id == _selectedService.Id);
+                    if (_selectedService is null || _selectedService.DirectStatus is null)
+                        ClearSelectedDetails();
+                }
+            }
+            else if (servicesTask.Result.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            {
+                _services = [];
+                _ownedServices = [];
+                _outages = [];
+                _healthChecks = [];
+                _vendors = [];
+                _muteStates.Clear();
+                _muteErrors.Clear();
+                _selectedService = null;
+                ClearSelectedDetails();
+                _lastUpdated = null;
+                _error = servicesTask.Result.Detail ?? "Your session cannot access operational data.";
+                return;
             }
             else errors.Add($"Inventory: {servicesTask.Result.Detail ?? "unable to load visible services"}");
             if (ownedTask.Result.IsSuccess && ownedTask.Result.Value is not null)
@@ -180,6 +201,7 @@ public partial class Operations
 
     private async Task SelectServiceAsync(Guid id)
     {
+        _expandedGraphLayers.Clear();
         _selectedService = _services.FirstOrDefault(service => service.Id == id);
         await LoadSelectedServiceAsync();
     }
@@ -205,7 +227,7 @@ public partial class Operations
         _graphError = null;
         _detailLoading = false;
         _graphLoading = false;
-        if (selected is null) return;
+        if (selected is null || selected.DirectStatus is null) return;
         _detailLoading = true;
         _graphLoading = true;
         try
@@ -251,6 +273,18 @@ public partial class Operations
                 _graphLoading = false;
             }
         }
+    }
+
+    private void ClearSelectedDetails()
+    {
+        _selectionVersion++;
+        _selectedDetails = null;
+        _dependencies = [];
+        _expandedGraphLayers.Clear();
+        _detailError = null;
+        _graphError = null;
+        _detailLoading = false;
+        _graphLoading = false;
     }
 
     private List<OutageResponse> RelatedIncidents(Guid serviceId) =>
@@ -343,16 +377,39 @@ public partial class Operations
         return nodes.GroupBy(node => LayerName(node.NodeKind))
             .OrderBy(group => LayerOrder(group.Key))
             .Select(group => new KeyValuePair<string, List<NodeReferenceResponse>>(
-                group.Key, group.OrderBy(node => node.Name).ToList()));
+                group.Key, group.OrderByDescending(node => node.Id == _selectedService?.Id)
+                    .ThenBy(node => node.EffectiveStatus is "Outage" or "Degraded" ? 0 : 1)
+                    .ThenBy(node => node.Name).ToList()));
     }
 
-    private int GraphVisualHeight => Math.Max(180, 50 + GraphLayers().Select(layer => layer.Value.Count).DefaultIfEmpty(1).Max() * 100);
+    private IEnumerable<NodeReferenceResponse> VisibleLayerNodes(KeyValuePair<string, List<NodeReferenceResponse>> layer) =>
+        _expandedGraphLayers.Contains(layer.Key) ? layer.Value : layer.Value.Take(GraphLaneLimit);
 
-    private List<GraphVisualNode> GraphVisualNodes() =>
-        GraphLayers().SelectMany((layer, layerIndex) =>
-                layer.Value.Select((node, nodeIndex) =>
-                    new GraphVisualNode(node, 20 + layerIndex * 280, 50 + nodeIndex * 100)))
-            .ToList();
+    private void ToggleGraphLayer(string layer)
+    {
+        if (!_expandedGraphLayers.Add(layer)) _expandedGraphLayers.Remove(layer);
+    }
+
+    private (List<GraphVisualNode> Nodes, List<GraphVisualLane> Lanes, int Height) GraphLayout()
+    {
+        var nodes = new List<GraphVisualNode>();
+        var lanes = new List<GraphVisualLane>();
+        var top = 10;
+        foreach (var layer in GraphLayers())
+        {
+            var visible = VisibleLayerNodes(layer).ToList();
+            var height = 45 + ((visible.Count + 2) / 3) * 80;
+            lanes.Add(new GraphVisualLane(layer.Key, top, height));
+            nodes.AddRange(visible.Select((node, index) =>
+                new GraphVisualNode(node, 35 + (index % 3) * 260, top + 38 + (index / 3) * 80)));
+            top += height + 12;
+        }
+        return (nodes, lanes, Math.Max(180, top));
+    }
+
+    private int GraphVisualHeight => GraphLayout().Height;
+    private List<GraphVisualNode> GraphVisualNodes() => GraphLayout().Nodes;
+    private List<GraphVisualLane> GraphVisualLanes() => GraphLayout().Lanes;
 
     private IEnumerable<GraphVisualEdge> GraphVisualEdges()
     {
@@ -362,13 +419,24 @@ public partial class Operations
             if (!nodes.TryGetValue(dependency.ProviderNodeId, out var provider) ||
                 !nodes.TryGetValue(dependency.ConsumerNodeId, out var consumer))
                 continue;
-            var startX = provider.X + 220;
-            var startY = provider.Y + 28;
-            var endX = consumer.X;
-            var endY = consumer.Y + 28;
-            var controlOffset = Math.Max(36, Math.Abs(endX - startX) / 2);
-            var path = $"M {startX} {startY} C {startX + controlOffset} {startY}, {endX - controlOffset} {endY}, {endX} {endY}";
-            yield return new GraphVisualEdge(path, dependency.Severity == 2 ? "dependency-line soft" : "dependency-line");
+            string path;
+            if (provider.Y == consumer.Y)
+            {
+                var forward = provider.X < consumer.X;
+                var startX = provider.X + (forward ? 220 : 0);
+                var endX = consumer.X + (forward ? 0 : 220);
+                path = $"M {startX} {provider.Y + 28} L {endX} {consumer.Y + 28}";
+            }
+            else
+            {
+                var down = provider.Y < consumer.Y;
+                var startY = provider.Y + (down ? 56 : 0);
+                var endY = consumer.Y + (down ? 0 : 56);
+                var offset = Math.Max(30, Math.Abs(endY - startY) / 2) * (down ? 1 : -1);
+                path = $"M {provider.X + 110} {startY} C {provider.X + 110} {startY + offset}, {consumer.X + 110} {endY - offset}, {consumer.X + 110} {endY}";
+            }
+            yield return new GraphVisualEdge(path, dependency.Severity == 2 || dependency.ApprovalStatus != 1
+                ? "dependency-line soft" : "dependency-line");
         }
     }
 
@@ -376,29 +444,40 @@ public partial class Operations
 
     private static string LayerName(string kind) => kind switch
     {
-        "TechComponent" => "Technology",
-        "BusinessService" or "BusinessCapability" => "Business",
-        _ => "Application and process"
+        "BusinessCapability" => "Business capabilities",
+        "BusinessService" => "Business services",
+        "UserApplication" => "Applications",
+        "AutomatedProcess" or "ManualProcess" => "Processes and integrations",
+        "TechComponent" => "Unclassified technology",
+        _ => "Other visible inventory"
     };
 
     private static int LayerOrder(string layer) => layer switch
     {
-        "Technology" => 0,
-        "Application and process" => 1,
-        _ => 2
+        "Business capabilities" => 0,
+        "Business services" => 1,
+        "Applications" => 2,
+        "Processes and integrations" => 3,
+        "Unclassified technology" => 4,
+        _ => 5
     };
 
     private static string LayerId(string layer) => layer switch
     {
-        "Technology" => "layer-technology",
-        "Application and process" => "layer-application-process",
-        _ => "layer-business"
+        "Business capabilities" => "layer-business-capabilities",
+        "Business services" => "layer-business-services",
+        "Applications" => "layer-applications",
+        "Processes and integrations" => "layer-processes",
+        "Unclassified technology" => "layer-unclassified-technology",
+        _ => "layer-other"
     };
 
     private static string ApprovalText(short approvalStatus) => approvalStatus switch
     {
         1 => "approved",
-        _ => "not approved"
+        0 => "proposed, not propagating",
+        2 => "flagged for review, not propagating",
+        _ => "unknown approval"
     };
 
     private static string SeverityText(short severity) => severity switch
@@ -529,6 +608,7 @@ public partial class Operations
     private static string Csv(string? value) => $"\"{(value ?? "").Replace("\"", "\"\"")}\"";
 
     private sealed record GraphVisualNode(NodeReferenceResponse Node, int X, int Y);
+    private sealed record GraphVisualLane(string Name, int Y, int Height);
     private sealed record GraphVisualEdge(string Path, string CssClass);
 
     public async ValueTask DisposeAsync()

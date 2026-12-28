@@ -15,7 +15,8 @@ public class InventoryGraphService(
     public virtual async Task<IReadOnlyList<DependencyResponse>?> ListForNodeAsync(
         ClaimsPrincipal principal, Guid nodeId, CancellationToken cancellationToken)
     {
-        if (await authorization.GetAccessAsync(principal, nodeId, cancellationToken) is null) return null;
+        if (await authorization.GetAccessAsync(principal, nodeId, cancellationToken) is not NodeAccessLevel access ||
+            access < NodeAccessLevel.Read) return null;
         var edges = await (from edge in db.DependencyEdges.AsNoTracking()
                            join provider in db.Nodes.AsNoTracking() on edge.SourceNodeId equals provider.Id
                            join consumer in db.Nodes.AsNoTracking() on edge.TargetNodeId equals consumer.Id

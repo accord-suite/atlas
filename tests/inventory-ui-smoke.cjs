@@ -172,6 +172,64 @@ async function main() {
         await page.unroute("**/api/v1/outages");
         await page.goto("http://127.0.0.1:5187/operations");
         await page.getByRole("heading", { name: "My dashboard" }).waitFor();
+        const selectedGraphNode = "40000000-0000-0000-0000-000000000001";
+        const graphEdges = Array.from({ length: 7 }, (_, index) => ({
+            id: `10000000-0000-0000-0000-00000000000${index}`,
+            providerNodeId: `20000000-0000-0000-0000-00000000000${index}`,
+            providerName: `Visible service ${index + 1}`,
+            providerKind: "BusinessService",
+            consumerNodeId: selectedGraphNode,
+            consumerName: "Demo restricted application",
+            consumerKind: "UserApplication",
+            severity: 1,
+            approvalStatus: index === 0 ? 2 : 1,
+            relationshipType: 1,
+            requestDirection: 0,
+            notes: null,
+            networkProtocol: null,
+            networkPort: null,
+            rowVersion: 1
+        }));
+        await page.route(`**/api/v1/nodes/${selectedGraphNode}/dependencies`, route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify(graphEdges)
+        }));
+        await page.locator("#graph-service").selectOption(selectedGraphNode);
+        const serviceLane = page.locator(".graph-lane").filter({
+            has: page.getByRole("heading", { name: "Business services", exact: true })
+        });
+        await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).waitFor();
+        assert.equal(await serviceLane.locator("li").count(), 6);
+        await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).click();
+        assert.equal(await serviceLane.locator("li").count(), 7);
+        await page.getByText(/flagged for review, not propagating/).waitFor();
+        assert.equal(await page.locator(".graph-lane-background").count(), 2);
+        const graphAccessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(graphAccessibility.violations.map(item => item.id), [],
+            "layered graph must not have automatically detectable WCAG A/AA violations");
+        await page.unroute(`**/api/v1/nodes/${selectedGraphNode}/dependencies`);
+        await page.route("**/api/v1/nodes/operational", async route => {
+            const response = await route.fetch();
+            const services = await response.json();
+            const sanitized = services.map(service => service.id === selectedGraphNode
+                ? { ...service, directStatus: null, knowledgebaseUrl: null, ticketCategoryQueue: null,
+                    supportTier: null, aliases: null, owners: [] }
+                : service);
+            await route.fulfill({ response, json: sanitized });
+        });
+        await page.getByRole("button", { name: "Refresh operational data" }).click();
+        await page.getByText("Dependency details are not available at your current access level.").waitFor();
+        assert.equal(await page.getByText("Visible service 1").count(), 0,
+            "demotion to Reference must clear retained dependency details");
+        await page.unroute("**/api/v1/nodes/operational");
+        await page.route("**/api/v1/nodes/operational", route => route.fulfill({ status: 401 }));
+        await page.getByRole("button", { name: "Refresh operational data" }).click();
+        await page.getByRole("alert").waitFor();
+        assert.equal(await page.locator("#service-details").count(), 0,
+            "authorization expiry must clear selected operational details");
+        await page.unroute("**/api/v1/nodes/operational");
+        await page.getByRole("button", { name: "Refresh operational data" }).click();
+        await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
         await page.setViewportSize({ width: 320, height: 800 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
             "operations views must reflow without page-level horizontal scrolling");
@@ -349,6 +407,10 @@ async function main() {
             assert.equal(await partner.getByText("Browser support queue").count(), 0);
             await partner.goto("http://127.0.0.1:5187/inventory/40000000-0000-0000-0000-000000000001");
             await partner.getByText("Reference access:", { exact: false }).waitFor();
+            const referenceDependenciesStatus = await partner.evaluate(async () =>
+                (await fetch("/api/v1/nodes/40000000-0000-0000-0000-000000000001/dependencies")).status);
+            assert.equal(referenceDependenciesStatus, 404,
+                "Reference-only access must not reveal a node's dependencies");
             const referenceAccessibility = await new AxeBuilder({ page: partner })
                 .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
             assert.deepEqual(referenceAccessibility.violations.map(item => item.id), [],
