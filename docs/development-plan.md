@@ -452,9 +452,13 @@ test, full containerized browser workflow including accessibility checks,
 and solution build passed. An initial PostgreSQL test attempt timed out;
 the focused retry passed.
 
-**Remaining gates:** Task 8 is not complete. The dedicated directories still
-need additional profile presentation;
-governance-attestation links, the full campus-wide Cytoscape/Dagre map,
+Readable directory detail panels now show application vendor, assessment,
+recovery and support fields and the integration assessment score. The
+containerized browser workflow verified these details and the existing
+Reference-only restrictions; the solution build passed.
+
+**Remaining gates:** Task 8 is not complete. Governance-attestation links,
+the full campus-wide Cytoscape/Dagre map,
 complete six-lane flow, and a visual network/request lens remain outstanding. Complete
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
