@@ -471,9 +471,20 @@ solution build also passed. A PostgreSQL container startup failed during one
 attempt; the runner now checks for an exited container and bounds readiness
 checks, and the focused run passed afterward.
 
+A nullable component-profile classification now separates hosted services
+from compute/OS hosts in the focused six-lane view. Unclassified or
+Reference-only technology remains in an explicit unclassified group, and
+degraded or Tier-1 nodes are prioritized before lane overflow. Older profile
+clients that omit the new field preserve its existing value. The solution
+build, two focused PostgreSQL profile/authorization tests, repeat application
+of the additive upgrade script, and the isolated browser workflow passed.
+Browser checks covered lane order, overflow, Reference-only classification,
+a direct technology-to-capability edge, and profile save/reload/clear.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links,
-an unbounded or paginated campus-wide map, and complete six-lane flow remain
-outstanding; encryption metadata is not modeled. Complete
+an unbounded or paginated campus-wide map, and the remaining layered-flow
+interactions and relationship semantics remain outstanding; encryption
+metadata is not modeled. Complete
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
 
