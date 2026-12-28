@@ -481,9 +481,17 @@ of the additive upgrade script, and the isolated browser workflow passed.
 Browser checks covered lane order, overflow, Reference-only classification,
 a direct technology-to-capability edge, and profile save/reload/clear.
 
+The layered flow now labels relationships and distinguishes proposed, flagged,
+and approved soft dependencies. Its text alternative explains the configured
+severity and actual propagation, including full propagation for HostedOn
+regardless of severity. The dependency map uses the same HostedOn distinction
+and does not imply soft propagation in the network lens. The solution build,
+full isolated inventory browser workflow, focused dependency-map browser
+workflow, accessibility automation, and JavaScript syntax checks passed.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links,
 an unbounded or paginated campus-wide map, and the remaining layered-flow
-interactions and relationship semantics remain outstanding; encryption
+interactions remain outstanding; encryption
 metadata is not modeled. Complete
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
