@@ -92,7 +92,8 @@ internet-facing filters for applications and interface-type and direction
 filters for integrations. Profile filters exclude Reference-only records.
 Reference-only directory results contain only the authorized node stub. They
 refresh every 30 seconds while visible and on visibility restoration.
-Additional profile presentation remains to be completed.
+Readable application details include the vendor, assessment, recovery and
+support fields; integration details include the assessment score.
 
 The dedicated `/outages/calendar` view shows authorized events in a monthly
 grid and chronological list, with local time-zone information and visible-tab

@@ -132,6 +132,27 @@ async function main() {
         assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1,
             "internet-facing filters must exclude Reference-only records");
         await page.getByRole("button", { name: "Reset filters" }).click();
+        await page.route("**/api/v1/nodes/00000000-0000-0000-0000-000000000001", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify({
+                id: "00000000-0000-0000-0000-000000000001", orgUnitId: "00000000-0000-0000-0000-000000000099",
+                profile: { application: {
+                    targetState: "Invest", hasSupportContract: true, deploymentMethod: "Hosted",
+                    technicalFit: "Good", ticketCategoryQueue: "Example queue", supportTier: "Tier 2",
+                    aliases: "Example alias", isCentrallyManaged: true
+                } }
+            })
+        }));
+        await page.getByRole("row").filter({ hasText: "Status example 1" })
+            .getByRole("button", { name: "View details for Status example 1" }).click();
+        const catalogueDetails = page.locator("section").filter({
+            has: page.getByRole("heading", { name: "Status example 1", exact: true })
+        });
+        await catalogueDetails.locator("dt").filter({ hasText: "Support queue" }).locator("+ dd")
+            .getByText("Example queue").waitFor();
+        assert.equal(await catalogueDetails.locator("dt").filter({ hasText: "Vendor" }).locator("+ dd").innerText(), "Example vendor");
+        assert.equal(await catalogueDetails.locator("dt").filter({ hasText: "Support tier" }).locator("+ dd").innerText(), "Tier 2");
+        assert.equal(await catalogueDetails.locator("dt").filter({ hasText: "Aliases" }).locator("+ dd").innerText(), "Example alias");
+        await page.unroute("**/api/v1/nodes/00000000-0000-0000-0000-000000000001");
         await page.getByLabel("Filter by effective status").selectOption("Unknown");
         assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1);
         await page.getByRole("row").filter({ hasText: "Status example 4" }).waitFor();
@@ -167,6 +188,19 @@ async function main() {
         await page.getByText("No visible records match the current filters.").waitFor();
         await page.getByRole("button", { name: "Reset filters" }).click();
         await page.getByRole("row").filter({ hasText: "Reference integration" }).waitFor();
+        await page.route("**/api/v1/nodes/00000000-0000-0000-0000-000000000010", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify({
+                id: "00000000-0000-0000-0000-000000000010", orgUnitId: "00000000-0000-0000-0000-000000000099",
+                profile: { integration: { interfaceType: "REST", assessmentScore: 4.5 } }
+            })
+        }));
+        await integrationRow.getByRole("button", { name: "View details for Example integration" }).click();
+        const integrationDetails = page.locator("section").filter({
+            has: page.getByRole("heading", { name: "Example integration", exact: true })
+        });
+        await integrationDetails.locator("dt").filter({ hasText: "Assessment score" }).locator("+ dd")
+            .getByText("4.5").waitFor();
+        await page.unroute("**/api/v1/nodes/00000000-0000-0000-0000-000000000010");
         await page.unroute("**/api/v1/nodes/directory");
         await page.getByRole("button", { name: "Refresh Integrations" }).click();
         await page.getByText("No visible integrations records were found.").waitFor();

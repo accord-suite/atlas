@@ -150,10 +150,21 @@ else if (_lastUpdated is not null)
         {
             <dl class="operations-details">
                 <dt>Target state</dt><dd>@(application.TargetState ?? "Not recorded")</dd>
+                <dt>Vendor</dt><dd>@(_selected.Application?.Vendor ?? "Not recorded")</dd>
                 <dt>Support contract</dt><dd>@(application.HasSupportContract ? "In place" : "Not recorded")</dd>
+                <dt>Deployment method</dt><dd>@(application.DeploymentMethod ?? "Not recorded")</dd>
+                <dt>Assessment score</dt><dd>@(application.AssessmentScore?.ToString() ?? "Not recorded")</dd>
+                <dt>Technical fit</dt><dd>@(application.TechnicalFit ?? "Not recorded")</dd>
+                <dt>Standards status</dt><dd>@(application.StandardsStatus ?? "Not recorded")</dd>
+                <dt>Centrally managed</dt><dd>@BoolText(application.IsCentrallyManaged)</dd>
                 <dt>WAF enabled</dt><dd>@BoolText(application.WafEnabled)</dd>
                 <dt>Internet-facing</dt><dd>@BoolText(application.InternetFacing)</dd>
                 <dt>Data residency</dt><dd>@(application.DataResidency ?? "Not recorded")</dd>
+                <dt>Recovery time objective</dt><dd>@(application.Rto ?? "Not recorded")</dd>
+                <dt>Recovery point objective</dt><dd>@(application.Rpo ?? "Not recorded")</dd>
+                <dt>Support queue</dt><dd>@(application.TicketCategoryQueue ?? "Not recorded")</dd>
+                <dt>Support tier</dt><dd>@(application.SupportTier ?? "Not recorded")</dd>
+                <dt>Aliases</dt><dd>@(application.Aliases ?? "Not recorded")</dd>
             </dl>
         }
         else if (!IsCatalogue && _details.Profile?.Integration is { } integration)
@@ -165,6 +176,7 @@ else if (_lastUpdated is not null)
                 <dt>Volume</dt><dd>@(integration.Volume ?? "Not recorded")</dd>
                 <dt>Data format</dt><dd>@(integration.DataFormat ?? "Not recorded")</dd>
                 <dt>SLA window</dt><dd>@(integration.SlaWindow ?? "Not recorded")</dd>
+                <dt>Assessment score</dt><dd>@(integration.AssessmentScore?.ToString() ?? "Not recorded")</dd>
             </dl>
         }
         else
