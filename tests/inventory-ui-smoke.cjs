@@ -352,6 +352,15 @@ async function main() {
         assert.equal(await hostedLabel.count(), 1);
         assert.equal(await hostedLabel.evaluate(element => element.previousElementSibling.getAttribute("class")),
             "dependency-line", "approved HostedOn must use a full-propagation line even with Soft severity");
+        const hoveredNode = page.locator("text.graph-node-name").filter({ hasText: "Visible service 1" }).locator("..");
+        const unrelatedNode = page.locator("text.graph-node-name").filter({ hasText: "Visible service 2" }).locator("..");
+        await hoveredNode.hover();
+        await page.waitForFunction(() => document.querySelectorAll("g.graph-dimmed").length > 0);
+        assert.equal(await unrelatedNode.getAttribute("class"), "graph-dimmed",
+            "hover should dim unrelated nodes");
+        assert.notEqual(await hoveredNode.getAttribute("class"), "graph-dimmed");
+        await page.locator(".graph-lane-label").first().hover();
+        await page.waitForFunction(() => document.querySelectorAll("g.graph-dimmed").length === 0);
         assert.deepEqual(await page.locator(".graph-lane > h3").allTextContents(), [
             "Business capabilities", "Business services", "Applications", "Processes and integrations",
             "Hosted services", "Compute / OS hosts", "Unclassified technology"

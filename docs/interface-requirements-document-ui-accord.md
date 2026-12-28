@@ -75,7 +75,8 @@ classification is not inferred. It limits each lane to six records until
 expanded, prioritizes degraded or Tier-1 nodes, and provides a text
 alternative. Relationship labels distinguish HostedOn, configured severity,
 approval and status propagation; proposed and flagged lines have distinct
-patterns. Dependency-list requests require Read access to
+patterns. Hovering a diagram node dims unrelated visible nodes and edges;
+the text alternative remains available without hover. Dependency-list requests require Read access to
 the selected node and exclude endpoints the caller cannot see. A Network /
 Request table shows recorded direction, protocol and port only when both
 endpoints are readable; encryption is not currently recorded. Relationship

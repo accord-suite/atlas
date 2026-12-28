@@ -25,6 +25,7 @@ public partial class Operations
     private readonly HashSet<Guid> _muteLoading = [];
     private readonly HashSet<Guid> _muteBusy = [];
     private readonly HashSet<string> _expandedGraphLayers = [];
+    private Guid? _hoveredGraphNode;
     private const int GraphLaneLimit = 6;
     private string _graphLens = "dependency";
     private OperationalNodeResponse? _selectedService;
@@ -221,6 +222,7 @@ public partial class Operations
     private async Task LoadSelectedServiceAsync()
     {
         var selected = _selectedService;
+        _hoveredGraphNode = null;
         var version = ++_selectionVersion;
         _selectedDetails = null;
         _dependencies = [];
@@ -282,6 +284,7 @@ public partial class Operations
         _selectedDetails = null;
         _dependencies = [];
         _expandedGraphLayers.Clear();
+        _hoveredGraphNode = null;
         _detailError = null;
         _graphError = null;
         _detailLoading = false;
@@ -456,11 +459,19 @@ public partial class Operations
                 1 => "dependency-line",
                 _ => "dependency-line proposed"
             };
-            yield return new GraphVisualEdge(path, style,
+            yield return new GraphVisualEdge(dependency.ProviderNodeId, dependency.ConsumerNodeId, path, style,
                 $"{RelationshipText(dependency.RelationshipType)}; {SeverityText(dependency.Severity)}; {ApprovalText(dependency.ApprovalStatus)}",
                 labelX, labelY);
         }
     }
+
+    private bool DimGraphNode(Guid id) =>
+        _hoveredGraphNode is Guid hovered && hovered != id &&
+        !_dependencies.Any(edge => (edge.ProviderNodeId == hovered && edge.ConsumerNodeId == id) ||
+            (edge.ConsumerNodeId == hovered && edge.ProviderNodeId == id));
+
+    private bool DimGraphEdge(GraphVisualEdge edge) =>
+        _hoveredGraphNode is Guid hovered && edge.ProviderNodeId != hovered && edge.ConsumerNodeId != hovered;
 
     private static string ShortGraphLabel(string value) => value.Length <= 28 ? value : value[..25] + "...";
 
@@ -669,7 +680,8 @@ public partial class Operations
         short? TechnologySublayer, short? CriticalityTier);
     private sealed record GraphVisualNode(GraphNode Node, int X, int Y);
     private sealed record GraphVisualLane(string Name, int Y, int Height);
-    private sealed record GraphVisualEdge(string Path, string CssClass, string Label, int LabelX, int LabelY);
+    private sealed record GraphVisualEdge(Guid ProviderNodeId, Guid ConsumerNodeId,
+        string Path, string CssClass, string Label, int LabelX, int LabelY);
 
     public async ValueTask DisposeAsync()
     {

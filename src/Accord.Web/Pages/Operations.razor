@@ -421,14 +421,16 @@ else
                         }
                         @foreach (var edge in GraphVisualEdges())
                         {
-                            <g>
+                            <g class="@(DimGraphEdge(edge) ? "graph-dimmed" : null)">
                                 <path class="@edge.CssClass" d="@edge.Path" marker-end="url(#dependency-arrow)" />
                                 <text class="dependency-label" x="@edge.LabelX" y="@edge.LabelY" text-anchor="middle">@edge.Label</text>
                             </g>
                         }
                         @foreach (var node in GraphVisualNodes())
                         {
-                            <g>
+                            <g class="@(DimGraphNode(node.Node.Id) ? "graph-dimmed" : null)"
+                               @onmouseenter="() => _hoveredGraphNode = node.Node.Id"
+                               @onmouseleave="() => _hoveredGraphNode = null">
                                 <rect class="graph-node-card" x="@node.X" y="@node.Y" width="220" height="56" rx="6" />
                                 <text class="graph-node-name" x="@(node.X + 10)" y="@(node.Y + 22)">@ShortGraphLabel(node.Node.Name)</text>
                                 <text class="graph-node-status" x="@(node.X + 10)" y="@(node.Y + 43)">@StatusText(node.Node.EffectiveStatus)</text>
