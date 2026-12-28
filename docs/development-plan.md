@@ -431,6 +431,12 @@ records serialize only the four permitted stub fields. Three focused
 PostgreSQL authorization tests, the containerized browser workflow, and the
 solution build passed.
 
+The operational endpoint now also serializes Reference-only records as exactly
+those four stub fields. Readable records retain owner information, including an
+empty list when no owners exist. Two focused PostgreSQL tests, the containerized
+browser workflow (including a Reference demotion), and the solution build
+passed.
+
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
 need additional profile-specific filters and profile presentation;
 governance-attestation links, the full campus-wide Cytoscape/Dagre map,
