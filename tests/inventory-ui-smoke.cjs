@@ -344,6 +344,33 @@ async function verifyDependencyTerminology(page) {
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
 
+async function verifyPublicPreviewRedesign(page) {
+    let status = 200;
+    await page.route("**/api/public-status/preview", route => status === 200
+        ? route.fulfill({ status: 200, json: { generatedAt: "2025-01-01T10:00:00Z",
+            services: [{ name: "Example public service", status: "Healthy" }] } })
+        : route.fulfill({ status }));
+    await page.goto("http://127.0.0.1:5187/public-status-preview");
+    await page.getByText("Example public service").waitFor();
+    status = 503;
+    await page.getByRole("button", { name: "Refresh status preview" }).click();
+    await page.getByRole("status").filter({ hasText: "data may be stale" }).waitFor();
+    await page.getByText("Example public service").waitFor();
+    status = 403;
+    await page.getByRole("button", { name: "Refresh status preview" }).click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByText("Example public service").count(), 0);
+    status = 200;
+    await page.getByRole("button", { name: "Refresh status preview" }).click();
+    await page.getByText("Example public service").waitFor();
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    await page.unroute("**/api/public-status/preview");
+}
+
 async function verifyOutageRedesign(page) {
     const nodeId = "40000000-0000-0000-0000-000000000001";
     const events = Array.from({ length: 26 }, (_, index) => ({
@@ -605,6 +632,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_PUBLIC_PREVIEW_ONLY === "1") {
+            await verifyPublicPreviewRedesign(page);
+            console.log("Public status preview browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_OUTAGE_REDESIGN_ONLY === "1") {
             await verifyOutageRedesign(page);
             console.log("Outage redesign browser checks passed.");

@@ -171,6 +171,9 @@ or when their refresh fails.
 Owner health checks require an explicit Pass or Fail selection, retain other
 unsent responses after one is submitted, and warn before navigation discards
 them. Authorization denial clears retained request details.
+The internal public-status preview offers refresh, labels retained data stale
+after a transient failure, and clears it on authorization denial; it remains
+an authenticated preview rather than the public static site.
 
 Keep old links working through safe aliases/redirects. Notification links
 must require sign-in and reauthorize the target after sign-in; do not
