@@ -344,10 +344,10 @@ measurement. Verification passed: the full solution builds with zero warnings;
 33 inventory/worker tests pass and the Mailpit-only test is skipped without
 `MAILPIT_SMTP_HOST`; a fresh database applied migrations through `016`, the
 `016` script reran idempotently on fresh and upgraded databases, and EF reports
-no pending model changes. The already-running API on `127.0.0.1:5187` predates
-this UI change and still serves its old client (the preview URL returned
-Not Found); it was not restarted to avoid disrupting the existing process.
-Recheck the app preview after restarting the API.
+no pending model changes. A subsequent browser check against a fresh isolated
+API/Web host and a disposable fictional database verified authenticated preview
+rendering, anonymous API denial, public-only data, and an automated
+accessibility scan. This does not replace manual accessibility review.
 
 ### 8. Operational views and usability
 
@@ -379,17 +379,17 @@ visibility, Reference-field sanitization, and authorized/expired mute state.
 The full inventory suite passed serially against a fresh database: 35 passed,
 one Mailpit-dependent test skipped because `MAILPIT_SMTP_HOST` was not set.
 The complete solution build passed with zero warnings and errors; JavaScript
-syntax and `git diff --check` passed.
+syntax and `git diff --check` passed. The browser smoke workflow also passed
+against an isolated fresh API/Web host and disposable fictional database,
+including accessibility automation, mobile reflow, API error recovery,
+visibility resynchronization, polling, and CSV initiation.
 
 **Remaining gates:** Task 8 is not complete. Dedicated `/catalogue`,
 `/integrations`, and `/outages/calendar` routes; governance-attestation links;
 the full campus-wide Cytoscape/Dagre map; and the complete six-lane flow and
-network/request lens remain outstanding. The browser smoke script covers
-accessibility automation, mobile reflow, API error recovery, visibility
-resynchronization, polling, and CSV initiation, but could not be run: the
-existing API on `127.0.0.1:5187` predates these changes and was not restarted
-to avoid disrupting it. Run the browser workflow against a fresh API/Web host
-and complete manual accessibility review before closing this task.
+network/request lens remain outstanding. Complete manual accessibility review
+and the remaining representative-persona workflow verification before closing
+this task.
 
 ### 9. Production identity and integration boundary
 
