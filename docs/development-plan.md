@@ -419,6 +419,11 @@ selected node; invisible endpoints remain excluded. Operational details and
 graph data are cleared on access demotion or authorization expiry. Two
 focused PostgreSQL tests, the full isolated browser workflow (including graph
 accessibility and access changes), and the solution build passed.
+The Linux browser workflow can also run through
+`tests/run-inventory-container-smoke.sh` with a network-disabled PostgreSQL 16
+container and private Unix socket. The complete workflow passed in that
+configuration; an intentional browser-launch failure also confirmed cleanup
+of its test container and temporary files.
 
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
 need their full specified columns, profile-specific filters, and profile presentation;
