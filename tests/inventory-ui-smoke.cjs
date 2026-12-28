@@ -6,6 +6,47 @@ const launchOptions = process.env.ACCORD_BROWSER_PATH
     ? { executablePath: process.env.ACCORD_BROWSER_PATH }
     : { channel: process.env.ACCORD_BROWSER_CHANNEL || "msedge" };
 
+async function verifyOperationalIncidentTimeline(page) {
+    const selected = "40000000-0000-0000-0000-000000000001";
+    const selectedImpact = { id: selected, name: "Demo restricted application", nodeKind: "UserApplication",
+        impactStatus: "Degraded", isDirectlyAffected: false };
+    const event = (id, title, affectedNodes, updates) => ({
+        id, title, description: null, type: "Unplanned", severity: "Minor", frequency: "Rare",
+        status: "Active", startsAt: "2025-01-01T10:00:00Z", endsAt: null,
+        createdAt: "2025-01-01T10:00:00Z", resolvedAt: null, rowVersion: 1, affectedNodes, updates
+    });
+    const events = [
+        event("70000000-0000-0000-0000-000000000001", "Fictional network incident",
+            [selectedImpact, { id: "70000000-0000-0000-0000-000000000003", name: "Visible direct service",
+                nodeKind: "BusinessService", impactStatus: "Outage", isDirectlyAffected: true }],
+            [{ id: "70000000-0000-0000-0000-000000000004", message: "Later update", createdAt: "2025-01-01T12:00:00Z", createdBy: "Responder" },
+                { id: "70000000-0000-0000-0000-000000000005", message: "Earlier update", createdAt: "2025-01-01T11:00:00Z", createdBy: "Responder" }]),
+        event("70000000-0000-0000-0000-000000000002", "Fictional incident without updates", [selectedImpact], [])
+    ];
+    await page.route("**/api/v1/outages", route => route.fulfill({ status: 200, json: events }));
+    await page.goto("http://127.0.0.1:5187/operations");
+    await page.locator("#triage").getByRole("button", { name: "Demo restricted application", exact: true }).click();
+    const details = page.locator("#service-details");
+    await details.locator("summary").filter({ hasText: "Impact and contact details" }).click();
+    await details.getByText("Incident impact snapshot: Degraded", { exact: false }).first().waitFor();
+    assert.ok(await details.getByText("Current service status may differ.", { exact: false }).count() > 0);
+    await details.getByText("Directly affected visible records are not necessarily confirmed root causes.").first().waitFor();
+    await details.getByText("Visible direct service", { exact: true }).waitFor();
+    await details.getByText("No directly affected records are visible.").waitFor();
+    const updates = details.getByText("Incident updates for Fictional network incident", { exact: true }).locator("..");
+    await updates.locator("summary").click();
+    const updateText = await updates.locator("li").allTextContents();
+    assert.match(updateText[0], /Earlier update/);
+    assert.match(updateText[1], /Later update/);
+    const empty = details.getByText("Incident updates for Fictional incident without updates", { exact: true }).locator("..");
+    await empty.locator("summary").click();
+    await empty.getByText("No incident updates are available.").waitFor();
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    await page.unroute("**/api/v1/outages");
+}
+
 async function verifyTechnologyProfile(page) {
     const name = `Technology UI ${Date.now()}`;
     await page.locator("#new-name").fill(name);
@@ -36,11 +77,17 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        if (process.env.ACCORD_INCIDENT_TIMELINE_ONLY === "1") {
+            await verifyOperationalIncidentTimeline(page);
+            console.log("Operational incident timeline browser checks passed.");
+            return;
+        }
         await verifyTechnologyProfile(page);
         if (process.env.ACCORD_TECHNOLOGY_PROFILE_ONLY === "1") {
             console.log("Technology profile browser checks passed.");
             return;
         }
+        await verifyOperationalIncidentTimeline(page);
         await page.goto("http://127.0.0.1:5187/operations");
         await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
         await page.getByRole("heading", { name: "My dashboard" }).waitFor();

@@ -189,16 +189,53 @@ else
                     }
                     @if (causes.Count == 0)
                     {
-                        <p>No active or scheduled incident currently lists this service as impacted.</p>
+                        <p>No visible active or scheduled incident currently lists this service as impacted.</p>
                     }
                     else
                     {
-                        <ul>
+                        <ol>
                             @foreach (var outage in causes)
                             {
-                                <li><a href="#outage-@outage.Id">@outage.Title</a> (@outage.Status)</li>
+                                var impact = outage.AffectedNodes.First(node => node.Id == _selectedService.Id);
+                                var directNodes = outage.AffectedNodes.Where(node => node.IsDirectlyAffected).ToList();
+                                <li>
+                                    <a href="#outage-@outage.Id">@outage.Title</a> (@outage.Status)
+                                    <p>Incident impact snapshot: @StatusText(impact.ImpactStatus)
+                                        — @(impact.IsDirectlyAffected ? "directly affected" : "propagated impact").
+                                        Current service status may differ.</p>
+                                    <p>Directly affected visible records are not necessarily confirmed root causes.</p>
+                                    @if (directNodes.Count == 0)
+                                    {
+                                        <p>No directly affected records are visible.</p>
+                                    }
+                                    else
+                                    {
+                                        <ul>
+                                            @foreach (var node in directNodes)
+                                            {
+                                                <li>@node.Name</li>
+                                            }
+                                        </ul>
+                                    }
+                                    <details>
+                                        <summary>Incident updates for @outage.Title</summary>
+                                        @if (outage.Updates.Count == 0)
+                                        {
+                                            <p>No incident updates are available.</p>
+                                        }
+                                        else
+                                        {
+                                            <ol>
+                                                @foreach (var update in outage.Updates.OrderBy(update => update.CreatedAt))
+                                                {
+                                                    <li>@update.CreatedAt.ToLocalTime().ToString("g") — @update.CreatedBy: @update.Message</li>
+                                                }
+                                            </ol>
+                                        }
+                                    </details>
+                                </li>
                             }
-                        </ul>
+                        </ol>
                     }
                 </details>
                 @if (_selectedService.NodeKind == "AutomatedProcess" && _selectedDetails?.Profile?.Integration is { } integration)
@@ -274,6 +311,7 @@ else
                         }
                         <details>
                             <summary>Impact and contact details (@outage.AffectedNodes.Count affected services)</summary>
+                            <p>These are incident impact snapshots; current service statuses may differ.</p>
                             @if (outage.AffectedNodes.Count == 0)
                             {
                                 <p>No currently visible affected services.</p>

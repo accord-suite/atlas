@@ -67,6 +67,10 @@ focused dependency diagram for the selected service. The API projection
 includes contact, alias, routing, and direct-status details only when the
 caller has Read access; Reference-only results retain the existing sanitized
 name, kind, and effective status.
+Service-desk details show authorized related-incident updates and distinguish
+recorded impact snapshots from current status. Directly affected records are
+not presented as confirmed root causes. Health-check responses remain limited
+to the incident-management roles supported by the API.
 The focused diagram groups direct visible dependencies into six business,
 application/process, hosted-service, and compute/OS lanes, plus an
 unclassified technology group when needed. Technology classification is
