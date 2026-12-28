@@ -457,9 +457,23 @@ recovery and support fields and the integration assessment score. The
 containerized browser workflow verified these details and the existing
 Reference-only restrictions; the solution build passed.
 
+A dedicated `/dependencies` view now provides a Cytoscape/Dagre map and
+synchronized keyboard-accessible tables for dependency and network/request
+relationships. Its server-authorized snapshot is explicitly partial above
+500 visible nodes or 2,000 visible edges; the diagram falls back to tables
+above 150 displayed nodes or 400 displayed edges. Relationship metadata is
+redacted when either endpoint is Reference-only. Five focused PostgreSQL
+tests covered authorization, revocation, redaction, and both snapshot limits.
+The focused browser checks covered both diagram limits, graph/table selection,
+visibility refresh, accessibility automation, mobile reflow, load failure,
+and authorization expiry; the complete inventory browser workflow and
+solution build also passed. A PostgreSQL container startup failed during one
+attempt; the runner now checks for an exited container and bounds readiness
+checks, and the focused run passed afterward.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links,
-the full campus-wide Cytoscape/Dagre map,
-complete six-lane flow, and a visual network/request lens remain outstanding. Complete
+an unbounded or paginated campus-wide map, and complete six-lane flow remain
+outstanding; encryption metadata is not modeled. Complete
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
 
