@@ -157,6 +157,11 @@ persona switcher to development.
 | Governance / attestations | `/governance`, `/attestations/{campaignId}` | Planned; do not create dead navigation or invented counts. |
 | Administration / import | `/admin`, `/admin/import` | Planned and subject to scope, API and authorization. |
 
+Catalogue and integration filters use a responsive layout, and their
+authorized results are paged in the browser in groups of 20. Selecting a
+record moves focus to its details; these pages do not implement server-side
+pagination.
+
 Keep old links working through safe aliases/redirects. Notification links
 must require sign-in and reauthorize the target after sign-in; do not
 automatically execute an action from a link.

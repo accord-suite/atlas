@@ -72,6 +72,7 @@ th { background: #edf2f8; }
 .graph-node-status { fill: #334155; font-size: 12px; }
 .map-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
 .map-node-select { position: relative; }
+.directory-details-button { position: relative; }
 .dependency-map-canvas { box-sizing: border-box; width: 100%; height: 32rem; overflow: hidden; border: 1px solid #728ca2; background: #f8fafc; }
 .accord-status { font-weight: 700; }
 .accord-status.operational { color: #14532d; }

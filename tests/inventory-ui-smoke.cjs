@@ -308,6 +308,35 @@ async function verifyDependencyTerminology(page) {
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
 
+async function verifyDirectoryRedesign(page) {
+    const records = ["UserApplication", "AutomatedProcess"].flatMap((nodeKind, kind) =>
+        Array.from({ length: 26 }, (_, index) => ({
+            id: `90000000-0000-0000-000${kind}-0000000000${String(index).padStart(2, "0")}`,
+            name: `Example ${String(index).padStart(2, "0")}`, nodeKind, effectiveStatus: "Healthy"
+        })));
+    await page.route("**/api/v1/nodes/directory", route => route.fulfill({ status: 200, json: records }));
+    for (const [path, title] of [["catalogue", "Application catalogue"], ["integrations", "Integrations"]]) {
+        await page.goto(`http://127.0.0.1:5187/${path}`);
+        await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
+        await page.getByRole("navigation", { name: `${title} pages` }).getByRole("button", { name: "Next" }).click();
+        await page.getByText("Showing 21–26 of 26 visible records.").waitFor();
+        await page.getByLabel("Search by name, status, or authorized alias").fill("Example 01");
+        await page.getByText("Showing 1–1 of 1 visible records.").waitFor();
+        await page.getByRole("button", { name: "View details for Example 01" }).click();
+        await page.getByText("Profile details are not available at your current access level.").waitFor();
+        await page.waitForFunction(() => document.activeElement === document.querySelector("#directory-detail"), null, { timeout: 5000 });
+        await page.setViewportSize({ width: 320, height: 800 });
+        await page.goto(`http://127.0.0.1:5187/${path}`);
+        await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        const accessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(accessibility.violations.map(item => item.id), []);
+        await page.setViewportSize({ width: 1280, height: 720 });
+    }
+    await page.unroute("**/api/v1/nodes/directory");
+}
+
 async function verifyInventoryRedesign(page) {
     const records = Array.from({ length: 26 }, (_, index) => ({
         id: `90000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
@@ -464,6 +493,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_DIRECTORY_REDESIGN_ONLY === "1") {
+            await verifyDirectoryRedesign(page);
+            console.log("Directory redesign browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_INVENTORY_REDESIGN_ONLY === "1") {
             await verifyInventoryRedesign(page);
             console.log("Inventory redesign browser checks passed.");

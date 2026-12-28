@@ -25,61 +25,79 @@ else if (_lastUpdated is not null)
 {
     <section aria-labelledby="directory-heading">
         <h2 id="directory-heading">Visible @Title</h2>
+        <div class="inventory-filters">
+        <div>
         <label for="directory-search">Search by name, status, or authorized alias</label>
-        <input id="directory-search" type="search" @bind="_search" @bind:event="oninput" />
+        <input id="directory-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        </div><div>
         <label for="directory-status">Filter by effective status</label>
-        <select id="directory-status" @bind="_statusFilter">
+        <select id="directory-status" @bind="_statusFilter" @bind:after="ResetPage">
             <option value="">All statuses</option>
             <option value="Operational">Operational</option>
             <option value="Degraded">Degraded</option>
             <option value="Outage">Outage</option>
             <option value="Unknown">Unknown</option>
         </select>
+        </div>
         @if (IsCatalogue)
         {
+            <div>
             <label for="directory-target-state">Filter by target state</label>
-            <input id="directory-target-state" type="search" @bind="_targetStateFilter" @bind:event="oninput" />
+            <input id="directory-target-state" type="search" @bind="_targetStateFilter" @bind:event="oninput" @bind:after="ResetPage" />
+            </div><div>
             <label for="directory-vendor">Filter by vendor</label>
-            <input id="directory-vendor" type="search" @bind="_vendorFilter" @bind:event="oninput" />
+            <input id="directory-vendor" type="search" @bind="_vendorFilter" @bind:event="oninput" @bind:after="ResetPage" />
+            </div><div>
             <label for="directory-waf">Filter by WAF status</label>
-            <select id="directory-waf" @bind="_wafFilter">
+            <select id="directory-waf" @bind="_wafFilter" @bind:after="ResetPage">
                 <option value="">All WAF statuses</option>
                 <option value="yes">Enabled</option>
                 <option value="no">Not enabled</option>
                 <option value="unrecorded">Not recorded</option>
             </select>
+            </div><div>
             <label for="directory-internet">Filter by internet-facing status</label>
-            <select id="directory-internet" @bind="_internetFilter">
+            <select id="directory-internet" @bind="_internetFilter" @bind:after="ResetPage">
                 <option value="">All internet-facing statuses</option>
                 <option value="yes">Yes</option>
                 <option value="no">No</option>
                 <option value="unrecorded">Not recorded</option>
             </select>
+            </div>
         }
         else
         {
+            <div>
             <label for="directory-interface">Filter by interface type</label>
-            <input id="directory-interface" type="search" @bind="_interfaceFilter" @bind:event="oninput" />
+            <input id="directory-interface" type="search" @bind="_interfaceFilter" @bind:event="oninput" @bind:after="ResetPage" />
+            </div><div>
             <label for="directory-direction">Filter by direction</label>
-            <input id="directory-direction" type="search" @bind="_directionFilter" @bind:event="oninput" />
+            <input id="directory-direction" type="search" @bind="_directionFilter" @bind:event="oninput" @bind:after="ResetPage" />
+            </div>
         }
+        <div>
         <label for="directory-sort">Sort by</label>
-        <select id="directory-sort" @bind="_sort">
+        <select id="directory-sort" @bind="_sort" @bind:after="ResetPage">
             <option value="name">Name</option>
             <option value="status">Effective status</option>
         </select>
+        </div><div>
         <label for="directory-order">Sort order</label>
-        <select id="directory-order" @bind="_sortOrder">
+        <select id="directory-order" @bind="_sortOrder" @bind:after="ResetPage">
             <option value="ascending">Ascending</option>
             <option value="descending">Descending</option>
         </select>
+        </div>
+        </div>
         <button class="secondary" @onclick="ResetFilters">Reset filters</button>
-        @if (FilteredItems.Count == 0)
+        @{ var filtered = FilteredItems; var page = Math.Min(_page, Math.Max(0, (filtered.Count - 1) / PageSize)); }
+        @if (filtered.Count == 0)
         {
-            <p>@(!HasFilters ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the current filters.")</p>
+            <p role="status">@(!HasFilters ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the current filters.")</p>
         }
         else
         {
+            <p role="status">Showing @(page * PageSize + 1)–@Math.Min((page + 1) * PageSize, filtered.Count) of @filtered.Count visible records.</p>
             <div class="table-container" role="region" aria-label="@Title results" tabindex="0">
                 <table>
                     <thead><tr>
@@ -97,7 +115,7 @@ else if (_lastUpdated is not null)
                         <th scope="col">Action</th>
                     </tr></thead>
                     <tbody>
-                        @foreach (var item in FilteredItems)
+                        @foreach (var item in filtered.Skip(page * PageSize).Take(PageSize))
                         {
                             <tr>
                                 <td>@item.Name</td>
@@ -121,19 +139,24 @@ else if (_lastUpdated is not null)
                                     <td>@FieldText(item, item.Integration?.DataFormat)</td>
                                     <td>@FieldText(item, item.Integration?.SlaWindow)</td>
                                 }
-                                <td><button class="link-button" @onclick="() => SelectAsync(item.Id)">View details<span class="visually-hidden"> for @item.Name</span></button></td>
+                                <td><button class="link-button directory-details-button" @onclick="() => SelectFromListAsync(item.Id)">View details<span class="visually-hidden"> for @item.Name</span></button></td>
                             </tr>
                         }
                     </tbody>
                 </table>
             </div>
+            <nav class="inventory-pagination" aria-label="@($"{Title} pages")">
+                <button class="secondary" @onclick="() => _page = page - 1" disabled="@(page == 0)">Previous</button>
+                <span>Page @(page + 1) of @((filtered.Count + PageSize - 1) / PageSize)</span>
+                <button class="secondary" @onclick="() => _page = page + 1" disabled="@((page + 1) * PageSize >= filtered.Count)">Next</button>
+            </nav>
         }
     </section>
 }
 @if (_selected is not null)
 {
     <section aria-labelledby="directory-detail">
-        <h2 id="directory-detail">@_selected.Name</h2>
+        <h2 id="directory-detail" tabindex="-1" @ref="_detailHeading">@_selected.Name</h2>
         @if (_detailLoading)
         {
             <p role="status">Loading details...</p>
@@ -203,6 +226,10 @@ else if (_lastUpdated is not null)
     private string _sortOrder = "ascending";
     private string? _error, _detailError;
     private bool _loading, _detailLoading, _hidden, _disposed;
+    private bool _focusDetails;
+    private ElementReference _detailHeading;
+    private int _page;
+    private const int PageSize = 20;
     private long _selectionVersion;
     private DateTimeOffset? _lastUpdated;
     private readonly CancellationTokenSource _cancellation = new();
@@ -260,13 +287,22 @@ else if (_lastUpdated is not null)
     {
         _search = _statusFilter = _wafFilter = _internetFilter = "";
         _targetStateFilter = _vendorFilter = _interfaceFilter = _directionFilter = "";
+        ResetPage();
     }
+    private void ResetPage() => _page = 0;
 
-    protected override Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return Task.CompletedTask;
-        _visibilityInitialization = InitializeVisibilityAsync();
-        return _visibilityInitialization;
+        if (_focusDetails && _selected is not null)
+        {
+            _focusDetails = false;
+            await _detailHeading.FocusAsync();
+        }
+        if (firstRender)
+        {
+            _visibilityInitialization = InitializeVisibilityAsync();
+            await _visibilityInitialization;
+        }
     }
 
     private async Task InitializeVisibilityAsync()
@@ -371,9 +407,16 @@ else if (_lastUpdated is not null)
                 _detailError = result.Detail ?? $"Unable to load details (HTTP {(int)result.StatusCode}).";
             else _details = result.Value.Details;
         }
+
         catch (HttpRequestException) { if (version == _selectionVersion) _detailError = "Unable to connect to the Accord API."; }
         catch (JsonException) { if (version == _selectionVersion) _detailError = "The Accord API returned an unexpected response."; }
         finally { if (version == _selectionVersion) _detailLoading = false; }
+    }
+
+    private Task SelectFromListAsync(Guid id)
+    {
+        _focusDetails = true;
+        return SelectAsync(id);
     }
 
     private static string BoolText(bool? value) => value switch { true => "Yes", false => "No", null => "Not recorded" };
