@@ -397,13 +397,19 @@ accessibility checks. The solution build passed with zero warnings and errors
 using `-p:EnableSourceControlManagerQueries=false`: the SDK's SourceLink task
 rejects this checkout's SHA-256 Git revision when that option is omitted.
 
+A dedicated `/outages/calendar` route now renders authorized outages in a
+monthly grid and chronological list, with local time-zone information,
+visible-tab polling, and explicit handling of missing end times. It does not
+claim to check the unavailable academic calendar. The isolated browser suite
+passed calendar overlap, month navigation, access expiry, transient failure,
+mobile reflow, and automated accessibility checks; the solution build passed.
+
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
 need their full specified columns, filters, sorting, and profile presentation;
-the dedicated `/outages/calendar` route, governance-attestation links, full
-campus-wide Cytoscape/Dagre map, complete six-lane flow, and network/request
-lens remain outstanding. Complete manual accessibility review and the
-remaining representative-persona workflow verification before closing this
-task.
+governance-attestation links, the full campus-wide Cytoscape/Dagre map,
+complete six-lane flow, and network/request lens remain outstanding. Complete
+manual accessibility review and the remaining representative-persona
+workflow verification before closing this task.
 
 ### 9. Production identity and integration boundary
 
