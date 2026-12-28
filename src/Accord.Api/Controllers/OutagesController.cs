@@ -69,7 +69,7 @@ public class OutagesController(InventoryIncidentService incidents) : ControllerB
         Map(await incidents.CreateHealthChecksAsync(User, id, request, cancellationToken));
 
     [HttpGet("{id:guid}/health-check-requests")]
-    [Authorize(Roles = "SystemAdmin,IncidentAdmin")]
+    [Authorize(Roles = "SystemAdmin,IncidentAdmin,ServiceDesk")]
     public async Task<IActionResult> GetHealthChecks(Guid id, CancellationToken cancellationToken)
     {
         var result = await incidents.GetHealthChecksAsync(User, id, cancellationToken);

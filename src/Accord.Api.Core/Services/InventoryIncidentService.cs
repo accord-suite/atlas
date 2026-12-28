@@ -409,7 +409,9 @@ public class InventoryIncidentService(
     public virtual async Task<IReadOnlyList<OutageHealthCheckRequestResponse>?> GetHealthChecksAsync(
         ClaimsPrincipal principal, Guid outageId, CancellationToken cancellationToken)
     {
-        if (!await CanManageAsync(principal, cancellationToken)) return null;
+        if (await authorization.ResolveUserIdAsync(principal, cancellationToken) is null ||
+            !(principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") || principal.IsInRole("ServiceDesk")))
+            return null;
         var outage = await db.Outages.AsNoTracking().SingleOrDefaultAsync(item => item.Id == outageId, cancellationToken);
         if (outage is null || !await CanReadAllComponentsAsync(principal, outageId, cancellationToken)) return null;
         var requests = await (from request in db.OutageHealthCheckRequests.AsNoTracking()
@@ -420,6 +422,8 @@ public class InventoryIncidentService(
         var result = new List<OutageHealthCheckRequestResponse>();
         foreach (var item in requests)
         {
+            if (await authorization.GetAccessAsync(principal, item.Node.Id, cancellationToken) is not NodeAccessLevel access ||
+                access < NodeAccessLevel.Read) continue;
             var responses = await (from response in db.OutageHealthCheckResponses.AsNoTracking()
                                    join user in db.Users.AsNoTracking() on response.RespondedByUserId equals user.Id
                                    where response.RequestId == item.Request.Id

@@ -233,6 +233,54 @@ else
                                             </ol>
                                         }
                                     </details>
+                                    <details>
+                                        <summary>Health-check responses for @outage.Title</summary>
+                                        <p>Responses are available to authorized incident and service-desk staff.</p>
+                                        <button class="secondary" @onclick="() => LoadIncidentResponsesAsync(outage.Id)"
+                                                disabled="@_incidentResponseLoading.Contains(outage.Id)">
+                                            @(_incidentResponses.ContainsKey(outage.Id) ? "Refresh health-check responses" : "Load health-check responses")
+                                        </button>
+                                        @if (_incidentResponseLoading.Contains(outage.Id))
+                                        {
+                                            <p role="status">Loading health-check responses...</p>
+                                        }
+                                        @if (_incidentResponseErrors.TryGetValue(outage.Id, out var responseError))
+                                        {
+                                            <p role="alert" class="error">@responseError
+                                                @if (_incidentResponses.ContainsKey(outage.Id)) { <span>Previously loaded responses may be stale.</span> }
+                                            </p>
+                                        }
+                                        @if (_incidentResponses.TryGetValue(outage.Id, out var responses))
+                                        {
+                                            @if (responses.Count == 0)
+                                            {
+                                                <p>No visible health-check requests are recorded.</p>
+                                            }
+                                            else
+                                            {
+                                                <ul>
+                                                    @foreach (var response in responses)
+                                                    {
+                                                        <li>
+                                                            @response.NodeName — @(response.Result switch { 1 => "Pass", 2 => "Fail", null => "Pending", _ => "Unknown" })
+                                                            @if (response.RespondedBy is not null)
+                                                            {
+                                                                <span> — @response.RespondedBy</span>
+                                                            }
+                                                            @if (response.RespondedAt is DateTimeOffset respondedAt)
+                                                            {
+                                                                <span> — @respondedAt.ToLocalTime().ToString("g")</span>
+                                                            }
+                                                            @if (!string.IsNullOrWhiteSpace(response.Comments))
+                                                            {
+                                                                <span>: @response.Comments</span>
+                                                            }
+                                                        </li>
+                                                    }
+                                                </ul>
+                                            }
+                                        }
+                                    </details>
                                 </li>
                             }
                         </ol>

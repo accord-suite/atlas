@@ -23,6 +23,31 @@ async function verifyOperationalIncidentTimeline(page) {
                 { id: "70000000-0000-0000-0000-000000000005", message: "Earlier update", createdAt: "2025-01-01T11:00:00Z", createdBy: "Responder" }]),
         event("70000000-0000-0000-0000-000000000002", "Fictional incident without updates", [selectedImpact], [])
     ];
+    const requestPath = `/api/v1/outages/${events[0].id}/health-check-requests`;
+    for (const [persona, expected] of [["desk", 404], ["partner", 403]]) {
+        const roleContext = await page.context().browser().newContext();
+        try {
+            const signIn = await roleContext.request.post("http://127.0.0.1:5187/api/demo/session", {
+                headers: { Origin: "http://127.0.0.1:5187" }, data: { personaId: persona }
+            });
+            assert.equal(signIn.status(), 200);
+            assert.equal((await roleContext.request.get(`http://127.0.0.1:5187${requestPath}`)).status(), expected);
+        } finally {
+            await roleContext.close();
+        }
+    }
+    let responseFailure = 0;
+    await page.route(`**${requestPath}`, route => responseFailure
+        ? route.fulfill({ status: responseFailure })
+        : route.fulfill({ status: 200, json: [
+            { id: "80000000-0000-0000-0000-000000000001", outageId: events[0].id, outageTitle: events[0].title,
+                nodeId: selected, nodeName: "Demo restricted application", requestedAt: "2025-01-01T10:00:00Z",
+                result: 2, comments: "Recovery still failing", rowVersion: 1, respondedBy: "Owner",
+                respondedAt: "2025-01-01T11:00:00Z" },
+            { id: "80000000-0000-0000-0000-000000000002", outageId: events[0].id, outageTitle: events[0].title,
+                nodeId: selected, nodeName: "Demo restricted application", requestedAt: "2025-01-01T10:00:00Z",
+                result: null, comments: null, rowVersion: null }
+        ] }));
     await page.route("**/api/v1/outages", route => route.fulfill({ status: 200, json: events }));
     await page.goto("http://127.0.0.1:5187/operations");
     await page.locator("#triage").getByRole("button", { name: "Demo restricted application", exact: true }).click();
@@ -41,10 +66,33 @@ async function verifyOperationalIncidentTimeline(page) {
     const empty = details.getByText("Incident updates for Fictional incident without updates", { exact: true }).locator("..");
     await empty.locator("summary").click();
     await empty.getByText("No incident updates are available.").waitFor();
+    const health = details.getByText("Health-check responses for Fictional network incident", { exact: true }).locator("..");
+    await health.locator("summary").click();
+    await health.getByRole("button", { name: "Load health-check responses" }).click();
+    await health.getByText("Recovery still failing", { exact: false }).waitFor();
+    await health.getByText("Pending", { exact: false }).waitFor();
+    responseFailure = 503;
+    await health.getByRole("button", { name: "Refresh health-check responses" }).click();
+    await health.getByText("Previously loaded responses may be stale.").waitFor();
+    responseFailure = 403;
+    await health.getByRole("button", { name: "Refresh health-check responses" }).click();
+    await health.getByRole("alert").waitFor();
+    assert.equal(await health.getByText("Recovery still failing", { exact: false }).count(), 0);
+    responseFailure = 0;
+    await health.getByRole("button", { name: "Load health-check responses" }).click();
+    await health.getByText("Recovery still failing", { exact: false }).waitFor();
+    responseFailure = 403;
+    const refresh = page.waitForResponse(response => new URL(response.url()).pathname === requestPath && response.status() === 403);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await refresh;
+    await health.getByRole("alert").waitFor();
+    assert.equal(await health.getByText("Recovery still failing", { exact: false }).count(), 0,
+        "visibility refresh must clear health checks when access is revoked");
     const accessibility = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
     await page.unroute("**/api/v1/outages");
+    await page.unroute(`**${requestPath}`);
 }
 
 async function verifyTechnologyProfile(page) {

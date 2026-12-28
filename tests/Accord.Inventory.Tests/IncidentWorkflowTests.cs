@@ -163,12 +163,14 @@ public sealed class IncidentWorkflowTests
         var adminSubject = Guid.NewGuid().ToString();
         var ownerSubject = Guid.NewGuid().ToString();
         var outsiderSubject = Guid.NewGuid().ToString();
+        var deskSubject = Guid.NewGuid().ToString();
         var org = new OrgUnit { Name = $"Health check {Guid.NewGuid():N}" };
         var admin = new User { DisplayName = "Incident administrator", ExternalSubjectId = adminSubject };
         var owner = new User { DisplayName = "Service owner", ExternalSubjectId = ownerSubject };
         var outsider = new User { DisplayName = "Other user", ExternalSubjectId = outsiderSubject };
+        var desk = new User { DisplayName = "Service desk", ExternalSubjectId = deskSubject };
         var node = NewNode(org.Id, "Maintenance target");
-        db.AddRange(org, admin, owner, outsider, node, new NodeOwner
+        db.AddRange(org, admin, owner, outsider, desk, node, new NodeOwner
         {
             NodeId = node.Id, UserId = owner.Id, OwnerType = NodeOwnerType.Technical
         });
@@ -208,6 +210,14 @@ public sealed class IncidentWorkflowTests
         var recordedResponse = Assert.Single(recordedResponses!);
         Assert.Equal((short)HealthCheckResult.Fail, recordedResponse.Result);
         Assert.Equal("Service owner", recordedResponse.RespondedBy);
+        var deskPrincipal = Principal(deskSubject, "ServiceDesk");
+        var deskResponse = Assert.Single((await incidents.GetHealthChecksAsync(deskPrincipal, result.Id.Value, default))!);
+        Assert.Equal((short)HealthCheckResult.Fail, deskResponse.Result);
+        Assert.Equal("Service remains unavailable.", deskResponse.Comments);
+        Assert.Null(await incidents.GetHealthChecksAsync(ownerPrincipal, result.Id.Value, default));
+        Assert.Null(await incidents.GetHealthChecksAsync(Principal(Guid.NewGuid().ToString(), "ServiceDesk"), result.Id.Value, default));
+        Assert.Equal(InventoryResultCode.Forbidden,
+            (await incidents.CreateHealthChecksAsync(deskPrincipal, result.Id.Value, new([node.Id]), default)).Code);
 
         var conflicts = await incidents.PreviewMaintenanceAsync(Principal(outsiderSubject),
             new([node.Id], startsAt.AddMinutes(30), startsAt.AddHours(2)), default);

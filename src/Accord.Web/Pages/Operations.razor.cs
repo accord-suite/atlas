@@ -24,6 +24,9 @@ public partial class Operations
     private readonly Dictionary<Guid, string> _muteErrors = [];
     private readonly HashSet<Guid> _muteLoading = [];
     private readonly HashSet<Guid> _muteBusy = [];
+    private readonly Dictionary<Guid, List<OutageHealthCheckRequestResponse>> _incidentResponses = [];
+    private readonly Dictionary<Guid, string> _incidentResponseErrors = [];
+    private readonly HashSet<Guid> _incidentResponseLoading = [];
     private readonly HashSet<string> _expandedGraphLayers = [];
     private Guid? _hoveredGraphNode;
     private const int GraphLaneLimit = 6;
@@ -161,6 +164,8 @@ public partial class Operations
                 _vendors = [];
                 _muteStates.Clear();
                 _muteErrors.Clear();
+                _incidentResponses.Clear();
+                _incidentResponseErrors.Clear();
                 _selectedService = null;
                 ClearSelectedDetails();
                 _lastUpdated = null;
@@ -173,7 +178,23 @@ public partial class Operations
             else errors.Add($"My services: {ownedTask.Result.Detail ?? "unable to load owned services"}");
 
             if (outagesTask.Result.IsSuccess && outagesTask.Result.Value is not null)
+            {
                 _outages = outagesTask.Result.Value;
+                var relevant = _selectedService is null ? [] : RelatedIncidents(_selectedService.Id).Select(item => item.Id).ToHashSet();
+                foreach (var id in _incidentResponses.Keys.Where(id => !relevant.Contains(id)).ToArray())
+                    _incidentResponses.Remove(id);
+                foreach (var id in _incidentResponseErrors.Keys.Where(id => !relevant.Contains(id)).ToArray())
+                    _incidentResponseErrors.Remove(id);
+                var responseIds = _incidentResponses.Keys.ToArray();
+                await Task.WhenAll(responseIds.Select(LoadIncidentResponsesAsync));
+            }
+            else if (outagesTask.Result.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            {
+                _outages = [];
+                _incidentResponses.Clear();
+                _incidentResponseErrors.Clear();
+                errors.Add($"Outages: {outagesTask.Result.Detail ?? "access is no longer available"}");
+            }
             else errors.Add($"Outages: {outagesTask.Result.Detail ?? "unable to load outage data"}");
 
             if (checksTask.Result.IsSuccess && checksTask.Result.Value is not null)
@@ -223,6 +244,8 @@ public partial class Operations
     {
         var selected = _selectedService;
         _hoveredGraphNode = null;
+        _incidentResponses.Clear();
+        _incidentResponseErrors.Clear();
         var version = ++_selectionVersion;
         _selectedDetails = null;
         _dependencies = [];
@@ -285,6 +308,8 @@ public partial class Operations
         _dependencies = [];
         _expandedGraphLayers.Clear();
         _hoveredGraphNode = null;
+        _incidentResponses.Clear();
+        _incidentResponseErrors.Clear();
         _detailError = null;
         _graphError = null;
         _detailLoading = false;
@@ -295,6 +320,36 @@ public partial class Operations
         _outages.Where(outage => (outage.Status is "Active" or "Scheduled") &&
             outage.AffectedNodes.Any(node => node.Id == serviceId))
             .OrderBy(outage => outage.StartsAt).ToList();
+
+    private async Task LoadIncidentResponsesAsync(Guid outageId)
+    {
+        if (!_incidentResponseLoading.Add(outageId)) return;
+        var version = _selectionVersion;
+        _incidentResponseErrors.Remove(outageId);
+        try
+        {
+            var response = await Api.GetHealthChecksAsync(outageId);
+            if (_disposed || version != _selectionVersion || _selectedService is null ||
+                RelatedIncidents(_selectedService.Id).All(outage => outage.Id != outageId)) return;
+            if (response.IsSuccess && response.Value is not null)
+                _incidentResponses[outageId] = response.Value;
+            else
+            {
+                if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
+                    _incidentResponses.Remove(outageId);
+                _incidentResponseErrors[outageId] = response.Detail ?? "Health-check responses are unavailable or could not be loaded.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            if (version == _selectionVersion) _incidentResponseErrors[outageId] = "Unable to connect to the Accord API.";
+        }
+        catch (JsonException)
+        {
+            if (version == _selectionVersion) _incidentResponseErrors[outageId] = "The Accord API returned an unexpected health-check response.";
+        }
+        finally { _incidentResponseLoading.Remove(outageId); }
+    }
 
     private async Task LoadOutageMuteAsync(Guid outageId)
     {

@@ -45,3 +45,4 @@
 * **Environment Guardrail (F-12):** Only `environment = Prod` + `visibility_tier = Public` export to CDN.
 * **API-Managed Mode (INT-05 / SEC-05):** When `InventoryMode == "ApiManaged"`, all human UI node/edge mutations are locked; only Entra ID tokens with `api.node.write` can mutate inventory via REST.
 * **Health Check Verification Auth (U-21):** Authorized for `SystemAdmin`, `IncidentAdmin`, registered `node_owners`, or `Write`/`Owner` group members via Entra ID SSO.
+* **Health Check Response Read:** Active mapped `SystemAdmin`, `IncidentAdmin`, and `ServiceDesk` users may read responses when they have Read access to the outage's direct components and each returned request's node. This does not grant permission to create requests or submit responses. The current development persona authentication is not production Entra authentication.

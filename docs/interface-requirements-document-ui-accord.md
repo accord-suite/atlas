@@ -69,8 +69,9 @@ caller has Read access; Reference-only results retain the existing sanitized
 name, kind, and effective status.
 Service-desk details show authorized related-incident updates and distinguish
 recorded impact snapshots from current status. Directly affected records are
-not presented as confirmed root causes. Health-check responses remain limited
-to the incident-management roles supported by the API.
+not presented as confirmed root causes. Authorized incident-management and
+service-desk staff can load health-check responses; access is rechecked on
+refresh, and stale responses are labeled.
 The focused diagram groups direct visible dependencies into six business,
 application/process, hosted-service, and compute/OS lanes, plus an
 unclassified technology group when needed. Technology classification is
