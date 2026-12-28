@@ -535,6 +535,14 @@ submit a selected Fail result. The solution build and focused browser checks
 passed, including sign-in and reauthorization, mismatched IDs, denied
 submission, Fail/comments submission and automated accessibility.
 
+Dependency creation, editing, diagrams and demo views now consistently name
+the upstream provider, downstream consumer, dependency relationship and
+dependency strength. Inventory and the layered flow describe relationships
+from the consumer's perspective; diagram arrows separately identify
+potential status propagation. The solution build, focused browser and
+accessibility checks, missed-system browser workflow and two dependency
+workflow tests passed.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
 metadata is not modeled. Complete
