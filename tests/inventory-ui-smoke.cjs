@@ -199,7 +199,7 @@ async function verifyHealthCheckDeepLinks(page) {
         await unsigned.close();
     }
 
-    let answered = false;
+    let answered = false, submissions = 0;
     let denySubmission = true;
     await page.route("**/api/v1/outages/health-check-requests/mine", route => route.fulfill({
         status: 200, json: answered ? [] : [
@@ -212,6 +212,7 @@ async function verifyHealthCheckDeepLinks(page) {
         ]
     }));
     await page.route(`**/api/v1/outages/health-check-requests/${requestId}/response`, route => {
+        submissions++;
         if (denySubmission) return route.fulfill({ status: 403 });
         assert.equal(route.request().postDataJSON().result, 2);
         assert.equal(route.request().postDataJSON().comments, "Still failing");
@@ -227,8 +228,16 @@ async function verifyHealthCheckDeepLinks(page) {
     const accessibility = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    assert.equal(await page.getByLabel("Pass", { exact: true }).isChecked(), false);
+    assert.equal(await page.getByLabel("Fail", { exact: true }).isChecked(), false);
+    await page.getByRole("button", { name: "Submit response" }).click();
+    await page.getByRole("alert").filter({ hasText: "Select Pass or Fail" }).waitFor();
+    assert.equal(submissions, 0);
     await page.getByLabel("Fail", { exact: true }).check();
     await page.getByLabel("Comments").fill("Still failing");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("navigation", { name: "Outage workflows" }).getByRole("link", { name: "Operations dashboard" }).click();
+    assert.equal(await page.getByLabel("Comments").inputValue(), "Still failing");
     await page.getByRole("button", { name: "Submit response" }).click();
     await page.getByRole("alert").waitFor();
     assert.equal(await page.getByText("Visible owner record", { exact: false }).count(), 0,
@@ -241,6 +250,33 @@ async function verifyHealthCheckDeepLinks(page) {
     await page.getByRole("button", { name: "Submit response" }).click();
     await page.getByRole("status").filter({ hasText: "Your health-check response was saved." }).waitFor();
     await page.getByText("This health-check request is not available to your account, or has already been answered.").waitFor();
+    await page.unroute("**/api/v1/outages/health-check-requests/mine");
+    await page.unroute(`**/api/v1/outages/health-check-requests/${requestId}/response`);
+    const secondId = "80000000-0000-0000-0000-000000000002";
+    let firstSaved = false;
+    await page.route("**/api/v1/outages/health-check-requests/mine", route => route.fulfill({
+        status: 200, json: [requestId, secondId].filter(id => !firstSaved || id !== requestId).map((id, index) => ({
+            id, outageId, outageTitle: "Fictional outage", nodeId: `40000000-0000-0000-0000-00000000000${index + 1}`,
+            nodeName: id === requestId ? "First owner record" : "Second owner record",
+            requestedAt: "2025-01-01T10:00:00Z", rowVersion: null
+        }))
+    }));
+    await page.route(`**/api/v1/outages/health-check-requests/${requestId}/response`, route => {
+        firstSaved = true;
+        return route.fulfill({ status: 204 });
+    });
+    await page.goto("http://127.0.0.1:5187/outages/health-checks");
+    const first = page.getByRole("region", { name: "Fictional outage — First owner record" });
+    const second = page.getByRole("region", { name: "Fictional outage — Second owner record" });
+    await second.getByLabel("Fail", { exact: true }).check();
+    await second.getByLabel("Comments").fill("Unsaved second response");
+    await first.getByLabel("Pass", { exact: true }).check();
+    await first.getByRole("button", { name: "Submit response" }).click();
+    await page.getByRole("status").filter({ hasText: "Your health-check response was saved." }).waitFor();
+    assert.equal(await second.getByLabel("Comments").inputValue(), "Unsaved second response");
+    assert.equal(await second.getByLabel("Fail", { exact: true }).isChecked(), true);
+    page.once("dialog", dialog => dialog.accept());
+    await page.goto("http://127.0.0.1:5187/inventory");
     await page.unroute("**/api/v1/outages/health-check-requests/mine");
     await page.unroute(`**/api/v1/outages/health-check-requests/${requestId}/response`);
 }

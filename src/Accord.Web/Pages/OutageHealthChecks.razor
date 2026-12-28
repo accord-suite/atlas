@@ -4,9 +4,13 @@
 @using System.Net
 @using Accord.Shared.Inventory
 @using Accord.Web.Core.Services
+@using Microsoft.AspNetCore.Components.Routing
 @inject InventoryApiService Api
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
 
 <PageTitle>Owner health checks - Accord</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@(_dirty.Count > 0)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
 
 <h1>Owner health checks</h1>
 <p>Verify only inventory records you own or are authorized to manage.</p>
@@ -18,6 +22,7 @@
 {
     <p role="alert" class="error">@_error</p>
     @if (_signedOut) { <p><a href="/">Sign in as a demo persona</a>, then return to this page.</p> }
+    else if (_requests.Count == 0) { <button class="secondary" @onclick="LoadAsync" disabled="@_busy">Retry loading requests</button> }
 }
 @if (_message is not null)
 {
@@ -39,14 +44,14 @@ else
             <h2 id="@($"health-check-{request.Id}")">@request.OutageTitle — @request.NodeName</h2>
             <p>Requested @request.RequestedAt.ToLocalTime().ToString("g")</p>
             <fieldset>
-                <legend>Verification result</legend>
+                <legend>Verification result (required)</legend>
                 <label><input type="radio" name="@($"result-{request.Id}")" checked="@(_results[request.Id] == 1)"
                               @onchange="() => SetResult(request.Id, 1)" /> Pass</label>
                 <label><input type="radio" name="@($"result-{request.Id}")" checked="@(_results[request.Id] == 2)"
                               @onchange="() => SetResult(request.Id, 2)" /> Fail</label>
             </fieldset>
             <label for="@($"comments-{request.Id}")">Comments</label>
-            <textarea id="@($"comments-{request.Id}")" @bind="_comments[request.Id]" maxlength="2000"></textarea>
+            <textarea id="@($"comments-{request.Id}")" @bind="_comments[request.Id]" @oninput="() => MarkDirty(request.Id)" maxlength="2000"></textarea>
             <button @onclick="() => SubmitAsync(request)" disabled="@_busy">Submit response</button>
             <a href="@($"/inventory?upstreamNodeId={request.NodeId}&returnTo=health-checks")">Add missed affected system</a>
             <p>Registration proposes a dependency; it does not directly add the system to this outage.</p>
@@ -58,14 +63,32 @@ else
     [Parameter] public Guid? OutageId { get; set; }
     [Parameter] public Guid? RequestId { get; set; }
     private List<OutageHealthCheckRequestResponse> _requests = [];
-    private readonly Dictionary<Guid, short> _results = [];
+    private readonly Dictionary<Guid, short?> _results = [];
     private readonly Dictionary<Guid, string?> _comments = [];
+    private readonly HashSet<Guid> _dirty = [];
     private string? _error;
     private string? _message;
     private bool _loading = true;
     private bool _busy;
     private bool _signedOut;
     private long _loadVersion;
+
+    private async Task ConfirmNavigationAsync(LocationChangingContext context)
+    {
+        if (_dirty.Count == 0 || Navigation.ToAbsoluteUri(context.TargetLocation).GetLeftPart(UriPartial.Query) ==
+            Navigation.ToAbsoluteUri(Navigation.Uri).GetLeftPart(UriPartial.Query)) return;
+        try
+        {
+            if (await JS.InvokeAsync<bool>("confirm", "You have unsent health-check responses. Leave and discard them?"))
+                _dirty.Clear();
+            else context.PreventNavigation();
+        }
+        catch (JSException)
+        {
+            _error = "Unable to open the confirmation. Your responses remain on this page.";
+            context.PreventNavigation();
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -87,15 +110,28 @@ else
             if (!response.IsSuccess || response.Value is null)
             {
                 _signedOut = response.StatusCode == HttpStatusCode.Unauthorized;
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                {
+                    _results.Clear();
+                    _comments.Clear();
+                    _dirty.Clear();
+                }
                 _error = response.Detail ?? "Unable to load health-check requests.";
                 return;
             }
             _requests = RequestId is Guid requestId
                 ? response.Value.Where(request => request.Id == requestId && request.OutageId == OutageId).ToList()
                 : response.Value;
+            var available = _requests.Select(request => request.Id).ToHashSet();
+            foreach (var id in _results.Keys.Where(id => !available.Contains(id)).ToArray())
+            {
+                _results.Remove(id);
+                _comments.Remove(id);
+                _dirty.Remove(id);
+            }
             foreach (var request in _requests)
             {
-                _results.TryAdd(request.Id, 1);
+                _results.TryAdd(request.Id, null);
                 _comments.TryAdd(request.Id, null);
             }
         }
@@ -116,24 +152,35 @@ else
     private async Task SubmitAsync(OutageHealthCheckRequestResponse request)
     {
         if (_busy) return;
+        if (!_results.TryGetValue(request.Id, out var selected) || selected is not short result)
+        {
+            _error = "Select Pass or Fail before submitting the health check.";
+            return;
+        }
         var version = _loadVersion;
         _busy = true;
         _error = null;
         try
         {
             var response = await Api.SubmitHealthCheckAsync(request.Id,
-                new(request.RowVersion, _results[request.Id], _comments[request.Id]));
+                new(request.RowVersion, result, _comments[request.Id]));
             if (version != _loadVersion) return;
             if (!response.IsSuccess)
             {
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 {
                     _requests = [];
+                    _results.Clear();
+                    _comments.Clear();
+                    _dirty.Clear();
                     _signedOut = response.StatusCode == HttpStatusCode.Unauthorized;
                 }
                 _error = response.Detail ?? "Unable to save the health-check response.";
                 return;
             }
+            _dirty.Remove(request.Id);
+            _results.Remove(request.Id);
+            _comments.Remove(request.Id);
             await LoadAsync();
             if (_loadVersion == version + 1) _message = "Your health-check response was saved.";
         }
@@ -151,5 +198,10 @@ else
         }
     }
 
-    private void SetResult(Guid requestId, short result) => _results[requestId] = result;
+    private void SetResult(Guid requestId, short result)
+    {
+        _results[requestId] = result;
+        MarkDirty(requestId);
+    }
+    private void MarkDirty(Guid requestId) => _dirty.Add(requestId);
 }

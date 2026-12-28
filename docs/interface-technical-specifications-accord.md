@@ -168,6 +168,9 @@ sections, filters and client-pages the authorized outage list, and focuses
 selected details. It warns before discarding drafts, confirms resolution and
 impact corrections, and clears health-check responses when changing incidents
 or when their refresh fails.
+Owner health checks require an explicit Pass or Fail selection, retain other
+unsent responses after one is submitted, and warn before navigation discards
+them. Authorization denial clears retained request details.
 
 Keep old links working through safe aliases/redirects. Notification links
 must require sign-in and reauthorize the target after sign-in; do not
