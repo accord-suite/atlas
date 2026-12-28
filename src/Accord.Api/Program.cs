@@ -35,6 +35,7 @@ builder.Services.AddScoped<InventoryTaxonomyService>();
 builder.Services.AddScoped<InventoryMutationLock>();
 builder.Services.AddScoped<InventoryGraphService>();
 builder.Services.AddScoped<InventoryIncidentService>();
+builder.Services.AddScoped<InventoryNotificationPreferenceService>();
 builder.Services.AddScoped<InventoryNodeService>();
 builder.Services.AddScoped<GroupMembershipService>();
 builder.Services.AddControllers(options =>

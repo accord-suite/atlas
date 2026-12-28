@@ -29,7 +29,7 @@ Key design decisions:
 2. **Federated Dependency Graph & 1:1 Profiles:** `nodes`, `dependency_edges`, `vendors`, `application_profiles`, `integration_profiles`, `component_profiles`
 3. **Organization, People, Groups & In-App Node RBAC:** `org_units`, `users`, `groups`, `group_members`, `node_group_permissions`, `node_owners`
 4. **Outages, Updates, Health Checks, Attestation, Calendar & M365 Teams Sync:** `outages`, `outage_components`, `outage_updates`, `outage_impact_snapshots`, `outage_mutes`, `outage_health_check_requests`, `outage_health_check_responses`, `attestation_campaigns`, `attestation_responses`
-5. **Worker Control Queue, Notifications & Integrations:** `dispatch_control_records`, `notification_logs`, `cdn_publish_jobs`, `webhook_endpoints` (Phase 2 / Deferred)
+5. **Worker Control Queue, Notifications & Integrations:** `dispatch_control_records`, `node_notification_subscriptions`, `notification_logs`, `cdn_publish_jobs`, `webhook_endpoints` (publication and integrations remain deferred)
 
 ---
 
@@ -200,10 +200,11 @@ activate, or resolve an outage.
 The source documents require a 3-by-3 severity/frequency selection but do not
 define its values. The current provisional mapping treats a product below 4 as
 `Degraded` and a product of 4 or more as `Outage`; product-owner confirmation
-is still required. A future-dated planned outage remains scheduled until an
-incident administrator activates it; automatic activation is a background
-worker gate. A scheduled end is a planning value; the outage currently remains
-active until an incident administrator resolves it.
+is still required. A future-dated planned outage remains scheduled until due;
+the worker then activates it under the configured service-user audit identity.
+An incident administrator may also activate it once due. The worker resolves
+the outage at its scheduled end; an incident administrator may resolve it
+earlier.
 
 #### `outage_components` and `outage_impact_snapshots`
 
@@ -227,10 +228,29 @@ may submit one versioned response per request. `SystemAdmin`, `IncidentAdmin`,
 registered node owners, and users with Write/Owner access may verify a node.
 
 `dispatch_control_records` stores a UUID, event type, aggregate ID, JSONB
-payload, and creation time in the same transaction as the domain change. Task
-6 adds durable claiming, retries, deduplication, recovery, and delivery
-outcomes; creation of a control record alone does not mean a notification was
-sent.
+payload, creation time, processing status, attempt count, retry time, lease
+time, completion time, and the last bounded error. The API inserts each
+relevant event in the same transaction as its domain change. The worker claims
+with PostgreSQL `FOR UPDATE SKIP LOCKED`, requeues leases older than five
+minutes, applies capped exponential backoff, and moves exhausted records to a
+dead-letter state. A completed record is distinct from an email delivery.
+
+`node_notification_subscriptions` stores per-user outage and health-check email
+preferences by node. Node owners receive email by default and can manage their
+own preferences; explicit enabled subscriptions also opt in non-owners with
+Read access. `outage_mutes` suppresses only the selected user's outage email
+for that incident; it does not suppress health-check requests.
+`notification_logs` uniquely keys an email outcome by
+dispatch record, recipient, and channel, and records attempt count, bounded
+error, status, and successful-send time. This deduplicates worker reprocessing;
+SMTP delivery remains at-least-once across a process crash after remote
+acceptance and before the success log is committed.
+
+The worker also processes due planned starts and ends under the inventory
+advisory transaction lock. It records an explicit configured service user in
+the audit log rather than attributing automatic transitions to the incident
+creator. The SMTP dispatcher uses configuration-only credentials and requires
+TLS except for credential-free loopback development sinks such as Mailpit.
 
 ---
 

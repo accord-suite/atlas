@@ -26,6 +26,7 @@ internal sealed class OutageConfiguration : IEntityTypeConfiguration<Outage>
         entity.Property(outage => outage.Frequency).HasColumnName("frequency");
         entity.Property(outage => outage.StartsAt).HasColumnName("starts_at");
         entity.Property(outage => outage.EndsAt).HasColumnName("ends_at");
+        entity.Property(outage => outage.ActivatedAt).HasColumnName("activated_at");
         entity.Property(outage => outage.CreatedByUserId).HasColumnName("created_by_user_id");
         entity.Property(outage => outage.CreatedAt).HasColumnName("created_at");
         entity.Property(outage => outage.ResolvedAt).HasColumnName("resolved_at");
@@ -144,13 +145,87 @@ internal sealed class DispatchControlRecordConfiguration : IEntityTypeConfigurat
     public void Configure(EntityTypeBuilder<DispatchControlRecord> entity)
     {
         entity.ToTable("dispatch_control_records", table =>
-            table.HasCheckConstraint("ck_dispatch_control_records_event_type", "length(trim(event_type)) > 0"));
+        {
+            table.HasCheckConstraint("ck_dispatch_control_records_event_type", "length(trim(event_type)) > 0");
+            table.HasCheckConstraint("ck_dispatch_control_records_status", "processing_status BETWEEN 0 AND 3");
+            table.HasCheckConstraint("ck_dispatch_control_records_attempts", "attempt_count >= 0");
+            table.HasCheckConstraint("ck_dispatch_control_records_error", "last_error IS NULL OR length(last_error) <= 2000");
+        });
         entity.HasKey(record => record.Id);
         entity.Property(record => record.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(record => record.EventType).HasColumnName("event_type").HasMaxLength(100).IsRequired();
         entity.Property(record => record.AggregateId).HasColumnName("aggregate_id");
         entity.Property(record => record.Payload).HasColumnName("payload").HasColumnType("jsonb").IsRequired();
         entity.Property(record => record.CreatedAt).HasColumnName("created_at");
+        entity.Property(record => record.ProcessingStatus).HasColumnName("processing_status")
+            .HasDefaultValue(DispatchProcessingStatus.Pending);
+        entity.Property(record => record.AttemptCount).HasColumnName("attempt_count").HasDefaultValue(0);
+        entity.Property(record => record.NextAttemptAt).HasColumnName("next_attempt_at");
+        entity.Property(record => record.ProcessingStartedAt).HasColumnName("processing_started_at");
+        entity.Property(record => record.CompletedAt).HasColumnName("completed_at");
+        entity.Property(record => record.LastError).HasColumnName("last_error").HasMaxLength(2000);
         entity.HasIndex(record => new { record.CreatedAt, record.Id });
+        entity.HasIndex(record => new { record.ProcessingStatus, record.NextAttemptAt, record.CreatedAt })
+            .HasFilter("processing_status IN (0, 1)");
+    }
+}
+
+internal sealed class NodeNotificationSubscriptionConfiguration : IEntityTypeConfiguration<NodeNotificationSubscription>
+{
+    public void Configure(EntityTypeBuilder<NodeNotificationSubscription> entity)
+    {
+        entity.ToTable("node_notification_subscriptions");
+        entity.HasKey(subscription => new { subscription.NodeId, subscription.UserId });
+        entity.Property(subscription => subscription.NodeId).HasColumnName("node_id");
+        entity.Property(subscription => subscription.UserId).HasColumnName("user_id");
+        entity.Property(subscription => subscription.OutageEmailEnabled).HasColumnName("outage_email_enabled");
+        entity.Property(subscription => subscription.HealthCheckEmailEnabled).HasColumnName("health_check_email_enabled");
+        entity.HasOne<Node>().WithMany().HasForeignKey(subscription => subscription.NodeId);
+        entity.HasOne<Accord.Domain.Organization.User>().WithMany().HasForeignKey(subscription => subscription.UserId);
+        entity.HasIndex(subscription => subscription.UserId);
+    }
+}
+
+internal sealed class OutageMuteConfiguration : IEntityTypeConfiguration<OutageMute>
+{
+    public void Configure(EntityTypeBuilder<OutageMute> entity)
+    {
+        entity.ToTable("outage_mutes");
+        entity.HasKey(mute => new { mute.OutageId, mute.UserId });
+        entity.Property(mute => mute.OutageId).HasColumnName("outage_id");
+        entity.Property(mute => mute.UserId).HasColumnName("user_id");
+        entity.Property(mute => mute.MutedUntil).HasColumnName("muted_until");
+        entity.Property(mute => mute.CreatedAt).HasColumnName("created_at");
+        entity.HasOne<Outage>().WithMany().HasForeignKey(mute => mute.OutageId);
+        entity.HasOne<Accord.Domain.Organization.User>().WithMany().HasForeignKey(mute => mute.UserId);
+        entity.HasIndex(mute => mute.UserId);
+    }
+}
+
+internal sealed class NotificationLogConfiguration : IEntityTypeConfiguration<NotificationLog>
+{
+    public void Configure(EntityTypeBuilder<NotificationLog> entity)
+    {
+        entity.ToTable("notification_logs", table =>
+        {
+            table.HasCheckConstraint("ck_notification_logs_channel", "channel BETWEEN 1 AND 2");
+            table.HasCheckConstraint("ck_notification_logs_status", "status BETWEEN 0 AND 3");
+            table.HasCheckConstraint("ck_notification_logs_attempts", "attempt_count >= 0");
+            table.HasCheckConstraint("ck_notification_logs_error", "last_error IS NULL OR length(last_error) <= 2000");
+        });
+        entity.HasKey(log => log.Id);
+        entity.Property(log => log.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(log => log.DispatchControlRecordId).HasColumnName("dispatch_control_record_id");
+        entity.Property(log => log.RecipientUserId).HasColumnName("recipient_user_id");
+        entity.Property(log => log.Channel).HasColumnName("channel");
+        entity.Property(log => log.Status).HasColumnName("status");
+        entity.Property(log => log.AttemptCount).HasColumnName("attempt_count");
+        entity.Property(log => log.LastError).HasColumnName("last_error").HasMaxLength(2000);
+        entity.Property(log => log.CreatedAt).HasColumnName("created_at");
+        entity.Property(log => log.SentAt).HasColumnName("sent_at");
+        entity.HasOne<DispatchControlRecord>().WithMany().HasForeignKey(log => log.DispatchControlRecordId);
+        entity.HasOne<Accord.Domain.Organization.User>().WithMany().HasForeignKey(log => log.RecipientUserId);
+        entity.HasIndex(log => new { log.DispatchControlRecordId, log.RecipientUserId, log.Channel }).IsUnique();
+        entity.HasIndex(log => new { log.RecipientUserId, log.CreatedAt });
     }
 }

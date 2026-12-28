@@ -13,8 +13,8 @@ The checked-in inventory scripts `006-inventory.sql`, `007-inventory-audit.sql`,
 `008-inventory-profiles.sql`, `009-inventory-taxonomy.sql`,
 `010-inventory-display-contracts.sql`, `011-vendor-concurrency.sql`, and
 `012-inventory-graph-status.sql`, `013-inventory-dependency-concurrency.sql`,
-and `014-inventory-incidents.sql` are generated from EF Core migrations and can
-be applied repeatedly in that order.
+`014-inventory-incidents.sql`, and `015-durable-notifications-worker.sql` are
+generated from EF Core migrations and can be applied repeatedly in that order.
 They track application in `__EFMigrationsHistory`; do not manually alter migration history. Run them
 with a DBA account authorized to create the required tables, indexes, and
 constraints. The runtime account must not run schema changes.
@@ -48,6 +48,7 @@ dotnet ef migrations script InventoryDisplayContracts VendorConcurrency --idempo
 dotnet ef migrations script VendorConcurrency InventoryGraphAndStatus --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\012-inventory-graph-status.sql
 dotnet ef migrations script InventoryGraphAndStatus InventoryDependencyConcurrency --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\013-inventory-dependency-concurrency.sql
 dotnet ef migrations script InventoryDependencyConcurrency InventoryIncidents --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\014-inventory-incidents.sql
+dotnet ef migrations script InventoryIncidents DurableNotificationsAndWorker --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\015-durable-notifications-worker.sql
 ```
 
 Review the generated SQL and test both fresh installation and upgrades before
@@ -66,10 +67,10 @@ retention, and cutover with the database administrator.
 
 ## PostgreSQL integration tests
 
-Create a dedicated disposable PostgreSQL 16+ test database, apply
-inventory scripts `006` through `014`, and set `ConnectionStrings__InventoryTest` to
-that database. The tests create synthetic records and do not clean them up;
-never target a shared or production database.
+Create a dedicated disposable PostgreSQL 16+ test database, apply inventory
+scripts `006` through `015`, and set `ConnectionStrings__InventoryTest` to that
+database. The tests create synthetic records and do not clean them up; never
+target a shared or production database.
 
 ```powershell
 dotnet test tests\Accord.Inventory.Tests\Accord.Inventory.Tests.csproj
@@ -82,16 +83,34 @@ and cycles, overlapping status sources and history, and retirement guards.
 Incident workflow tests cover severity/frequency status changes, outage update
 and resolution history, impact snapshots, overlapping outage corrections,
 maintenance conflict scoping, owner health-check authorization, and transactionally
-persisted dispatch intent. The outage policy matrix and automatic activation of
-future planned work remain product/worker gates; task 5 does not claim external
-notification delivery.
+persisted dispatch intent. Worker tests cover concurrent `SKIP LOCKED` claims,
+retry backoff, dead-lettering, five-minute lease recovery, deduplicated email
+logs, subscription/mute filtering, health-check notification, atomic rollback,
+scheduled outage transitions with an explicit audit actor, and the P-04
+sub-60-second target under a single-worker local PostgreSQL test. The worker
+requires `ConnectionStrings__Inventory`, valid `DispatchWorker` settings,
+`ScheduledOutages__WorkerActorUserId` referencing an active inventory user,
+and valid SMTP settings. Keep SMTP credentials in the deployment secret store;
+TLS is required except for credential-free loopback Mailpit in development.
+
+The SMTP adapter can be tested without sending real email by starting local
+Mailpit and setting `MAILPIT_SMTP_HOST=127.0.0.1` and
+`MAILPIT_SMTP_PORT=1025`, then running:
+
+```bash
+dotnet test tests/Accord.Inventory.Tests/Accord.Inventory.Tests.csproj \
+  --filter FullyQualifiedName~MailpitSmtpIntegrationTests
+```
+
+The outage severity/frequency policy matrix remains an open product gate;
+task 6 does not change that provisional mapping.
 The graph/status migrations were exercised both on a fresh database and
 as an upgrade preserving fixture data. Its recursive status query was measured
 on PostgreSQL 16.13 with 10,000 synthetic nodes, 90,000 approved edges in a
 10-layer DAG, and one active outage source; three query-only `EXPLAIN ANALYZE`
 runs took 14.6–19.7 ms. This is a synthetic query benchmark, not production
 capacity evidence. For HTTP tests, initialize a separate disposable database
-with scripts `001`–`014`
+with scripts `001`–`015`
 and apply `tests\fixtures\inventory-personas.sql` once. Set both
 `ConnectionStrings__Demo` and `ConnectionStrings__Inventory` for the
 development API, start it, and run `tests\inventory-api-smoke.ps1`. The API

@@ -35,6 +35,9 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<OutageHealthCheckRequest> OutageHealthCheckRequests => Set<OutageHealthCheckRequest>();
     public DbSet<OutageHealthCheckResponse> OutageHealthCheckResponses => Set<OutageHealthCheckResponse>();
     public DbSet<DispatchControlRecord> DispatchControlRecords => Set<DispatchControlRecord>();
+    public DbSet<NodeNotificationSubscription> NodeNotificationSubscriptions => Set<NodeNotificationSubscription>();
+    public DbSet<OutageMute> OutageMutes => Set<OutageMute>();
+    public DbSet<NotificationLog> NotificationLogs => Set<NotificationLog>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

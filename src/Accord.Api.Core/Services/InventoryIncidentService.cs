@@ -72,7 +72,7 @@ public class InventoryIncidentService(
             .ToListAsync(cancellationToken);
         var status = outage.ResolvedAt is not null
             ? "Resolved"
-            : outage.StartsAt > DateTimeOffset.UtcNow ? "Scheduled" : "Active";
+            : outage.ActivatedAt is null ? "Scheduled" : "Active";
         return new(outage.Id, outage.Title, outage.Description, outage.Type.ToString(), outage.Severity.ToString(),
             outage.Frequency.ToString(), status, outage.StartsAt, outage.EndsAt, outage.CreatedAt, outage.ResolvedAt,
             outage.RowVersion, visible, updates);
@@ -106,6 +106,7 @@ public class InventoryIncidentService(
             Frequency = (IncidentFrequency)request.Frequency,
             StartsAt = request.StartsAt,
             EndsAt = request.EndsAt,
+            ActivatedAt = request.StartsAt <= DateTimeOffset.UtcNow ? DateTimeOffset.UtcNow : null,
             CreatedByUserId = actorId!.Value,
             CreatedAt = DateTimeOffset.UtcNow
         };
@@ -187,9 +188,11 @@ public class InventoryIncidentService(
             return new(InventoryResultCode.Conflict, "A planned outage cannot be activated before its scheduled start.");
         if (outage.EndsAt is DateTimeOffset endsAt && endsAt <= DateTimeOffset.UtcNow)
             return new(InventoryResultCode.Conflict, "An outage cannot be activated after its scheduled end.");
+        if (outage.ActivatedAt is not null) return new(InventoryResultCode.Success);
         var nodes = await db.OutageComponents.Where(component => component.OutageId == id)
             .Select(component => component.NodeId).ToListAsync(cancellationToken);
         if (!await CanReadAllComponentsAsync(principal, id, cancellationToken)) return new(InventoryResultCode.NotFound);
+        outage.ActivatedAt = DateTimeOffset.UtcNow;
         await SetOutageSourcesAsync(outage, nodes, cancellationToken);
         await graph.RecomputeStatusesAsync(cancellationToken);
         await audit.RecordAsync(principal, id, "outage.activate", cancellationToken);
@@ -197,6 +200,54 @@ public class InventoryIncidentService(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);
+    }
+
+    public virtual async Task<int> ProcessScheduledOutagesAsync(
+        Guid workerActorUserId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        if (!await db.Users.AnyAsync(user => user.Id == workerActorUserId, cancellationToken))
+            throw new InvalidOperationException("The configured worker audit actor is not an active inventory user.");
+
+        var now = DateTimeOffset.UtcNow;
+        var ending = await db.Outages.Where(outage =>
+                outage.ResolvedAt == null && outage.EndsAt != null && outage.EndsAt <= now)
+            .OrderBy(outage => outage.EndsAt).ThenBy(outage => outage.Id)
+            .ToListAsync(cancellationToken);
+        var starting = await db.Outages.Where(outage =>
+                outage.ResolvedAt == null && outage.ActivatedAt == null && outage.StartsAt <= now &&
+                (outage.EndsAt == null || outage.EndsAt > now))
+            .OrderBy(outage => outage.StartsAt).ThenBy(outage => outage.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var outage in ending)
+        {
+            outage.ResolvedAt = now;
+            await EndOutageSourcesAsync(outage.Id, now, cancellationToken);
+            await audit.RecordSystemAsync(workerActorUserId, outage.Id, "outage.auto-resolve",
+                cancellationToken);
+            AddControlRecord("outage.resolved", outage.Id, new { outage.ResolvedAt, automatic = true });
+        }
+
+        foreach (var outage in starting)
+        {
+            var nodeIds = await db.OutageComponents.Where(component => component.OutageId == outage.Id)
+                .Select(component => component.NodeId).ToListAsync(cancellationToken);
+            outage.ActivatedAt = now;
+            await SetOutageSourcesAsync(outage, nodeIds, cancellationToken);
+            await CaptureImpactSnapshotAsync(outage, cancellationToken);
+            await audit.RecordSystemAsync(workerActorUserId, outage.Id, "outage.auto-start",
+                cancellationToken);
+            AddControlRecord("outage.started", outage.Id, new { outage.ActivatedAt, automatic = true });
+        }
+
+        if (ending.Count > 0 || starting.Count > 0)
+        {
+            await graph.RecomputeStatusesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return ending.Count + starting.Count;
     }
 
     public virtual async Task<InventoryResult> AddUpdateAsync(

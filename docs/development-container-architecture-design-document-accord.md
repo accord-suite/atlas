@@ -106,7 +106,7 @@ builder.Build().Run();
 | **`postgres`** | `postgres:16-alpine` | Primary relational + recursive graph + control-record database with persistent named volume. | Internal only |
 | **`api`** | `mcr.microsoft.com/dotnet/aspnet:10.0` | REST API, Entra ID JWT validation, in-app RBAC, inbound webhooks (Phase 2). | HTTPS (via proxy) |
 | **`web`** | `nginx:alpine` (serving Blazor WASM static bundle) | Serves the compiled Blazor WASM SPA and runtime `appsettings.json` (API base URL + Entra ClientId/TenantId). | HTTPS (via proxy) |
-| **`worker`** | `mcr.microsoft.com/dotnet/runtime:10.0` | Polls PostgreSQL control records to dispatch consolidated emails, post/edit M365 Teams outage threads, and publish static public status HTML/JSON to the external CDN. | Internal only |
+| **`worker`** | `mcr.microsoft.com/dotnet/runtime:10.0` | Processes transactional control records, sends consolidated outage/health-check email, and activates/resolves due planned outages. Teams and CDN publication are later capabilities. | Internal only |
 
 ---
 
@@ -114,24 +114,33 @@ builder.Build().Run();
 
 The platform uses **PostgreSQL as a durable transactional control queue** between `Accord.Api` and `Accord.Worker`:
 
-1. **Main App Writes Control Records (`Accord.Api`):** In a single PostgreSQL transaction, the WebAPI persists the outage/update, recomputes `effective_status` + `outage_impact_snapshots`, and inserts a pending record into `dispatch_control_records` (`OutageEmailFanOut`, `TeamsOutageSync`, `PublicCdnPublish`, `HealthCheckBroadcast`, or `AttestationBroadcast`).
-2. **Worker Polls & Deduplicates (`Accord.Worker`):**
+1. **Main App Writes Control Records (`Accord.Api`):** In a single PostgreSQL transaction, the WebAPI persists the outage/update, recomputes `effective_status` + `outage_impact_snapshots`, and inserts a pending record into `dispatch_control_records`. The implemented event contracts cover outage lifecycle and health-check changes; Teams, CDN, and attestation events remain planned.
+2. **Worker Claims & Deduplicates (`Accord.Worker`):** Claiming and moving the record to `Processing` is one transaction. The unique notification-log key `(dispatch_control_record_id, recipient_user_id, channel)` prevents duplicate log/delivery on reprocessing after an acknowledged send.
 
 ```sql
-SELECT *
-FROM dispatch_control_records
-WHERE processing_status = 0 -- Pending
-  AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
-ORDER BY created_at
-LIMIT 10
-FOR UPDATE SKIP LOCKED;
+WITH candidates AS (
+    SELECT id
+    FROM dispatch_control_records
+    WHERE processing_status = 0
+      AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
+    ORDER BY created_at, id
+    FOR UPDATE SKIP LOCKED
+    LIMIT 20
+)
+UPDATE dispatch_control_records AS job
+SET processing_status = 1,
+    attempt_count = job.attempt_count + 1,
+    processing_started_at = NOW()
+FROM candidates
+WHERE job.id = candidates.id
+RETURNING job.*;
 ```
 
-3. **Latest-Status Verification & Dispatch:**
-   * **Consolidated Email Fan-Out:** Groups impacted nodes per recipient (excluding `outage_mutes`), skips identical status snapshots, sends one consolidated email via `SmtpEmailDispatchService`, and logs to `notification_logs`.
-   * **M365 Teams Sync (Optional — U-16 / INT-02):** Posts a top-level outage thread (saving `teams_root_message_id`) or threaded reply while PATCH-ing the root message in place.
-   * **Static CDN Publisher (INT-01 / R-01):** Exports only `VisibilityTier.Public` + `EnvironmentType.Prod` nodes, computes SHA-256 `artifact_hash`, and pushes to the configured CDN target only on change.
-4. **Retries & Dead-Lettering (R-03):** Exponential backoff on transient failures; Stuck-Job Reaper resets rows stuck in `Processing` > 5 minutes back to `Pending`.
+3. **Email Dispatch:** The worker consolidates affected node names per owner/subscriber, applies per-node email preferences and per-incident mutes, uses a stable message identifier, and records per-recipient outcomes in `notification_logs`. It supports health-check requested/responded events through the same queue. Delivery is at-least-once across a process crash after SMTP acceptance and before the success log commits.
+4. **Retries & Dead-Lettering (R-03):** Capped exponential backoff records the next attempt; attempts beyond the configured maximum are marked `DeadLetter`. A reaper resets records stuck in `Processing` for more than five minutes. Automated planned-outage transitions share the inventory advisory transaction lock and audit an explicitly configured service user.
+5. **Future Integrations:** M365 Teams thread synchronization and static CDN status publication are not implemented by the current worker. The public status publisher must filter to `VisibilityTier.Public` + `EnvironmentType.Prod` before producing its artifact.
+
+The task 6 PostgreSQL integration suite measures a single local worker delivering an eligible alert within the documented P-04 target of 60 seconds. This is a bounded test condition, not a production-capacity or SMTP-provider availability guarantee.
 
 ---
 

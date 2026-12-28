@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Accord.Domain", "src\Accord
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Accord.Inventory.Tests", "tests\Accord.Inventory.Tests\Accord.Inventory.Tests.csproj", "{F1D528A4-3A8F-408C-8144-BD0FF33F97F0}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Accord.Worker", "src\Accord.Worker\Accord.Worker.csproj", "{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -127,6 +129,18 @@ Global
 		{F1D528A4-3A8F-408C-8144-BD0FF33F97F0}.Release|x64.Build.0 = Release|Any CPU
 		{F1D528A4-3A8F-408C-8144-BD0FF33F97F0}.Release|x86.ActiveCfg = Release|Any CPU
 		{F1D528A4-3A8F-408C-8144-BD0FF33F97F0}.Release|x86.Build.0 = Release|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Debug|x64.Build.0 = Debug|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Debug|x86.Build.0 = Debug|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Release|x64.ActiveCfg = Release|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Release|x64.Build.0 = Release|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Release|x86.ActiveCfg = Release|Any CPU
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -138,5 +152,6 @@ Global
 		{97E50FE0-9955-40E2-8348-4F9943B61C35} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{9F46641C-740A-4D9A-9404-68E4A2DD1171} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{F232BEB2-4139-4B91-B939-5E650B7BF5AF} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{BE09F5CE-97C5-48BC-AE1F-3D9B03E8C698} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

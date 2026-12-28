@@ -4,6 +4,9 @@ public enum OutageType : short { Planned = 1, Unplanned = 2 }
 public enum IncidentSeverity : short { Minor = 1, Moderate = 2, Major = 3 }
 public enum IncidentFrequency : short { Rare = 1, Intermittent = 2, Frequent = 3 }
 public enum HealthCheckResult : short { Pass = 1, Fail = 2 }
+public enum DispatchProcessingStatus : short { Pending = 0, Processing = 1, Completed = 2, DeadLetter = 3 }
+public enum NotificationDeliveryStatus : short { Pending = 0, Sent = 1, Failed = 2, Skipped = 3 }
+public enum NotificationChannel : short { Email = 1, InApp = 2 }
 
 public class Outage : SoftDeletableEntity
 {
@@ -15,6 +18,7 @@ public class Outage : SoftDeletableEntity
     public IncidentFrequency Frequency { get; set; }
     public DateTimeOffset StartsAt { get; set; }
     public DateTimeOffset? EndsAt { get; set; }
+    public DateTimeOffset? ActivatedAt { get; set; }
     public Guid CreatedByUserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
@@ -77,4 +81,39 @@ public class DispatchControlRecord
     public Guid AggregateId { get; set; }
     public string Payload { get; set; } = "{}";
     public DateTimeOffset CreatedAt { get; set; }
+    public DispatchProcessingStatus ProcessingStatus { get; set; }
+    public int AttemptCount { get; set; }
+    public DateTimeOffset? NextAttemptAt { get; set; }
+    public DateTimeOffset? ProcessingStartedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
+    public string? LastError { get; set; }
+}
+
+public class NodeNotificationSubscription
+{
+    public Guid NodeId { get; set; }
+    public Guid UserId { get; set; }
+    public bool OutageEmailEnabled { get; set; } = true;
+    public bool HealthCheckEmailEnabled { get; set; } = true;
+}
+
+public class OutageMute
+{
+    public Guid OutageId { get; set; }
+    public Guid UserId { get; set; }
+    public DateTimeOffset? MutedUntil { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public class NotificationLog
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid DispatchControlRecordId { get; set; }
+    public Guid RecipientUserId { get; set; }
+    public short Channel { get; set; }
+    public NotificationDeliveryStatus Status { get; set; }
+    public int AttemptCount { get; set; }
+    public string? LastError { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? SentAt { get; set; }
 }

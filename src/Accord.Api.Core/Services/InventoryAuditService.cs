@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Accord.Domain.Inventory;
 using Accord.Infrastructure.Inventory;
+using Microsoft.EntityFrameworkCore;
 
 namespace Accord.Api.Core.Services;
 
@@ -14,6 +15,21 @@ public class InventoryAuditService(InventoryDbContext db, NodeAuthorizationServi
         db.InventoryAuditRecords.Add(new InventoryAuditRecord
         {
             ActorUserId = userId,
+            TargetId = targetId,
+            RelatedId = relatedId,
+            Action = action,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+    }
+
+    public async Task RecordSystemAsync(
+        Guid actorUserId, Guid targetId, string action, CancellationToken cancellationToken, Guid? relatedId = null)
+    {
+        if (!await db.Users.AnyAsync(user => user.Id == actorUserId, cancellationToken))
+            throw new InvalidOperationException("The configured worker audit actor is not an active inventory user.");
+        db.InventoryAuditRecords.Add(new InventoryAuditRecord
+        {
+            ActorUserId = actorUserId,
             TargetId = targetId,
             RelatedId = relatedId,
             Action = action,

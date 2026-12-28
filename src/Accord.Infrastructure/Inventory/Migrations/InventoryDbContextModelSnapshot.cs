@@ -313,6 +313,16 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("aggregate_id");
 
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempt_count");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -323,18 +333,46 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("event_type");
 
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
                     b.Property<string>("Payload")
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("payload");
 
+                    b.Property<DateTimeOffset?>("ProcessingStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processing_started_at");
+
+                    b.Property<short>("ProcessingStatus")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("processing_status");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt", "Id");
 
+                    b.HasIndex("ProcessingStatus", "NextAttemptAt", "CreatedAt")
+                        .HasFilter("processing_status IN (0, 1)");
+
                     b.ToTable("dispatch_control_records", null, t =>
                         {
+                            t.HasCheckConstraint("ck_dispatch_control_records_attempts", "attempt_count >= 0");
+
+                            t.HasCheckConstraint("ck_dispatch_control_records_error", "last_error IS NULL OR length(last_error) <= 2000");
+
                             t.HasCheckConstraint("ck_dispatch_control_records_event_type", "length(trim(event_type)) > 0");
+
+                            t.HasCheckConstraint("ck_dispatch_control_records_status", "processing_status BETWEEN 0 AND 3");
                         });
                 });
 
@@ -632,6 +670,31 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.ToTable("node_framework_tags", (string)null);
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.NodeNotificationSubscription", b =>
+                {
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<bool>("HealthCheckEmailEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("health_check_email_enabled");
+
+                    b.Property<bool>("OutageEmailEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("outage_email_enabled");
+
+                    b.HasKey("NodeId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("node_notification_subscriptions", (string)null);
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.NodeStatus", b =>
                 {
                     b.Property<Guid>("Id")
@@ -690,11 +753,73 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.NotificationLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_count");
+
+                    b.Property<short>("Channel")
+                        .HasColumnType("smallint")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DispatchControlRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatch_control_record_id");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_user_id");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientUserId", "CreatedAt");
+
+                    b.HasIndex("DispatchControlRecordId", "RecipientUserId", "Channel")
+                        .IsUnique();
+
+                    b.ToTable("notification_logs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notification_logs_attempts", "attempt_count >= 0");
+
+                            t.HasCheckConstraint("ck_notification_logs_channel", "channel BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("ck_notification_logs_error", "last_error IS NULL OR length(last_error) <= 2000");
+
+                            t.HasCheckConstraint("ck_notification_logs_status", "status BETWEEN 0 AND 3");
+                        });
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.Outage", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activated_at");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -939,6 +1064,31 @@ namespace Accord.Infrastructure.Inventory.Migrations
 
                             t.HasCheckConstraint("ck_outage_impact_snapshots_status", "status BETWEEN 0 AND 2");
                         });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageMute", b =>
+                {
+                    b.Property<Guid>("OutageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("outage_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("MutedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("muted_until");
+
+                    b.HasKey("OutageId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("outage_mutes", (string)null);
                 });
 
             modelBuilder.Entity("Accord.Domain.Inventory.OutageUpdate", b =>
@@ -1424,11 +1574,41 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.NodeNotificationSubscription", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.NodeStatus", b =>
                 {
                     b.HasOne("Accord.Domain.Inventory.Node", null)
                         .WithMany()
                         .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.NotificationLog", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.DispatchControlRecord", null)
+                        .WithMany()
+                        .HasForeignKey("DispatchControlRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -1525,6 +1705,21 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.HasOne("Accord.Domain.Inventory.Node", null)
                         .WithMany()
                         .HasForeignKey("RootNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.OutageMute", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.Outage", null)
+                        .WithMany()
+                        .HasForeignKey("OutageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

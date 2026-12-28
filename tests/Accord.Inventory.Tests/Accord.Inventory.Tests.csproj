@@ -17,5 +17,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Accord.Api.Core\Accord.Api.Core.csproj" />
     <ProjectReference Include="..\..\src\Accord.Infrastructure\Accord.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Accord.Worker\Accord.Worker.csproj" />
   </ItemGroup>
 </Project>

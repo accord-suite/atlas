@@ -93,12 +93,12 @@ dashboard and triage continue to use separate demo data; existing `demo_*`
 data is not automatically imported into inventory.
 
 An authorized DBA can apply `db-init\006-inventory.sql` through
-`db-init\014-inventory-incidents.sql` in order to an empty dedicated database or
-a database containing the version-5 demo schema. The inventory scripts are
-idempotent and do not require the demo scripts. Take and verify a backup first;
-see [inventory database operations](docs/inventory-database-operations.md) for
-upgrade, recovery, and dedicated PostgreSQL test instructions. The API does
-not apply inventory migrations at startup.
+`db-init\015-durable-notifications-worker.sql` in order to an empty dedicated
+database or a database containing the version-5 demo schema. The inventory
+scripts are idempotent and do not require the demo scripts. Take and verify a
+backup first; see [inventory database operations](docs/inventory-database-operations.md)
+for upgrade, recovery, and dedicated PostgreSQL test instructions. The API
+does not apply inventory migrations at startup.
 
 To exercise inventory endpoints locally, set `ConnectionStrings__Inventory`
 to an initialized inventory database in addition to `ConnectionStrings__Demo`.
@@ -130,12 +130,18 @@ Task 5 adds production-inventory outage and planned-maintenance workflows at
 `/outages`, including severity/frequency, impact snapshots, timeline updates,
 maintenance conflict preview, impact correction, resolution, and owner health
 checks at `/outages/health-checks`. Incident and health-check changes persist
-notification intent transactionally; the delivery worker is task 6 and is not
-implemented yet. Future planned outages require an incident administrator to
-activate them after their start time until the worker gains scheduled
-activation; scheduled ends also require an explicit resolve action. The current
-severity/frequency-to-status matrix is provisional and requires product-owner
-confirmation.
+notification intent transactionally; the task 6 delivery worker is implemented
+in `Accord.Worker`. It sends consolidated outage and
+health-check emails, applies per-node preferences and per-outage mutes, retries
+durable dispatch records, and automatically starts/ends planned outages. To run
+it, configure `ConnectionStrings__Inventory`,
+`ScheduledOutages__WorkerActorUserId` with an active inventory service user, and
+`Smtp__Host`, `Smtp__Port`, `Smtp__FromAddress`, and `Smtp__EnableSsl`.
+`Smtp__UserName` and `Smtp__Password` are optional but must be supplied
+together. Keep credentials in a secret store; TLS is required except for a
+credential-free loopback development sink such as Mailpit. The current
+severity/frequency-to-status matrix remains provisional and requires
+product-owner confirmation.
 
 ## Safety and scope
 
