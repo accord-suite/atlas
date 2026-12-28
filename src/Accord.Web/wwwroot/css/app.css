@@ -104,7 +104,7 @@ th { background: #edf2f8; }
 .inventory-form button { justify-self: start; margin-top: .5rem; }
 .inventory-form fieldset { min-width: 0; }
 .inventory-optional, .inventory-detail-section { border: 1px solid #c8d1df; border-radius: .4rem; padding: .75rem; margin: .75rem 0; }
-.inventory-detail-section summary h3 { display: inline; font-size: 1.05rem; }
+.inventory-detail-section summary h2, .inventory-detail-section summary h3 { display: inline; font-size: 1.05rem; }
 .inventory-detail-section > :not(summary) { margin-top: .75rem; }
 #blazor-error-ui { display: none; position: fixed; bottom: 0; background: #ffebeb; padding: 1rem; width: 100%; }
 

@@ -110,6 +110,7 @@ async function main() {
             await serviceGate;
             await route.fulfill({ response });
         });
+        await page.locator("#demo-register > summary").click();
         await page.locator("#service-name").fill(`UI service ${Date.now()}`);
         await page.getByRole("button", { name: "Register service" }).click();
         await Promise.race([
@@ -180,6 +181,7 @@ async function main() {
         await page.unroute(statusRoute);
 
         await page.route("**/api/demo/services", route => route.fulfill({ status: 401 }));
+        await page.locator("#demo-register > summary").click();
         await page.locator("#service-name").fill("Expired session test");
         await page.getByRole("button", { name: "Register service" }).click();
         await expectExpired();

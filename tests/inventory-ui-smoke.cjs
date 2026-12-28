@@ -337,11 +337,43 @@ async function verifyDependencyTerminology(page) {
     await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).waitFor();
     await page.locator("#graph").getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).waitFor();
     await page.goto("http://127.0.0.1:5187/");
+    await page.locator("#demo-link > summary").click();
     assert.equal(await page.locator('label[for="provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="consumer"]').innerText(), "Downstream consumer");
     assert.equal(await page.locator('label[for="severity"]').innerText(), "Dependency strength");
     await page.unroute(`**/api/v1/nodes/${consumerId}/dependencies`);
     await page.unroute("**/api/v1/nodes/dependency-map");
+}
+
+async function verifyDemoRedesign(page) {
+    await page.goto("http://127.0.0.1:5187/");
+    await page.getByRole("navigation", { name: "Demo workflows" }).getByRole("link", { name: "Open operational workspace" }).waitFor();
+    await page.locator("#demo-permissions > summary").click();
+    const permissionService = await page.locator("#permission-service option").nth(1).getAttribute("value");
+    let permissionRequests = 0;
+    await page.route("**/api/demo/services/*/partner-access", route => {
+        permissionRequests++;
+        return route.fulfill({ status: 204 });
+    });
+    await page.locator("#permission-service").selectOption(permissionService);
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Set partner access" }).click();
+    assert.equal(permissionRequests, 0);
+    await page.locator("#demo-register > summary").click();
+    await page.locator("#service-name").fill("Unsaved demo service");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("navigation", { name: "Demo workflows" }).getByRole("link", { name: "Open operational workspace" }).click();
+    assert.equal(await page.locator("#service-name").inputValue(), "Unsaved demo service");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Sign out" }).click();
+    assert.equal(await page.locator("#service-name").inputValue(), "Unsaved demo service");
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("navigation", { name: "Demo workflows" }).getByRole("link", { name: "Open operational workspace" }).click();
+    await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
+    await page.unroute("**/api/demo/services/*/partner-access");
 }
 
 async function verifyCalendarRedesign(page) {
@@ -653,6 +685,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_DEMO_REDESIGN_ONLY === "1") {
+            await verifyDemoRedesign(page);
+            console.log("Demo redesign browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_CALENDAR_REDESIGN_ONLY === "1") {
             await verifyCalendarRedesign(page);
             console.log("Calendar redesign browser checks passed.");

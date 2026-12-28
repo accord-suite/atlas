@@ -9,7 +9,7 @@ if [ "${1:-}" = "--inside" ]; then
     api_log=$3
     test_script=$4
     case "$test_script" in
-        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs) ;;
+        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs|tests/ui-smoke.cjs) ;;
         *) echo "Invalid browser test script." >&2; exit 2 ;;
     esac
     ip link set lo up

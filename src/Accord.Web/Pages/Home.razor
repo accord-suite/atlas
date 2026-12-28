@@ -4,6 +4,7 @@
 @using Accord.Shared
 
 <PageTitle>Accord demo</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@(_dirty.Count > 0)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
 
     @if (_session is not null)
     {
@@ -42,7 +43,7 @@
                 <h2 id="triage-heading">Service status</h2>
                 <label for="triage-search">Search by name, kind, or status</label>
                 <input id="triage-search" type="search" @bind="_triageSearch" @bind:event="oninput" />
-                <div class="table-container">
+                <div class="table-container" role="region" aria-label="Demo triage results" tabindex="0">
                     <table>
                         <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
                         <tbody>
@@ -57,6 +58,7 @@
                 {
                     <p>No services match the search.</p>
                 }
+                else { <p role="status">@filteredServices.Count matching demo services.</p> }
                 <button class="secondary" @onclick="RefreshStatusAsync" disabled="@_refreshing">Refresh status</button>
             </section>
         }
@@ -64,6 +66,10 @@
         {
         <h1>Service status</h1>
         <p>Incidents propagate along dependencies. Soft dependencies cap propagation at degraded.</p>
+        <nav class="section-navigation" aria-label="Demo workflows">
+            <a href="#incidents-heading">Incidents</a><a href="#services-heading">Demo services</a>
+            <a href="#dependencies-heading">Dependencies</a><a href="/operations">Open operational workspace</a>
+        </nav>
         @if (_status.OutageActive is bool exampleOutage)
         {
         <section aria-labelledby="outage-heading">
@@ -83,6 +89,7 @@
             <h2 id="incidents-heading">Incidents</h2>
             @if (_session.Role is "SystemAdmin" or "IncidentAdmin")
             {
+                <div class="inventory-form" @oninput='() => MarkDirty("incident")' @onchange='() => MarkDirty("incident")'>
                 <label for="incident-title">Title</label>
                 <input id="incident-title" @bind="_incidentTitle" maxlength="160" />
                 <label for="incident-service">Affected service</label>
@@ -99,6 +106,7 @@
                     <option value="Outage">Outage</option>
                 </select>
                 <button @onclick="AddIncidentAsync" disabled="@_addingIncident">Declare incident</button>
+                </div>
             }
             @if (_status.Incidents.Count == 0)
             {
@@ -132,7 +140,7 @@
                 </div>
                 <h3>Incident timeline</h3>
                 <label for="timeline-incident">Incident</label>
-                <select id="timeline-incident" @bind="_timelineIncidentId" @bind:after="ClearTimeline">
+                <select id="timeline-incident" @bind="_timelineIncidentId" @bind:after="ClearTimeline" disabled="@_dirty.Contains("timeline")">
                     <option value="">Select incident</option>
                     @foreach (var incident in _status.Incidents)
                     {
@@ -159,8 +167,10 @@
                          _status.Incidents.Any(incident => incident.Id == _timelineIncidentId && incident.ResolvedAt is null))
                     {
                         <label for="timeline-message">Update</label>
-                        <textarea id="timeline-message" @bind="_timelineMessage" maxlength="2000"></textarea>
+                        <textarea id="timeline-message" @bind="_timelineMessage" @oninput='() => MarkDirty("timeline")' maxlength="2000"></textarea>
                         <button @onclick="AddTimelineUpdateAsync" disabled="@(_addingTimelineUpdate || _loadingTimeline || (_timelineIncidentId is Guid id && _resolvingIncidentIds.Contains(id)))">Add update</button>
+                        @if (_dirty.Contains("timeline"))
+                        { <button class="secondary" @onclick="DiscardTimelineDraft">Discard update</button> }
                     }
                 }
             }
@@ -193,7 +203,9 @@
         @if (_session.Role is "SystemAdmin" or "FederatedPartner")
         {
             <section aria-labelledby="register-heading">
-                <h2 id="register-heading">Register demo service</h2>
+                <details id="demo-register" class="inventory-detail-section">
+                <summary><h2 id="register-heading">Register demo service</h2></summary>
+                <div class="inventory-form" @oninput='() => MarkDirty("service")' @onchange='() => MarkDirty("service")'>
                 <label for="service-name">Name</label>
                 <input id="service-name" @bind="_newName" maxlength="200" />
                 <label for="service-kind">Kind</label>
@@ -209,9 +221,13 @@
                     }
                 </select>
                 <button @onclick="AddServiceAsync" disabled="@_addingService">Register service</button>
+                </div>
+                </details>
             </section>
             <section aria-labelledby="link-heading">
-                <h2 id="link-heading">Add dependency</h2>
+                <details id="demo-link" class="inventory-detail-section">
+                <summary><h2 id="link-heading">Add dependency</h2></summary>
+                <div class="inventory-form" @oninput='() => MarkDirty("edge")' @onchange='() => MarkDirty("edge")'>
                 <label for="provider">Upstream provider</label>
                 <select id="provider" @bind="_sourceId">
                     <option value="">Select an upstream provider</option>
@@ -234,10 +250,14 @@
                     <option value="Soft">Soft</option>
                 </select>
                 <button @onclick="AddEdgeAsync" disabled="@_addingEdge">Add dependency</button>
+                </div>
+                </details>
             </section>
             <section aria-labelledby="permissions-heading">
-                <h2 id="permissions-heading">Partner group access</h2>
+                <details id="demo-permissions" class="inventory-detail-section">
+                <summary><h2 id="permissions-heading">Partner group access</h2></summary>
                 <p>Only service owners can change the demo partner group's access. Removing your group's owner access may hide the service from you.</p>
+                <div class="inventory-form" @oninput='() => MarkDirty("permission")' @onchange='() => MarkDirty("permission")'>
                 <label for="permission-service">Owned service</label>
                 <select id="permission-service" @bind="_permissionNodeId">
                     <option value="">Select service</option>
@@ -255,6 +275,8 @@
                     <option value="4">Owner</option>
                 </select>
                 <button @onclick="SetPermissionAsync" disabled="@_settingPermission">Set partner access</button>
+                </div>
+                </details>
             </section>
         }
         }

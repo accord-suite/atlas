@@ -36,6 +36,7 @@ public partial class Home
     private string _timelineMessage = "";
     private readonly CancellationTokenSource _pollingCancellation = new();
     private readonly HashSet<Guid> _resolvingIncidentIds = [];
+    private readonly HashSet<string> _dirty = [];
     private Task? _visibilityInitialization;
     private Task? _pollingTask;
     private IJSObjectReference? _visibilitySubscription;
@@ -71,6 +72,22 @@ public partial class Home
     }
 
     private string ServiceName(Guid id) => _status?.Services.FirstOrDefault(service => service.Id == id)?.Name ?? "Unknown service";
+    private void MarkDirty(string section) => _dirty.Add(section);
+    private void DiscardTimelineDraft() { _timelineMessage = ""; _dirty.Remove("timeline"); }
+
+    private async Task<bool> ConfirmAsync(string message)
+    {
+        try { return await JS.InvokeAsync<bool>("confirm", message); }
+        catch (JSException) { _error = "Unable to open the confirmation. Your changes remain on this page."; return false; }
+    }
+
+    private async Task ConfirmNavigationAsync(LocationChangingContext context)
+    {
+        if (_dirty.Count == 0 || Navigation.ToAbsoluteUri(context.TargetLocation).GetLeftPart(UriPartial.Query) ==
+            Navigation.ToAbsoluteUri(Navigation.Uri).GetLeftPart(UriPartial.Query)) return;
+        if (await ConfirmAsync("You have unsaved demo changes. Discard them?")) _dirty.Clear();
+        else context.PreventNavigation();
+    }
 
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
@@ -148,6 +165,7 @@ public partial class Home
         _timelineRequestVersion++;
         _timeline = null;
         _timelineMessage = "";
+        _dirty.Remove("timeline");
     }
 
     private void ClearSession()
@@ -156,6 +174,7 @@ public partial class Home
         _statusRequestVersion++;
         _session = null;
         _status = null;
+        _dirty.Clear();
         _timelineIncidentId = null;
         ClearTimeline();
     }
@@ -218,7 +237,8 @@ public partial class Home
         _addingService = true;
         try
         {
-            if (await ChangeStatusAsync(() => Api.AddServiceAsync(new(_newName, _newKind)))) _newName = "";
+            if (await ChangeStatusAsync(() => Api.AddServiceAsync(new(_newName, _newKind))))
+            { _newName = ""; _dirty.Remove("service"); }
         }
         finally { _addingService = false; }
     }
@@ -235,7 +255,7 @@ public partial class Home
         try
         {
             if (await ChangeStatusAsync(() => Api.AddIncidentAsync(new(_incidentNodeId.Value, _incidentTitle, _incidentSeverity))))
-                _incidentTitle = "";
+            { _incidentTitle = ""; _dirty.Remove("incident"); }
         }
         finally { _addingIncident = false; }
     }
@@ -287,6 +307,7 @@ public partial class Home
             if (response is not null && id == _timelineIncidentId && IsCurrentSession(version))
             {
                 _timelineMessage = "";
+                _dirty.Remove("timeline");
                 await FetchTimelineAsync(id.Value);
             }
         }
@@ -302,7 +323,7 @@ public partial class Home
             return;
         }
         _addingEdge = true;
-        try { await ChangeStatusAsync(() => Api.AddEdgeAsync(new(_sourceId.Value, _targetId.Value, _severity))); }
+        try { if (await ChangeStatusAsync(() => Api.AddEdgeAsync(new(_sourceId.Value, _targetId.Value, _severity)))) _dirty.Remove("edge"); }
         finally { _addingEdge = false; }
     }
 
@@ -314,8 +335,9 @@ public partial class Home
             _error = "Select an owned service.";
             return;
         }
+        if (!await ConfirmAsync("Change the demo partner group's access? This may hide the service from its members.")) return;
         _settingPermission = true;
-        try { await ChangeStatusAsync(() => Api.SetPermissionAsync(_permissionNodeId.Value, new(_permissionLevel))); }
+        try { if (await ChangeStatusAsync(() => Api.SetPermissionAsync(_permissionNodeId.Value, new(_permissionLevel)))) _dirty.Remove("permission"); }
         finally { _settingPermission = false; }
     }
 
@@ -373,6 +395,7 @@ public partial class Home
     private async Task SignOutAsync()
     {
         if (_signingOut) return;
+        if (_dirty.Count > 0 && !await ConfirmAsync("You have unsaved demo changes. Discard them?")) return;
         _signingOut = true;
         _error = null;
         var version = _sessionVersion;

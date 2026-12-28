@@ -177,6 +177,9 @@ an authenticated preview rather than the public static site.
 The outage calendar offers a current-month shortcut and links each visible
 event to its authorized outage details; invalid or unavailable links show a
 neutral message.
+Development demo management forms use expandable sections and warn before
+discarding unsaved entries or signing out. Changing demo partner access
+requires confirmation; the demo remains isolated from production identity.
 
 Keep old links working through safe aliases/redirects. Notification links
 must require sign-in and reauthorize the target after sign-in; do not
