@@ -56,6 +56,8 @@ public sealed record DependencyResponse(
     short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort, uint RowVersion);
 public sealed record DependencyMapResponse(
     IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, bool IsPartial);
+public sealed record DependencyMapPageResponse(
+    IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, Guid? NextCursor);
 public sealed record CreateDependencyResponse(Guid Id);
 public sealed record CreateDependencyRequest(
     Guid ProviderNodeId, short Severity = 1, short RelationshipType = 1, short RequestDirection = 0,

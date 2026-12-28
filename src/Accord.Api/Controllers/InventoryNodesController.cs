@@ -50,6 +50,14 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
         return result is null ? Forbid() : Ok(result);
     }
 
+    [HttpGet("dependency-map/page")]
+    public async Task<IActionResult> DependencyMapPage(string? kind, Guid? after, CancellationToken cancellationToken)
+    {
+        if (kind is not ("nodes" or "relationships")) return BadRequest("Select nodes or relationships.");
+        var result = await graph.GetMapPageAsync(User, kind == "relationships", after, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken)
     {

@@ -16,7 +16,9 @@ public partial class DependencyMap
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
     private DependencyMapResponse? _map;
-    private string _search = "", _kind = "", _status = "", _lens = "dependency";
+    private string _search = "", _kind = "", _status = "", _lens = "dependency", _scope = "overview";
+    private readonly List<Guid?> _pageCursors = [null];
+    private Guid? _nextCursor;
     private string? _error, _graphError;
     private Guid? _selectedId;
     private DateTimeOffset? _lastUpdated;
@@ -127,7 +129,17 @@ public partial class DependencyMap
         _error = null;
         try
         {
-            var response = await Api.GetDependencyMapAsync();
+            InventoryApiResponse<DependencyMapResponse> response;
+            Guid? nextCursor = null;
+            if (_scope == "overview")
+                response = await Api.GetDependencyMapAsync();
+            else
+            {
+                var page = await Api.GetDependencyMapPageAsync(_scope, _pageCursors[^1]);
+                nextCursor = page.Value?.NextCursor;
+                response = new(page.StatusCode, page.Value is null ? null :
+                    new DependencyMapResponse(page.Value.Nodes, page.Value.Edges, false), page.Detail);
+            }
             if (_disposed) return;
             if (!response.IsSuccess || response.Value is null)
             {
@@ -137,11 +149,13 @@ public partial class DependencyMap
                     _map = null;
                     _selectedId = null;
                     _lastUpdated = null;
+                    _nextCursor = null;
                 }
             }
             else
             {
                 _map = response.Value;
+                _nextCursor = nextCursor;
                 _lastUpdated = DateTimeOffset.UtcNow;
                 _graphError = null;
                 FiltersChanged();
@@ -150,6 +164,40 @@ public partial class DependencyMap
         catch (HttpRequestException) { _error = "Unable to connect to the Accord API."; }
         catch (JsonException) { _error = "The Accord API returned an unexpected response."; }
         finally { _loading = false; }
+    }
+
+    private async Task ScopeChangedAsync()
+    {
+        _pageCursors.Clear();
+        _pageCursors.Add(null);
+        ResetPage();
+        ResetFilters();
+        await RefreshAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_nextCursor is not Guid cursor || _loading) return;
+        _pageCursors.Add(cursor);
+        ResetPage();
+        await RefreshAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_pageCursors.Count <= 1 || _loading) return;
+        _pageCursors.RemoveAt(_pageCursors.Count - 1);
+        ResetPage();
+        await RefreshAsync();
+    }
+
+    private void ResetPage()
+    {
+        _map = null;
+        _selectedId = null;
+        _nextCursor = null;
+        _lastUpdated = null;
+        FiltersChanged();
     }
 
     [JSInvokable]

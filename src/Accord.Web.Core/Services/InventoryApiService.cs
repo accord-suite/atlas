@@ -34,6 +34,10 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<DependencyMapResponse>> GetDependencyMapAsync() =>
         SendAsync<DependencyMapResponse>(HttpMethod.Get, "api/v1/nodes/dependency-map", null);
 
+    public virtual Task<InventoryApiResponse<DependencyMapPageResponse>> GetDependencyMapPageAsync(string kind, Guid? after) =>
+        SendAsync<DependencyMapPageResponse>(HttpMethod.Get,
+            $"api/v1/nodes/dependency-map/page?kind={Uri.EscapeDataString(kind)}{(after is Guid cursor ? $"&after={cursor}" : "")}", null);
+
     public virtual Task<InventoryApiResponse<List<NodeStatusHistoryEntry>>> GetStatusHistoryAsync(Guid id) =>
         SendAsync<List<NodeStatusHistoryEntry>>(HttpMethod.Get, $"api/v1/nodes/{id}/status-history", null);
 

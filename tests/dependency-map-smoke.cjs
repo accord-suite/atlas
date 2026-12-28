@@ -35,6 +35,21 @@ async function main() {
                 return Object.keys(map.nodes.find(node => node.id === "40000000-0000-0000-0000-000000000001")).sort();
             });
             assert.deepEqual(referenceFields, ["effectiveStatus", "id", "name", "nodeKind"]);
+            const pageResult = await partner.evaluate(async () => {
+                const response = await fetch("/api/v1/nodes/dependency-map/page?kind=nodes");
+                if (!response.ok) throw new Error(`Map page request failed: ${response.status}`);
+                const result = await response.json();
+                return {
+                    fields: Object.keys(result.nodes.find(node => node.id === "40000000-0000-0000-0000-000000000001")).sort(),
+                    edges: result.edges.length,
+                    relationshipStatus: (await fetch("/api/v1/nodes/dependency-map/page?kind=relationships")).status,
+                    invalidStatus: (await fetch("/api/v1/nodes/dependency-map/page?kind=invalid")).status
+                };
+            });
+            assert.deepEqual(pageResult.fields, ["effectiveStatus", "id", "name", "nodeKind"]);
+            assert.equal(pageResult.edges, 0);
+            assert.equal(pageResult.relationshipStatus, 200);
+            assert.equal(pageResult.invalidStatus, 400);
         } finally {
             await partnerContext.close();
         }
@@ -212,6 +227,52 @@ async function main() {
         await page.getByRole("alert").waitFor();
         assert.equal(await page.getByText("Readable provider").count(), 0);
         await page.waitForFunction(() => window.testMapGraph.destroyed());
+        let pageFailure = 0;
+        await page.route(/\/api\/v1\/nodes\/dependency-map\/page\?/, route => {
+            if (pageFailure) return route.fulfill({ status: pageFailure });
+            const query = new URL(route.request().url()).searchParams;
+            const second = query.has("after");
+            const isNodes = query.get("kind") === "nodes";
+            const result = isNodes
+                ? { nodes: [second ? nodes[1] : nodes[0]], edges: [], nextCursor: second ? null : nodes[0].id }
+                : second
+                    ? { nodes: [nodes[0], nodes[2]], edges: [edges[2]], nextCursor: null }
+                    : { nodes: [nodes[0], nodes[1]], edges: [edges[0]], nextCursor: edges[0].id };
+            return route.fulfill({ status: 200, json: result });
+        });
+        await page.getByLabel("Map scope").selectOption("relationships");
+        await page.getByText("Relationship pages include both visible endpoints", { exact: false }).waitFor();
+        await nodeTable.getByRole("cell", { name: "Readable consumer", exact: true }).waitFor();
+        const nextPage = page.getByRole("button", { name: "Next page" });
+        const previousPage = page.getByRole("button", { name: "Previous page" });
+        assert.equal(await previousPage.isDisabled(), true);
+        await nextPage.click();
+        await nodeTable.getByRole("cell", { name: "Reference node", exact: true }).waitFor();
+        assert.equal(await nextPage.isDisabled(), true);
+        await previousPage.click();
+        await nodeTable.getByRole("cell", { name: "Readable consumer", exact: true }).waitFor();
+        await page.getByLabel("Map scope").selectOption("nodes");
+        await page.getByText("Node pages include all visible nodes", { exact: false }).waitFor();
+        await nodeTable.getByRole("cell", { name: "Readable provider", exact: true }).waitFor();
+        await nextPage.click();
+        await nodeTable.getByRole("cell", { name: "Readable consumer", exact: true }).waitFor();
+        assert.equal(await nextPage.isDisabled(), true);
+        const pagedAccessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(pagedAccessibility.violations.map(item => item.id), []);
+        await previousPage.click();
+        await nodeTable.getByRole("cell", { name: "Readable provider", exact: true }).waitFor();
+        pageFailure = 503;
+        await nextPage.click();
+        await page.getByRole("alert").waitFor();
+        assert.equal(await nodeTable.count(), 0, "a failed page change must not display the previous page as current");
+        pageFailure = 0;
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await nodeTable.getByRole("cell", { name: "Readable consumer", exact: true }).waitFor();
+        pageFailure = 403;
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.getByRole("alert").waitFor();
+        assert.equal(await nodeTable.count(), 0, "expired access must clear the current page");
         await page.goto("http://127.0.0.1:5187/inventory");
         await page.getByRole("heading", { name: "Quick register" }).waitFor();
         assert.deepEqual(pageErrors, []);

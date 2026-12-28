@@ -271,6 +271,125 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task DependencyMapPagesCoverAuthorizedNodesAndCrossPageRelationshipsWithoutHiddenData()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Paged map test" };
+        var user = new User { DisplayName = "Paged viewer", ExternalSubjectId = subject };
+        var group = new Group { Name = "Paged access", OrgUnitId = org.Id };
+        var readable = NewNode(org.Id);
+        readable.VisibilityTier = VisibilityTier.Internal;
+        var hidden = NewNode(org.Id);
+        var references = Enumerable.Range(0, InventoryGraphService.MapPageNodeLimit + 1)
+            .Select(_ => NewNode(org.Id)).ToArray();
+        var visibleEdges = references.Take(InventoryGraphService.MapPageEdgeLimit + 1)
+            .Select(node => new DependencyEdge
+            {
+                SourceNodeId = readable.Id, TargetNodeId = node.Id, CreatedByUserId = user.Id,
+                RequestDirection = DependencyRequestDirection.SourceToTarget,
+                Notes = "Private notes", NetworkProtocol = "HTTPS", NetworkPort = 443
+            }).ToArray();
+        db.AddRange(org, user, group, readable, hidden);
+        db.AddRange(references);
+        db.AddRange(visibleEdges);
+        db.Add(new GroupMember { GroupId = group.Id, UserId = user.Id });
+        db.AddRange(references.Select(node =>
+            new NodeGroupPermission { NodeId = node.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference }));
+        db.AddRange(
+            new DependencyEdge { SourceNodeId = readable.Id, TargetNodeId = hidden.Id, CreatedByUserId = user.Id },
+            new DependencyEdge { SourceNodeId = references[0].Id, TargetNodeId = references[1].Id, CreatedByUserId = user.Id });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var graph = Graph(db);
+        var principal = Principal(subject);
+
+        var firstNodes = (await graph.GetMapPageAsync(principal, false, null, default))!;
+        Assert.Equal(InventoryGraphService.MapPageNodeLimit, firstNodes.Nodes.Count);
+        Assert.NotNull(firstNodes.NextCursor);
+        var nodeIds = firstNodes.Nodes.Select(node => node.Id).ToList();
+        var nodeCursor = firstNodes.NextCursor;
+        while (nodeCursor is Guid nextNode)
+        {
+            var page = (await graph.GetMapPageAsync(principal, false, nextNode, default))!;
+            Assert.True(page.Nodes.Count <= InventoryGraphService.MapPageNodeLimit);
+            Assert.DoesNotContain(page.Nodes, node => nodeIds.Contains(node.Id));
+            nodeIds.AddRange(page.Nodes.Select(node => node.Id));
+            if (page.NextCursor is not null) Assert.NotEqual(nodeCursor, page.NextCursor);
+            nodeCursor = page.NextCursor;
+        }
+        Assert.Contains(readable.Id, nodeIds);
+        Assert.All(references, node => Assert.Contains(node.Id, nodeIds));
+        Assert.DoesNotContain(hidden.Id, nodeIds);
+        var exactNodes = (await graph.GetMapPageAsync(principal, false,
+            nodeIds[nodeIds.Count - InventoryGraphService.MapPageNodeLimit - 1], default))!;
+        Assert.Equal(InventoryGraphService.MapPageNodeLimit, exactNodes.Nodes.Count);
+        Assert.Null(exactNodes.NextCursor);
+
+        var readablePage = nodeIds.IndexOf(readable.Id) / InventoryGraphService.MapPageNodeLimit;
+        var opposite = references.First(node =>
+            nodeIds.IndexOf(node.Id) / InventoryGraphService.MapPageNodeLimit != readablePage).Id;
+        if (visibleEdges.All(edge => edge.TargetNodeId != opposite))
+        {
+            var changedId = visibleEdges[^1].Id;
+            var changed = await db.DependencyEdges.SingleAsync(edge => edge.Id == changedId);
+            changed.TargetNodeId = opposite;
+            await db.SaveChangesAsync();
+        }
+        var firstEdges = (await graph.GetMapPageAsync(principal, true, null, default))!;
+        Assert.Equal(InventoryGraphService.MapPageEdgeLimit, firstEdges.Edges.Count);
+        Assert.NotNull(firstEdges.NextCursor);
+        async Task<List<DependencyResponse>> ReadEdgesAsync()
+        {
+            var result = new List<DependencyResponse>();
+            Guid? cursor = null;
+            do
+            {
+                var page = (await graph.GetMapPageAsync(principal, true, cursor, default))!;
+                Assert.True(page.Edges.Count <= InventoryGraphService.MapPageEdgeLimit);
+                Assert.True(page.Nodes.Count <= InventoryGraphService.MapPageNodeLimit);
+                Assert.DoesNotContain(page.Nodes, node => node.Id == hidden.Id);
+                Assert.DoesNotContain(page.Edges, edge => result.Any(previous => previous.Id == edge.Id));
+                result.AddRange(page.Edges);
+                if (page.NextCursor is not null) Assert.NotEqual(cursor, page.NextCursor);
+                cursor = page.NextCursor;
+            } while (cursor is not null);
+            return result;
+        }
+        var allEdges = await ReadEdgesAsync();
+        var ownIds = visibleEdges.Select(edge => edge.Id).ToHashSet();
+        var ownEdges = allEdges.Where(edge => ownIds.Contains(edge.Id)).ToArray();
+        Assert.Equal(visibleEdges.Length, ownEdges.Length);
+        Assert.Contains(ownEdges, edge => nodeIds.IndexOf(edge.ProviderNodeId) / InventoryGraphService.MapPageNodeLimit !=
+            nodeIds.IndexOf(edge.ConsumerNodeId) / InventoryGraphService.MapPageNodeLimit);
+        var exactEdges = (await graph.GetMapPageAsync(principal, true,
+            allEdges[allEdges.Count - InventoryGraphService.MapPageEdgeLimit - 1].Id, default))!;
+        Assert.Equal(InventoryGraphService.MapPageEdgeLimit, exactEdges.Edges.Count);
+        Assert.Null(exactEdges.NextCursor);
+        Assert.All(ownEdges, edge =>
+        {
+            Assert.Null(edge.RequestDirection);
+            Assert.Null(edge.Notes);
+            Assert.Null(edge.NetworkProtocol);
+            Assert.Null(edge.NetworkPort);
+        });
+        var serialized = JsonSerializer.SerializeToElement(firstEdges.Nodes[0], new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(["effectiveStatus", "id", "name", "nodeKind"],
+            serialized.EnumerateObject().Select(property => property.Name).Order().ToArray());
+        var permission = await db.NodeGroupPermissions.SingleAsync(item => item.NodeId == references[0].Id);
+        permission.AccessLevel = NodeAccessLevel.Read;
+        await db.SaveChangesAsync();
+        var upgraded = Assert.Single(await ReadEdgesAsync(),
+            edge => ownIds.Contains(edge.Id) && edge.ConsumerNodeId == references[0].Id);
+        Assert.Equal((short)DependencyRequestDirection.SourceToTarget, upgraded.RequestDirection);
+        Assert.Equal("HTTPS", upgraded.NetworkProtocol);
+        db.GroupMembers.Remove(await db.GroupMembers.SingleAsync(member => member.UserId == user.Id));
+        await db.SaveChangesAsync();
+        Assert.DoesNotContain(await ReadEdgesAsync(), edge => ownIds.Contains(edge.Id));
+        Assert.Null(await graph.GetMapPageAsync(Principal(Guid.NewGuid().ToString()), true, null, default));
+    }
+
+    [Fact]
     public async Task DirectoryProjectsProfilesOnlyForReadableNodes()
     {
         await using var db = CreateContext();

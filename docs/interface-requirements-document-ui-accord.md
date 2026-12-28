@@ -110,15 +110,21 @@ The `/dependencies` view provides an authorized Cytoscape/Dagre map, a
 synchronized keyboard-accessible node and relationship table, dependency and
 network/request lenses, search, filters, fit, zoom, and selection. Its
 snapshot is explicitly partial when it exceeds 500 visible nodes or 2,000
-visible relationships. Only edges with two visible endpoints and at least one
-readable endpoint are included; network metadata requires Read access to both.
+visible relationships. Separate paginated modes browse all visible nodes
+(including isolated nodes) or visible relationships with both endpoints;
+relationship pages retain edges across node-page boundaries. Pages contain at
+most 150 nodes or 75 relationships and are independently authorized snapshots,
+so changes between page loads can affect results. Filters apply to the current
+page only. Only edges with two visible endpoints and at least one readable
+endpoint are included; network metadata requires Read access to both.
 The diagram falls back to tables if it exceeds 150 nodes or 400 relationships
 or if the graph library cannot load. The map refreshes while visible and on
 visibility restoration.
 
 This is a development baseline, not completion of every target in the screen
-inventory above. An unbounded campus-wide map, remaining layered-flow
-interactions and semantics, and governance-attestation links remain unimplemented. The browser smoke workflow passed against an isolated fresh
+inventory above. An unbounded single-view campus-wide map, remaining
+layered-flow interactions, and governance-attestation links remain
+unimplemented. The browser smoke workflow passed against an isolated fresh
 API/Web host with a disposable fictional database. It covers the operational
 route, automated accessibility scan, mobile reflow, demo-triage preservation,
 API error recovery, visibility resynchronization, 30-second polling, CSV

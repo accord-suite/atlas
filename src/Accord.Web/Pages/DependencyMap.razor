@@ -15,6 +15,21 @@
 }
 <p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
 <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh dependency map</button>
+<label for="map-scope">Map scope</label>
+<select id="map-scope" @bind="_scope" @bind:after="ScopeChangedAsync" disabled="@_loading">
+    <option value="overview">Bounded overview</option>
+    <option value="relationships">Browse relationships</option>
+    <option value="nodes">Browse nodes</option>
+</select>
+@if (_scope != "overview")
+{
+    <p>Each page is authorized independently. Filters apply only to the current page; changes between page loads may affect results.</p>
+    <p>@(_scope == "relationships"
+        ? "Relationship pages include both visible endpoints, including relationships across node pages."
+        : "Node pages include all visible nodes, including isolated nodes; they do not show relationships.")</p>
+    <button class="secondary" @onclick="PreviousPageAsync" disabled="@(_loading || _pageCursors.Count <= 1)">Previous page</button>
+    <button class="secondary" @onclick="NextPageAsync" disabled="@(_loading || _nextCursor is null)">Next page</button>
+}
 @if (_loading && _map is null)
 {
     <p>Loading dependency map...</p>
