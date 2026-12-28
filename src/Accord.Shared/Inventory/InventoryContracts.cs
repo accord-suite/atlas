@@ -7,7 +7,7 @@ public sealed record NodeReferenceResponse(Guid Id, string Name, string NodeKind
 public sealed record OperationalNodeResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus,
     string? KnowledgebaseUrl, string? TicketCategoryQueue, string? SupportTier, string? Aliases,
-    IReadOnlyList<NodeOwnerResponse> Owners);
+    IReadOnlyList<NodeOwnerResponse>? Owners);
 
 public sealed record DirectoryNodeResponse(
     Guid Id, string Name, string NodeKind, string? EffectiveStatus,

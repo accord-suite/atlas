@@ -28,8 +28,13 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
     public async Task<IActionResult> ListOperational(CancellationToken cancellationToken)
     {
         var result = await nodes.ListOperationalAsync(User, cancellationToken);
-        return result is null ? Forbid() : Ok(result);
+        return result is null ? Forbid() : Ok(result.Select(ToOperationalResponse).ToArray());
     }
+
+    private static object ToOperationalResponse(OperationalNodeResponse node) =>
+        node.DirectStatus is null
+            ? new NodeReferenceResponse(node.Id, node.Name, node.NodeKind, node.EffectiveStatus)
+            : node;
 
     [HttpGet("directory")]
     public async Task<IActionResult> ListDirectory(CancellationToken cancellationToken)

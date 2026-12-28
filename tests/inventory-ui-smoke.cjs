@@ -240,8 +240,7 @@ async function main() {
             const response = await route.fetch();
             const services = await response.json();
             const sanitized = services.map(service => service.id === selectedGraphNode
-                ? { ...service, directStatus: null, knowledgebaseUrl: null, ticketCategoryQueue: null,
-                    supportTier: null, aliases: null, owners: [] }
+                ? { id: service.id, name: service.name, nodeKind: service.nodeKind, effectiveStatus: service.effectiveStatus }
                 : service);
             await route.fulfill({ response, json: sanitized });
         });
@@ -435,6 +434,13 @@ async function main() {
             });
             assert.deepEqual(referenceDirectoryFields, ["effectiveStatus", "id", "name", "nodeKind"],
                 "Reference-only directory results must contain only the authorized stub fields");
+            const referenceOperationalFields = await partner.evaluate(async () => {
+                const response = await fetch("/api/v1/nodes/operational");
+                const records = await response.json();
+                return Object.keys(records.find(record => record.id === "40000000-0000-0000-0000-000000000001")).sort();
+            });
+            assert.deepEqual(referenceOperationalFields, ["effectiveStatus", "id", "name", "nodeKind"],
+                "Reference-only operational results must contain only the authorized stub fields");
             await partner.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
             const referenceRow = partner.getByRole("row").filter({ hasText: "Demo restricted application" });
             await referenceRow.getByRole("button", { name: "View details for Demo restricted application" }).click();

@@ -163,11 +163,11 @@ else
                 }
                 <details class="impact-details">
                     <summary>Impact and contact details</summary>
-                    @if (_selectedService.Owners.Count > 0)
+                    @if (_selectedService.Owners is { Count: > 0 } owners)
                     {
                         <h4>Owners and contacts</h4>
                         <ul>
-                            @foreach (var owner in _selectedService.Owners)
+                            @foreach (var owner in owners)
                             {
                                 <li>
                                     @owner.Name

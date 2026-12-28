@@ -228,13 +228,14 @@ public sealed class InventoryAuthorizationTests
         var readable = Assert.Single(operational, node => node.Id == internalOwned.Id);
         Assert.Equal("Fictional support queue", readable.TicketCategoryQueue);
         Assert.Equal("Fictional alias", readable.Aliases);
-        Assert.Equal("owner@example.test", Assert.Single(readable.Owners).Email);
+        Assert.Equal("owner@example.test", Assert.Single(readable.Owners!).Email);
+        Assert.Empty(Assert.Single(operational, node => node.Id == visibleNotOwned.Id).Owners!);
         var reference = Assert.Single(operational, node => node.Id == restrictedOwned.Id);
         Assert.Null(reference.DirectStatus);
         Assert.Null(reference.KnowledgebaseUrl);
         Assert.Null(reference.TicketCategoryQueue);
         Assert.Null(reference.Aliases);
-        Assert.Empty(reference.Owners);
+        Assert.Null(reference.Owners);
         Assert.DoesNotContain(operational, node => node.Id == hiddenOwned.Id);
         var serviceDesk = await Nodes(db).ListOperationalAsync(Principal(subject, "ServiceDesk"), default)
             ?? throw new InvalidOperationException("Service desk inventory should be available to the mapped user.");

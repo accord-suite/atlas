@@ -67,7 +67,7 @@ public partial class Operations
         .Where(outage => outage.Type == "Planned" && (outage.Status is "Active" or "Scheduled"))
         .OrderBy(outage => outage.StartsAt).ToList();
 
-    private string? PrimaryOwnerEmail => _selectedService?.Owners
+    private string? PrimaryOwnerEmail => _selectedService?.Owners?
         .Select(owner => ValidEmail(owner.Email)).FirstOrDefault(email => email is not null);
 
     protected override async Task OnInitializedAsync() => await RefreshAsync();

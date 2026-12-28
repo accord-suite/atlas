@@ -94,7 +94,7 @@ public class InventoryNodeService(
         {
             if (!readableNodeIds.Contains(reference.Id))
                 return new OperationalNodeResponse(reference.Id, reference.Name, reference.NodeKind, null,
-                    reference.EffectiveStatus, null, null, null, null, []);
+                    reference.EffectiveStatus, null, null, null, null, null);
             profiles.TryGetValue(reference.Id, out var profile);
             directStatuses.TryGetValue(reference.Id, out var directStatus);
             return new OperationalNodeResponse(reference.Id, reference.Name, reference.NodeKind,
