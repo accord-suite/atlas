@@ -201,6 +201,14 @@ async function main() {
         await page.getByRole("button", { name: "Declare incident" }).click();
         await page.getByRole("cell", { name: incidentTitle, exact: true }).waitFor();
         await page.locator("#timeline-incident").selectOption({ label: `${incidentTitle} (Active)` });
+        await page.getByRole("button", { name: "Load timeline" }).click();
+        await page.locator("#timeline-message").fill("Unsaved timeline update");
+        assert.equal(await page.locator("#timeline-incident").isDisabled(), true);
+        page.once("dialog", dialog => dialog.dismiss());
+        await page.getByRole("button", { name: `Resolve ${incidentTitle}` }).click();
+        assert.equal(await page.locator("#timeline-message").inputValue(), "Unsaved timeline update");
+        await page.getByRole("button", { name: "Discard update" }).click();
+        assert.equal(await page.locator("#timeline-incident").isEnabled(), true);
         const timelineRoute = "**/api/demo/incidents/*/updates";
         await page.route(timelineRoute, route => route.fulfill({ status: 401 }));
         await page.getByRole("button", { name: "Load timeline" }).click();

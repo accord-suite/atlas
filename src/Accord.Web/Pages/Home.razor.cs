@@ -263,8 +263,14 @@ public partial class Home
     private async Task ResolveIncidentAsync(Guid id)
     {
         if (_resolvingIncidentIds.Contains(id) || (_addingTimelineUpdate && _timelineIncidentId == id)) return;
+        if (_timelineIncidentId == id && _dirty.Contains("timeline") &&
+            !await ConfirmAsync("Resolving this incident discards the unsent timeline update. Continue?")) return;
         _resolvingIncidentIds.Add(id);
-        try { await ChangeStatusAsync(() => Api.ResolveIncidentAsync(id)); }
+        try
+        {
+            if (await ChangeStatusAsync(() => Api.ResolveIncidentAsync(id)) && _timelineIncidentId == id)
+                DiscardTimelineDraft();
+        }
         finally { _resolvingIncidentIds.Remove(id); }
     }
 
