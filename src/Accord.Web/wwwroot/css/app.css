@@ -10,7 +10,7 @@ section { background: white; border: 1px solid #c8d1df; border-radius: .4rem; ma
 .error { border-color: #a00000; background: #ffebeb; }
 label { display: block; font-weight: 600; margin-bottom: .4rem; }
 select, button { font: inherit; padding: .5rem .75rem; border-radius: .25rem; }
-select { border: 1px solid #607188; margin-right: .5rem; }
+select { border: 1px solid #607188; margin-right: .5rem; max-width: 100%; }
 button { cursor: pointer; color: white; background: #164e8a; border: 1px solid #164e8a; }
 button.secondary { color: #173c66; background: white; }
 button:disabled { opacity: .6; cursor: not-allowed; }

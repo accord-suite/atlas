@@ -74,10 +74,11 @@ This is a development baseline, not completion of every target in the screen
 inventory above. The full campus-wide Cytoscape/Dagre map, six-lane layered
 flow and network/request lens, dedicated `/catalogue`, `/integrations`, and
 `/outages/calendar` routes, and governance-attestation links remain
-unimplemented. The browser smoke workflow has coverage for the operational route, accessibility
-scan, mobile reflow, demo-triage preservation, API error recovery, visibility
-resynchronization, 30-second polling, and CSV initiation; it still needs to be
-run against a freshly started API/Web host.
+unimplemented. The browser smoke workflow passed against an isolated fresh
+API/Web host with a disposable fictional database. It covers the operational
+route, automated accessibility scan, mobile reflow, demo-triage preservation,
+API error recovery, visibility resynchronization, 30-second polling, and CSV
+initiation. Manual accessibility review remains necessary.
 
 ---
 

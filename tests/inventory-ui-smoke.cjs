@@ -19,7 +19,7 @@ async function main() {
         await page.goto("http://127.0.0.1:5187/operations");
         await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
         await page.getByRole("heading", { name: "My dashboard" }).waitFor();
-        await page.getByRole("heading", { name: "Service-desk triage" }).waitFor();
+        await page.getByRole("heading", { name: "Service-desk triage", exact: true }).waitFor();
         await page.getByRole("heading", { name: "Application catalogue" }).waitFor();
         await page.getByRole("heading", { name: "Integrations" }).waitFor();
         await page.getByRole("heading", { name: "Outage calendar and maintenance" }).waitFor();
