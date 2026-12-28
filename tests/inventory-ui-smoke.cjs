@@ -345,6 +345,16 @@ async function verifyDependencyTerminology(page) {
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
 
+async function verifyNotFound(page) {
+    await page.goto("http://127.0.0.1:5187/not-found");
+    await page.getByRole("heading", { name: "Not found" }).waitFor();
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    await page.getByRole("link", { name: "Go to the Accord dashboard" }).click();
+    await page.getByRole("heading", { name: "Service status" }).waitFor();
+}
+
 async function verifyDemoRedesign(page) {
     await page.goto("http://127.0.0.1:5187/");
     await page.getByRole("navigation", { name: "Demo workflows" }).getByRole("link", { name: "Open operational workspace" }).waitFor();
@@ -685,6 +695,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_NOT_FOUND_ONLY === "1") {
+            await verifyNotFound(page);
+            console.log("Not-found navigation browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_DEMO_REDESIGN_ONLY === "1") {
             await verifyDemoRedesign(page);
             console.log("Demo redesign browser checks passed.");
