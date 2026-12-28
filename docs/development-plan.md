@@ -489,6 +489,11 @@ and does not imply soft propagation in the network lens. The solution build,
 full isolated inventory browser workflow, focused dependency-map browser
 workflow, accessibility automation, and JavaScript syntax checks passed.
 
+The layered diagram now dims unrelated visible nodes and relationships while
+a node is hovered; its keyboard-accessible text alternative does not depend on
+hover. The solution build and isolated inventory browser workflow passed,
+including highlighting, reset on pointer exit, and automated accessibility.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links,
 an unbounded or paginated campus-wide map, and the remaining layered-flow
 interactions remain outstanding; encryption
