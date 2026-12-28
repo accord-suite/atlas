@@ -91,7 +91,7 @@ async function main() {
                     canRead: true,
                     application: index < 2 ? {
                         targetState: "Invest", vendor: "Example vendor", hasSupportContract: true,
-                        wafEnabled: index === 0, internetFacing: null, dataResidency: null
+                        wafEnabled: index === 0, internetFacing: index === 0, dataResidency: null
                     } : null
                 } : {})
             })))
@@ -119,6 +119,19 @@ async function main() {
         assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1,
             "WAF filters must exclude Reference-only records");
         await page.getByLabel("Filter by WAF status").selectOption("");
+        await page.getByLabel("Filter by target state").fill("inv");
+        await page.getByLabel("Filter by vendor").fill("example");
+        await page.getByLabel("Filter by internet-facing status").selectOption("yes");
+        assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1);
+        await page.getByRole("row").filter({ hasText: "Status example 1" }).waitFor();
+        await page.getByLabel("Filter by internet-facing status").selectOption("unrecorded");
+        await page.getByText("No visible records match the current filters.").waitFor();
+        await page.getByRole("button", { name: "Reset filters" }).click();
+        await page.getByLabel("Filter by internet-facing status").selectOption("unrecorded");
+        await page.getByRole("row").filter({ hasText: "Status example 3" }).waitFor();
+        assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1,
+            "internet-facing filters must exclude Reference-only records");
+        await page.getByRole("button", { name: "Reset filters" }).click();
         await page.getByLabel("Filter by effective status").selectOption("Unknown");
         assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1);
         await page.getByRole("row").filter({ hasText: "Status example 4" }).waitFor();
@@ -135,6 +148,9 @@ async function main() {
                 nodeKind: "AutomatedProcess", effectiveStatus: "Healthy", canRead: true,
                 integration: { interfaceType: "REST", direction: "Outbound", frequency: "Daily",
                     volume: "100 records", dataFormat: "JSON", slaWindow: "Business hours" }
+            }, {
+                id: "00000000-0000-0000-0000-000000000011", name: "Reference integration",
+                nodeKind: "AutomatedProcess", effectiveStatus: "Healthy"
             }])
         }));
         await page.goto("http://127.0.0.1:5187/integrations");
@@ -143,6 +159,14 @@ async function main() {
         const integrationRow = page.getByRole("row").filter({ hasText: "Example integration" });
         await integrationRow.getByText("Business hours").waitFor();
         assert.match(await integrationRow.innerText(), /REST.*Outbound.*Daily.*100 records.*JSON/s);
+        await page.getByLabel("Filter by interface type").fill("rest");
+        await page.getByLabel("Filter by direction").fill("out");
+        assert.equal(await page.getByRole("row").filter({ hasText: "Reference integration" }).count(), 0);
+        await integrationRow.waitFor();
+        await page.getByLabel("Filter by direction").fill("inbound");
+        await page.getByText("No visible records match the current filters.").waitFor();
+        await page.getByRole("button", { name: "Reset filters" }).click();
+        await page.getByRole("row").filter({ hasText: "Reference integration" }).waitFor();
         await page.unroute("**/api/v1/nodes/directory");
         await page.getByRole("button", { name: "Refresh Integrations" }).click();
         await page.getByText("No visible integrations records were found.").waitFor();

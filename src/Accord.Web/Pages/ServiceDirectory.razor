@@ -37,6 +37,10 @@ else if (_lastUpdated is not null)
         </select>
         @if (IsCatalogue)
         {
+            <label for="directory-target-state">Filter by target state</label>
+            <input id="directory-target-state" type="search" @bind="_targetStateFilter" @bind:event="oninput" />
+            <label for="directory-vendor">Filter by vendor</label>
+            <input id="directory-vendor" type="search" @bind="_vendorFilter" @bind:event="oninput" />
             <label for="directory-waf">Filter by WAF status</label>
             <select id="directory-waf" @bind="_wafFilter">
                 <option value="">All WAF statuses</option>
@@ -44,6 +48,20 @@ else if (_lastUpdated is not null)
                 <option value="no">Not enabled</option>
                 <option value="unrecorded">Not recorded</option>
             </select>
+            <label for="directory-internet">Filter by internet-facing status</label>
+            <select id="directory-internet" @bind="_internetFilter">
+                <option value="">All internet-facing statuses</option>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+                <option value="unrecorded">Not recorded</option>
+            </select>
+        }
+        else
+        {
+            <label for="directory-interface">Filter by interface type</label>
+            <input id="directory-interface" type="search" @bind="_interfaceFilter" @bind:event="oninput" />
+            <label for="directory-direction">Filter by direction</label>
+            <input id="directory-direction" type="search" @bind="_directionFilter" @bind:event="oninput" />
         }
         <label for="directory-sort">Sort by</label>
         <select id="directory-sort" @bind="_sort">
@@ -55,9 +73,10 @@ else if (_lastUpdated is not null)
             <option value="ascending">Ascending</option>
             <option value="descending">Descending</option>
         </select>
+        <button class="secondary" @onclick="ResetFilters">Reset filters</button>
         @if (FilteredItems.Count == 0)
         {
-            <p>@(_search.Length == 0 && _statusFilter.Length == 0 && _wafFilter.Length == 0 ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the current filters.")</p>
+            <p>@(!HasFilters ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the current filters.")</p>
         }
         else
         {
@@ -163,6 +182,11 @@ else if (_lastUpdated is not null)
     private string _search = "";
     private string _statusFilter = "";
     private string _wafFilter = "";
+    private string _internetFilter = "";
+    private string _targetStateFilter = "";
+    private string _vendorFilter = "";
+    private string _interfaceFilter = "";
+    private string _directionFilter = "";
     private string _sort = "name";
     private string _sortOrder = "ascending";
     private string? _error, _detailError;
@@ -177,13 +201,22 @@ else if (_lastUpdated is not null)
     private bool IsCatalogue => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/')
         .Equals("catalogue", StringComparison.OrdinalIgnoreCase);
     private string Title => IsCatalogue ? "Application catalogue" : "Integrations";
+    private bool HasFilters => !string.IsNullOrWhiteSpace(_search) || _statusFilter.Length > 0 ||
+        _wafFilter.Length > 0 || _internetFilter.Length > 0 ||
+        !string.IsNullOrWhiteSpace(_targetStateFilter) || !string.IsNullOrWhiteSpace(_vendorFilter) ||
+        !string.IsNullOrWhiteSpace(_interfaceFilter) || !string.IsNullOrWhiteSpace(_directionFilter);
     private List<DirectoryNodeResponse> FilteredItems
     {
         get
         {
             var filtered = _items.Where(item => item.NodeKind == (IsCatalogue ? "UserApplication" : "AutomatedProcess") &&
             (_statusFilter.Length == 0 || AccordStatus.LabelForStatus(item.EffectiveStatus) == _statusFilter) &&
-            MatchesWaf(item) &&
+            MatchesBooleanFilter(item, _wafFilter, item.Application?.WafEnabled) &&
+            MatchesBooleanFilter(item, _internetFilter, item.Application?.InternetFacing) &&
+            MatchesProfileFilter(item, _targetStateFilter, item.Application?.TargetState) &&
+            MatchesProfileFilter(item, _vendorFilter, item.Application?.Vendor) &&
+            MatchesProfileFilter(item, _interfaceFilter, item.Integration?.InterfaceType) &&
+            MatchesProfileFilter(item, _directionFilter, item.Integration?.Direction) &&
             (item.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
              (item.EffectiveStatus?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
              AccordStatus.LabelForStatus(item.EffectiveStatus).Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
@@ -206,11 +239,15 @@ else if (_lastUpdated is not null)
         _details = null;
         _detailError = null;
         _detailLoading = false;
-        _search = "";
-        _statusFilter = "";
-        _wafFilter = "";
+        ResetFilters();
         _sort = "name";
         _sortOrder = "ascending";
+    }
+
+    private void ResetFilters()
+    {
+        _search = _statusFilter = _wafFilter = _internetFilter = "";
+        _targetStateFilter = _vendorFilter = _interfaceFilter = _directionFilter = "";
     }
 
     protected override Task OnAfterRenderAsync(bool firstRender)
@@ -331,12 +368,16 @@ else if (_lastUpdated is not null)
     private static string FieldText(DirectoryNodeResponse item, string? value) =>
         item.CanRead is true ? value ?? "Not recorded" : "Not available at your access level";
 
-    private bool MatchesWaf(DirectoryNodeResponse item) => _wafFilter switch
+    private static bool MatchesProfileFilter(DirectoryNodeResponse item, string filter, string? value) =>
+        string.IsNullOrWhiteSpace(filter) ||
+        (item.CanRead is true && (value?.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private static bool MatchesBooleanFilter(DirectoryNodeResponse item, string filter, bool? value) => filter switch
     {
         "" => true,
-        "yes" => item.CanRead is true && item.Application?.WafEnabled is true,
-        "no" => item.CanRead is true && item.Application?.WafEnabled is false,
-        "unrecorded" => item.CanRead is true && item.Application?.WafEnabled is null,
+        "yes" => item.CanRead is true && value is true,
+        "no" => item.CanRead is true && value is false,
+        "unrecorded" => item.CanRead is true && value is null,
         _ => false
     };
 

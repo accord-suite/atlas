@@ -83,11 +83,12 @@ technical specifications. Dedicated `/catalogue` and
 `/integrations` views list visible records, support name/status/authorized
 alias search, effective-status filtering, name/status sorting, and display
 permitted profiles on selection. Their tables show authorized application
-and integration profile fields, with a WAF filter for readable applications.
+and integration profile fields, with target-state, vendor, WAF and
+internet-facing filters for applications and interface-type and direction
+filters for integrations. Profile filters exclude Reference-only records.
 Reference-only directory results contain only the authorized node stub. They
 refresh every 30 seconds while visible and on visibility restoration.
-Additional profile-specific filters and profile presentation remain to be
-completed.
+Additional profile presentation remains to be completed.
 
 The dedicated `/outages/calendar` view shows authorized events in a monthly
 grid and chronological list, with local time-zone information and visible-tab

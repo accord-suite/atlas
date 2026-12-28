@@ -148,7 +148,7 @@ persona switcher to development.
 | Service desk | `/triage` | Present as an operations alias. Preserve existing links. |
 | Inventory / detail | `/inventory`, `/inventory/{id}` | Present. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
 | Quick Register | `/nodes/quick-register` | Current form is on `/inventory`; support authorized `?upstreamNodeId=` context when the dedicated flow exists. |
-| Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status and WAF filters, and name/status sorting; additional profile-specific filters remain to be implemented. |
+| Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
 | Dependency explorer | `/dependencies` | Proposed; current view is a selected-service diagram, not the full map. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
 | Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate page exists; authenticated deep link remains target work. |
