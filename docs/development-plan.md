@@ -410,6 +410,16 @@ also match the displayed Operational and Unknown labels. The solution build
 and isolated full browser workflow passed, including filtering, sorting, and
 combined no-match behavior.
 
+A focused graph slice groups direct visible dependencies into business
+capability, business service, application, process, and unclassified
+technology lanes. It provides keyboard-accessible node lists and a six-item
+per-lane expansion control, and distinguishes proposed and flagged edges
+from approved ones. Dependency-list requests now require Read access to the
+selected node; invisible endpoints remain excluded. Operational details and
+graph data are cleared on access demotion or authorization expiry. Two
+focused PostgreSQL tests, the full isolated browser workflow (including graph
+accessibility and access changes), and the solution build passed.
+
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
 need their full specified columns, profile-specific filters, and profile presentation;
 governance-attestation links, the full campus-wide Cytoscape/Dagre map,
