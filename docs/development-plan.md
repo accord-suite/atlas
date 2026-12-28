@@ -21,7 +21,7 @@
   - [x] Implement persisted outage, impact, maintenance-preview, and health-check workflows.
   - [x] Add transactional notification intent and PostgreSQL workflow tests.
   - [ ] Confirm the severity/frequency status matrix with the product owner.
-- [ ] [6. Durable notifications and background worker](#6-durable-notifications-and-background-worker)
+- [x] [6. Durable notifications and background worker](#6-durable-notifications-and-background-worker)
 - [ ] [7. Public status and out-of-band publication](#7-public-status-and-out-of-band-publication)
 - [ ] [8. Operational views and usability](#8-operational-views-and-usability)
 - [ ] [9. Production identity and integration boundary](#9-production-identity-and-integration-boundary)
@@ -271,10 +271,8 @@ Task 5 remains open because the source requirements specify a 3-by-3
 severity/frequency picker but no status mapping. The implementation provisionally
 maps `severity * frequency < 4` to `Degraded` and `>= 4` to `Outage`; the
 product owner must confirm or replace this policy before the task is declared
-complete. Future planned outages currently require explicit administrator
-activation and resolution; task 6 must add reliable scheduled start/end
-processing. This policy gate does not block work on durable notification
-dispatch.
+complete. Task 6 now provides the scheduled start/end processing; the unresolved
+matrix does not block work on durable notification dispatch.
 
 ### 6. Durable notifications and background worker
 
@@ -293,6 +291,27 @@ than treating enqueue as delivery.
 concurrent claiming, retries, deduplication, recovery after worker restart,
 and health-check notification delivery. Measure dispatch against the
 documented latency target under stated test conditions.
+
+**Implemented and verified:** `Accord.Worker` claims durable control records
+atomically with PostgreSQL `FOR UPDATE SKIP LOCKED`, applies capped exponential
+backoff and dead-lettering, recovers five-minute leases, and records
+per-recipient notification outcomes. Outage/health-check emails are consolidated
+by recipient, honor node preferences and outage mutes, and deduplicate repeated
+processing by dispatch/recipient/channel. The worker processes due scheduled
+outage starts and ends under the inventory mutation lock and records an
+explicit configured service-user audit actor. Migration `015` adds queue state,
+notification logs, preferences, mutes, and scheduled activation time; its
+idempotent script passed on a fresh database and as an upgrade preserving the
+existing inventory. The solution builds with zero warnings, EF reports no
+pending model changes, and all 29 inventory/worker tests (including PostgreSQL
+and Mailpit integration) pass. Those tests cover atomic rollback, concurrent
+claims, backoff, dead-lettering, reprocessing deduplication, lease recovery,
+notification preferences/mutes, health-check delivery, scheduled transitions,
+and the P-04 sub-60-second target by one local worker. The
+`SmtpEmailDispatcher` also successfully delivered through local Mailpit; no
+external SMTP credentials or provider were used. SMTP delivery is at-least-once
+across a process crash after remote acceptance but before the success log
+commits. Teams and CDN publication remain later tasks.
 
 ### 7. Public status and out-of-band publication
 
