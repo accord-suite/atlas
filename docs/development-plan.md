@@ -425,8 +425,14 @@ container and private Unix socket. The complete workflow passed in that
 configuration; an intentional browser-launch failure also confirmed cleanup
 of its test container and temporary files.
 
+The catalogue and integration tables now use a dedicated authorized
+projection for their profile columns, including a WAF filter. Reference-only
+records serialize only the four permitted stub fields. Three focused
+PostgreSQL authorization tests, the containerized browser workflow, and the
+solution build passed.
+
 **Remaining gates:** Task 8 is not complete. The dedicated directories still
-need their full specified columns, profile-specific filters, and profile presentation;
+need additional profile-specific filters and profile presentation;
 governance-attestation links, the full campus-wide Cytoscape/Dagre map,
 complete six-lane flow, and network/request lens remain outstanding. Complete
 manual accessibility review and the remaining representative-persona
