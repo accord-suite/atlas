@@ -50,8 +50,13 @@ async function verifyOperationalIncidentTimeline(page) {
         ] }));
     await page.route("**/api/v1/outages", route => route.fulfill({ status: 200, json: events }));
     await page.goto("http://127.0.0.1:5187/operations");
+    await page.locator("#operations-search").fill("operational");
+    await page.getByRole("status").filter({ hasText: /[1-9]\d* visible services match/ }).waitFor();
+    await page.getByRole("button", { name: "Clear search" }).click();
     await page.locator("#triage").getByRole("button", { name: "Demo restricted application", exact: true }).click();
     const details = page.locator("#service-details");
+    assert.equal(await details.locator("h3").evaluate(element => document.activeElement === element), true,
+        "selecting a service should move focus to its details");
     await details.locator("summary").filter({ hasText: "Impact and contact details" }).click();
     await details.getByText("Incident impact snapshot: Degraded", { exact: false }).first().waitFor();
     assert.ok(await details.getByText("Current service status may differ.", { exact: false }).count() > 0);

@@ -62,7 +62,7 @@ else
                         @foreach (var service in _ownedServices)
                         {
                             <tr>
-                                <td><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button></td>
+                                <td><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button></td>
                                 <td>@service.NodeKind</td>
                                 <td><AccordStatus Status="@service.EffectiveStatus" /></td>
                             </tr>
@@ -92,6 +92,11 @@ else
         <p>Search visible inventory, then inspect root causes, ownership, support routing, aliases, and knowledge-base links.</p>
         <label for="operations-search">Search by name, kind, effective status, or alias</label>
         <input id="operations-search" type="search" @bind="_search" @bind:event="oninput" />
+        @if (!string.IsNullOrWhiteSpace(_search))
+        {
+            <button class="secondary" @onclick='() => _search = ""'>Clear search</button>
+        }
+        <p role="status">@FilteredServices.Count() visible services match the search.</p>
         <div class="table-container" role="region" aria-label="Visible service inventory" tabindex="0">
             <table>
                 <thead><tr><th scope="col">Service</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
@@ -99,7 +104,7 @@ else
                     @foreach (var service in FilteredServices)
                     {
                         <tr>
-                            <td><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button></td>
+                            <td><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button></td>
                             <td>@service.NodeKind</td>
                             <td>@(service.DirectStatus is null ? "Restricted" : StatusText(service.DirectStatus))</td>
                             <td><AccordStatus Status="@service.EffectiveStatus" /></td>
@@ -115,7 +120,7 @@ else
         @if (_selectedService is not null)
         {
             <section id="service-details" aria-labelledby="service-details-heading">
-                <h3 id="service-details-heading">@_selectedService.Name</h3>
+                <h3 id="service-details-heading" tabindex="-1" @ref="_serviceDetailsHeading">@_selectedService.Name</h3>
                 @if (_detailLoading)
                 {
                     <p>Loading support and dependency details...</p>
@@ -310,10 +315,11 @@ else
     <section id="catalogue" aria-labelledby="catalogue-heading">
         <h2 id="catalogue-heading">Application catalogue</h2>
         <p>Applications available in the inventory you are authorized to view.</p>
+        <p><a href="/catalogue">Open application catalogue</a></p>
         <ul>
             @foreach (var service in _services.Where(service => service.NodeKind == "UserApplication").OrderBy(service => service.Name))
             {
-                <li><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
+                <li><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
             }
         </ul>
     </section>
@@ -321,10 +327,11 @@ else
     <section id="integrations" aria-labelledby="integrations-heading">
         <h2 id="integrations-heading">Integrations</h2>
         <p>Automated process records and their integration profiles.</p>
+        <p><a href="/integrations">Open integrations</a></p>
         <ul>
             @foreach (var service in _services.Where(service => service.NodeKind == "AutomatedProcess").OrderBy(service => service.Name))
             {
-                <li><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
+                <li><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
             }
         </ul>
         @if (_services.All(service => service.NodeKind != "AutomatedProcess"))
@@ -335,6 +342,7 @@ else
 
     <section id="calendar" aria-labelledby="calendar-heading">
         <h2 id="calendar-heading">Outage calendar and maintenance</h2>
+        <p><a href="/outages/calendar">Open outage calendar</a></p>
         @if (_outages.Count == 0)
         {
             <p>No outage or maintenance events are available to your account.</p>
@@ -370,7 +378,7 @@ else
                                     @foreach (var affected in outage.AffectedNodes)
                                     {
                                         <li>
-                                            <button class="link-button" @onclick="() => SelectServiceAsync(affected.Id)">@affected.Name</button>
+                                            <button class="link-button" @onclick="() => SelectServiceFromListAsync(affected.Id)">@affected.Name</button>
                                             — @StatusText(affected.ImpactStatus)
                                             @if (affected.IsDirectlyAffected)
                                             {
@@ -426,6 +434,7 @@ else
 
     <section id="graph" aria-labelledby="graph-heading">
         <h2 id="graph-heading">Layered flow and graph</h2>
+        <p><a href="/dependencies">Open dependency map</a></p>
         <label for="graph-service">Select a service to inspect its visible dependencies</label>
         <select id="graph-service" value="@(_selectedService?.Id.ToString() ?? string.Empty)" @onchange="OnGraphSelectionChangedAsync">
             <option value="">Select a service</option>
@@ -542,7 +551,7 @@ else
                                     <li>
                                         @if (_services.Any(service => service.Id == node.Id))
                                         {
-                                            <button class="link-button" @onclick="() => SelectServiceAsync(node.Id)">@node.Name</button>
+                                            <button class="link-button" @onclick="() => SelectServiceFromListAsync(node.Id)">@node.Name</button>
                                         }
                                         else
                                         {

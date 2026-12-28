@@ -3,6 +3,7 @@ using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
 using Accord.Shared.Inventory;
+using Accord.Web.Components;
 using Accord.Web.Core.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
@@ -46,6 +47,8 @@ public partial class Operations
     private bool _includeOwnerContacts;
     private bool _hidden;
     private bool _disposed;
+    private bool _focusServiceDetails;
+    private ElementReference _serviceDetailsHeading;
     private long _selectionVersion;
     private CancellationTokenSource _pollingCancellation = new();
     private Task? _pollingTask;
@@ -63,7 +66,8 @@ public partial class Operations
             return _services.Where(service =>
                 service.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 service.NodeKind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                (service.EffectiveStatus?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                StatusText(service.EffectiveStatus).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                AccordStatus.LabelForStatus(service.EffectiveStatus).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 (service.Aliases?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false));
         }
     }
@@ -77,11 +81,18 @@ public partial class Operations
 
     protected override async Task OnInitializedAsync() => await RefreshAsync();
 
-    protected override Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return Task.CompletedTask;
-        _visibilityInitialization = InitializeVisibilityAsync();
-        return _visibilityInitialization;
+        if (_focusServiceDetails && _selectedService is not null)
+        {
+            _focusServiceDetails = false;
+            await _serviceDetailsHeading.FocusAsync();
+        }
+        if (firstRender)
+        {
+            _visibilityInitialization = InitializeVisibilityAsync();
+            await _visibilityInitialization;
+        }
     }
 
     private async Task InitializeVisibilityAsync()
@@ -227,6 +238,12 @@ public partial class Operations
         _expandedGraphLayers.Clear();
         _selectedService = _services.FirstOrDefault(service => service.Id == id);
         await LoadSelectedServiceAsync();
+    }
+
+    private Task SelectServiceFromListAsync(Guid id)
+    {
+        _focusServiceDetails = true;
+        return SelectServiceAsync(id);
     }
 
     private async Task OnGraphSelectionChangedAsync(ChangeEventArgs args)

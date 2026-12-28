@@ -379,6 +379,11 @@ or controls become available.
   after a conflict. Browser confirmations are used in the current baseline;
   manual keyboard, screen-reader and representative-persona reviews remain
   release gates.
+* In the operational workspace, selecting a service from a list moves
+  keyboard focus to its details. Search accepts the displayed status label as
+  well as the underlying status, reports the visible match count, and can be
+  cleared. Dedicated catalogue, integration, calendar and map links remain
+  available alongside the overview.
 * Liam can model each direction of an integration as a distinct
   `AutomatedProcess`, with interface type, direction, frequency, volume, data
   format and SLA window. Do not create bidirectional operational cycles.
