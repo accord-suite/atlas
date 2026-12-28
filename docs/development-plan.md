@@ -520,6 +520,13 @@ stale. Three focused incident workflow tests, the solution build and targeted
 browser checks passed, including role restrictions, comments, refresh,
 access expiry and automated accessibility.
 
+Owner health checks now link to Quick Register with an authorized upstream
+suggestion and a fixed return link. The existing server transaction rechecks
+the provider and creates only a proposed dependency; the new record is not
+directly added to the outage. The solution build and focused browser checks
+passed, including invalid context, incompatible kinds, safe return links and
+rollback when provider validation fails.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
 metadata is not modeled. Complete
