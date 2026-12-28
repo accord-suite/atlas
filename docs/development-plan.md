@@ -365,6 +365,32 @@ including non-color status indicators.
 Representative personas can complete the documented workflows; accessibility,
 polling, tab-focus refresh, and browser error states are tested.
 
+**Implemented baseline:** `/operations`, `/service-desk`, and `/triage` provide
+an API-backed operations workspace while preserving the fictional demo at
+`/demo-triage`. It includes visible owned services, health-check summaries,
+searchable visible inventory, catalogue and integration summaries, outage and
+maintenance details, authorized contact hand-off, opt-in owner-contact impact
+exports, per-outage notification mute controls, and a selected-service
+dependency view. Operational projections omit direct status, support routing,
+aliases, knowledgebase links, profiles, and owner details for Reference-only
+records. Refresh runs every 30 seconds while the tab is visible and on
+visibility restoration. Focused PostgreSQL tests cover owned-service
+visibility, Reference-field sanitization, and authorized/expired mute state.
+The full inventory suite passed serially against a fresh database: 35 passed,
+one Mailpit-dependent test skipped because `MAILPIT_SMTP_HOST` was not set.
+The complete solution build passed with zero warnings and errors; JavaScript
+syntax and `git diff --check` passed.
+
+**Remaining gates:** Task 8 is not complete. Dedicated `/catalogue`,
+`/integrations`, and `/outages/calendar` routes; governance-attestation links;
+the full campus-wide Cytoscape/Dagre map; and the complete six-lane flow and
+network/request lens remain outstanding. The browser smoke script covers
+accessibility automation, mobile reflow, API error recovery, visibility
+resynchronization, polling, and CSV initiation, but could not be run: the
+existing API on `127.0.0.1:5187` predates these changes and was not restarted
+to avoid disrupting it. Run the browser workflow against a fresh API/Web host
+and complete manual accessibility review before closing this task.
+
 ### 9. Production identity and integration boundary
 
 Implement real Microsoft Entra ID authentication: configure the Blazor
