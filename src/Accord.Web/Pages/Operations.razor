@@ -81,7 +81,7 @@ else
             <ul>
                 @foreach (var check in _healthChecks)
                 {
-                    <li><a href="/outages/health-checks">@check.OutageTitle — @check.NodeName</a></li>
+                    <li><a href="@($"/outages/{check.OutageId}/health-check/{check.Id}")">@check.OutageTitle — @check.NodeName</a></li>
                 }
             </ul>
         }

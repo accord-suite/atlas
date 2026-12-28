@@ -151,7 +151,7 @@ persona switcher to development.
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
 | Dependency explorer | `/dependencies` | An authorized bounded overview and paginated node/relationship browsing provide Cytoscape/Dagre and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
-| Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate page exists; authenticated deep link remains target work. |
+| Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate and authorized pending-request views exist. Development sign-in requires returning to the link; production Entra sign-in is task 9. |
 | Status preview | `/public-status-preview` | Authenticated internal re-render, not a public static page. |
 | Governance / attestations | `/governance`, `/attestations/{campaignId}` | Planned; do not create dead navigation or invented counts. |
 | Administration / import | `/admin`, `/admin/import` | Planned and subject to scope, API and authorization. |

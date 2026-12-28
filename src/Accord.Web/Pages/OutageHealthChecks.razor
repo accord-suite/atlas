@@ -1,5 +1,7 @@
 @page "/outages/health-checks"
+@page "/outages/{OutageId:guid}/health-check/{RequestId:guid}"
 @using System.Text.Json
+@using System.Net
 @using Accord.Shared.Inventory
 @using Accord.Web.Core.Services
 @inject InventoryApiService Api
@@ -15,14 +17,19 @@
 @if (_error is not null)
 {
     <p role="alert" class="error">@_error</p>
+    @if (_signedOut) { <p><a href="/">Sign in as a demo persona</a>, then return to this page.</p> }
+}
+@if (_message is not null)
+{
+    <p role="status">@_message</p>
 }
 @if (_loading)
 {
     <p>Loading health-check requests...</p>
 }
-else if (_requests.Count == 0)
+else if (_error is null && _requests.Count == 0)
 {
-    <p>No pending health-check requests are available.</p>
+    <p>@(RequestId is null ? "No pending health-check requests are available." : "This health-check request is not available to your account, or has already been answered.")</p>
 }
 else
 {
@@ -34,9 +41,9 @@ else
             <fieldset>
                 <legend>Verification result</legend>
                 <label><input type="radio" name="@($"result-{request.Id}")" checked="@(_results[request.Id] == 1)"
-                              @onchange="args => SetResult(request.Id, 1, args)" /> Pass</label>
+                              @onchange="() => SetResult(request.Id, 1)" /> Pass</label>
                 <label><input type="radio" name="@($"result-{request.Id}")" checked="@(_results[request.Id] == 2)"
-                              @onchange="args => SetResult(request.Id, 2, args)" /> Fail</label>
+                              @onchange="() => SetResult(request.Id, 2)" /> Fail</label>
             </fieldset>
             <label for="@($"comments-{request.Id}")">Comments</label>
             <textarea id="@($"comments-{request.Id}")" @bind="_comments[request.Id]" maxlength="2000"></textarea>
@@ -48,27 +55,44 @@ else
 }
 
 @code {
+    [Parameter] public Guid? OutageId { get; set; }
+    [Parameter] public Guid? RequestId { get; set; }
     private List<OutageHealthCheckRequestResponse> _requests = [];
     private readonly Dictionary<Guid, short> _results = [];
     private readonly Dictionary<Guid, string?> _comments = [];
     private string? _error;
+    private string? _message;
     private bool _loading = true;
     private bool _busy;
+    private bool _signedOut;
+    private long _loadVersion;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        _message = null;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
+        var version = ++_loadVersion;
+        _loading = true;
         _error = null;
+        _signedOut = false;
+        _requests = [];
         try
         {
             var response = await Api.GetMyHealthChecksAsync();
+            if (version != _loadVersion) return;
             if (!response.IsSuccess || response.Value is null)
             {
+                _signedOut = response.StatusCode == HttpStatusCode.Unauthorized;
                 _error = response.Detail ?? "Unable to load health-check requests.";
                 return;
             }
-            _requests = response.Value;
+            _requests = RequestId is Guid requestId
+                ? response.Value.Where(request => request.Id == requestId && request.OutageId == OutageId).ToList()
+                : response.Value;
             foreach (var request in _requests)
             {
                 _results.TryAdd(request.Id, 1);
@@ -77,33 +101,41 @@ else
         }
         catch (HttpRequestException)
         {
-            _error = "Unable to connect to the Accord API.";
+            if (version == _loadVersion) _error = "Unable to connect to the Accord API.";
         }
         catch (JsonException)
         {
-            _error = "The Accord API returned an unexpected response.";
+            if (version == _loadVersion) _error = "The Accord API returned an unexpected response.";
         }
         finally
         {
-            _loading = false;
+            if (version == _loadVersion) _loading = false;
         }
     }
 
     private async Task SubmitAsync(OutageHealthCheckRequestResponse request)
     {
         if (_busy) return;
+        var version = _loadVersion;
         _busy = true;
         _error = null;
         try
         {
             var response = await Api.SubmitHealthCheckAsync(request.Id,
                 new(request.RowVersion, _results[request.Id], _comments[request.Id]));
+            if (version != _loadVersion) return;
             if (!response.IsSuccess)
             {
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                {
+                    _requests = [];
+                    _signedOut = response.StatusCode == HttpStatusCode.Unauthorized;
+                }
                 _error = response.Detail ?? "Unable to save the health-check response.";
                 return;
             }
             await LoadAsync();
+            if (_loadVersion == version + 1) _message = "Your health-check response was saved.";
         }
         catch (HttpRequestException)
         {
@@ -119,9 +151,5 @@ else
         }
     }
 
-    private void SetResult(Guid requestId, short result, ChangeEventArgs args)
-    {
-        if (args.Value is true || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
-            _results[requestId] = result;
-    }
+    private void SetResult(Guid requestId, short result) => _results[requestId] = result;
 }

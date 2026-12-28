@@ -170,6 +170,71 @@ async function verifyMissedSystemRegistration(page) {
     await page.unroute("**/api/v1/outages/health-check-requests/mine");
 }
 
+async function verifyHealthCheckDeepLinks(page) {
+    const outageId = "70000000-0000-0000-0000-000000000001";
+    const requestId = "80000000-0000-0000-0000-000000000001";
+    const path = `/outages/${outageId}/health-check/${requestId}`;
+    const unsigned = await page.context().browser().newContext();
+    try {
+        const visitor = await unsigned.newPage();
+        await visitor.goto(`http://127.0.0.1:5187${path}`);
+        await visitor.getByRole("link", { name: "Sign in as a demo persona" }).waitFor();
+        await visitor.getByRole("link", { name: "Sign in as a demo persona" }).click();
+        await visitor.locator("#persona").selectOption("admin");
+        await visitor.getByRole("button", { name: "Sign in as persona" }).click();
+        await visitor.getByRole("button", { name: "Sign out" }).waitFor();
+        await visitor.goBack();
+        await visitor.getByText("This health-check request is not available to your account, or has already been answered.").waitFor();
+    } finally {
+        await unsigned.close();
+    }
+
+    let answered = false;
+    let denySubmission = true;
+    await page.route("**/api/v1/outages/health-check-requests/mine", route => route.fulfill({
+        status: 200, json: answered ? [] : [
+            { id: requestId, outageId, outageTitle: "Fictional outage",
+                nodeId: "40000000-0000-0000-0000-000000000001", nodeName: "Visible owner record",
+                requestedAt: "2025-01-01T10:00:00Z", rowVersion: null },
+            { id: "80000000-0000-0000-0000-000000000002", outageId,
+                outageTitle: "Other outage", nodeId: "40000000-0000-0000-0000-000000000002",
+                nodeName: "Other owner record", requestedAt: "2025-01-01T10:00:00Z", rowVersion: null }
+        ]
+    }));
+    await page.route(`**/api/v1/outages/health-check-requests/${requestId}/response`, route => {
+        if (denySubmission) return route.fulfill({ status: 403 });
+        assert.equal(route.request().postDataJSON().result, 2);
+        assert.equal(route.request().postDataJSON().comments, "Still failing");
+        answered = true;
+        return route.fulfill({ status: 204 });
+    });
+    await page.goto(`http://127.0.0.1:5187/outages/70000000-0000-0000-0000-000000000002/health-check/${requestId}`);
+    await page.getByText("This health-check request is not available to your account, or has already been answered.").waitFor();
+    assert.equal(await page.getByText("Visible owner record", { exact: false }).count(), 0);
+    await page.goto(`http://127.0.0.1:5187${path}`);
+    await page.getByRole("heading", { name: "Fictional outage — Visible owner record" }).waitFor();
+    assert.equal(await page.getByText("Other owner record", { exact: false }).count(), 0);
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    await page.getByLabel("Fail", { exact: true }).check();
+    await page.getByLabel("Comments").fill("Still failing");
+    await page.getByRole("button", { name: "Submit response" }).click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByText("Visible owner record", { exact: false }).count(), 0,
+        "denied submission must clear previously visible request details");
+    denySubmission = false;
+    await page.reload();
+    await page.getByRole("heading", { name: "Fictional outage — Visible owner record" }).waitFor();
+    await page.getByLabel("Fail", { exact: true }).check();
+    await page.getByLabel("Comments").fill("Still failing");
+    await page.getByRole("button", { name: "Submit response" }).click();
+    await page.getByRole("status").filter({ hasText: "Your health-check response was saved." }).waitFor();
+    await page.getByText("This health-check request is not available to your account, or has already been answered.").waitFor();
+    await page.unroute("**/api/v1/outages/health-check-requests/mine");
+    await page.unroute(`**/api/v1/outages/health-check-requests/${requestId}/response`);
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -184,6 +249,11 @@ async function main() {
         if (process.env.ACCORD_MISSED_SYSTEM_ONLY === "1") {
             await verifyMissedSystemRegistration(page);
             console.log("Missed-system registration browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_HEALTH_CHECK_LINK_ONLY === "1") {
+            await verifyHealthCheckDeepLinks(page);
+            console.log("Owner health-check deep-link browser checks passed.");
             return;
         }
         if (process.env.ACCORD_INCIDENT_TIMELINE_ONLY === "1") {

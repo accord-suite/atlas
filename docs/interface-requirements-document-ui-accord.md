@@ -115,6 +115,10 @@ Owner health checks link to Quick Register with a server-authorized upstream
 suggestion and a fixed return link. The server revalidates the proposed
 dependency on registration. A new record is not directly added to the outage,
 and its proposed dependency does not propagate status until approved.
+Dashboard links open an individual pending health check only when its outage
+and request IDs match an authorized request returned by the server. Development
+sign-in requires returning to the link; production Entra sign-in remains
+task 9.
 
 The `/dependencies` view provides an authorized Cytoscape/Dagre map, a
 synchronized keyboard-accessible node and relationship table, dependency and
