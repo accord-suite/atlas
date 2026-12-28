@@ -196,6 +196,12 @@ public class InventoryNodeService(
         var node = await db.Nodes.SingleAsync(item => item.Id == id, cancellationToken);
         if (node.RowVersion != request.RowVersion.Value)
             return new(InventoryResultCode.Conflict, "This node changed. Reload it before saving.");
+        var wasPublic = IsPublicProductionNode(node.VisibilityTier, node.Environment, node.LifecycleStage, node.PublicDisplayName);
+        var willBePublic = IsPublicProductionNode(node.VisibilityTier, (EnvironmentType)request.Environment.Value,
+            (LifecycleStage)request.LifecycleStage.Value, request.PublicDisplayName);
+        var publicDataChanged = node.Environment != (EnvironmentType)request.Environment.Value ||
+                                node.LifecycleStage != (LifecycleStage)request.LifecycleStage.Value ||
+                                node.PublicDisplayName != request.PublicDisplayName;
         if (access < NodeAccessLevel.Owner && (node.LifecycleStage == LifecycleStage.Retired ||
             request.LifecycleStage.Value == (short)LifecycleStage.Retired))
             return new(InventoryResultCode.Forbidden, "Owner access is required to change retirement.");
@@ -226,6 +232,8 @@ public class InventoryNodeService(
         await audit.RecordAsync(principal, id, "node.edit", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before saving."); }
+        if ((wasPublic || willBePublic) && publicDataChanged)
+            await graph.QueuePublicStatusPublicationAsync("public-inventory-changed", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);
     }
@@ -243,11 +251,14 @@ public class InventoryNodeService(
             return new(InventoryResultCode.Conflict, "This node changed. Reload it before retiring.");
         if (await graph.HasActiveDependenciesAsync(id, cancellationToken))
             return new(InventoryResultCode.Conflict, "Remove active dependencies before retiring this node.");
+        var wasPublic = IsPublicProductionNode(node.VisibilityTier, node.Environment, node.LifecycleStage, node.PublicDisplayName);
         node.LifecycleStage = LifecycleStage.Retired;
         node.UpdatedAt = DateTimeOffset.UtcNow;
         await audit.RecordAsync(principal, id, "node.retire", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before retiring."); }
+        if (wasPublic)
+            await graph.QueuePublicStatusPublicationAsync("public-inventory-changed", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);
     }
@@ -283,11 +294,16 @@ public class InventoryNodeService(
         var node = await db.Nodes.SingleAsync(item => item.Id == id, cancellationToken);
         if (rowVersion is not null && node.RowVersion != rowVersion)
             return new(InventoryResultCode.Conflict, "This node changed. Reload it before changing visibility.");
+        var wasPublic = IsPublicProductionNode(node.VisibilityTier, node.Environment, node.LifecycleStage, node.PublicDisplayName);
+        var willBePublic = IsPublicProductionNode((VisibilityTier)visibility.Value, node.Environment,
+            node.LifecycleStage, node.PublicDisplayName);
         node.VisibilityTier = (VisibilityTier)visibility.Value;
         node.UpdatedAt = DateTimeOffset.UtcNow;
         await audit.RecordAsync(principal, id, "node.visibility", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before changing visibility."); }
+        if (wasPublic != willBePublic)
+            await graph.QueuePublicStatusPublicationAsync("public-inventory-changed", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);
     }
@@ -316,4 +332,9 @@ public class InventoryNodeService(
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);
     }
+
+    private static bool IsPublicProductionNode(
+        VisibilityTier visibility, EnvironmentType environment, LifecycleStage lifecycle, string? publicDisplayName) =>
+        visibility == VisibilityTier.Public && environment == EnvironmentType.Prod &&
+        lifecycle == LifecycleStage.Active && !string.IsNullOrWhiteSpace(publicDisplayName);
 }

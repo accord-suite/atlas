@@ -20,4 +20,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 table { border-collapse: collapse; width: 100%; margin-bottom: 1rem; }
 th, td { padding: .7rem; border-bottom: 1px solid #c8d1df; text-align: left; }
 th { background: #edf2f8; }
+.public-status { font-weight: 700; }
+.public-status.operational { color: #14532d; }
+.public-status.degraded { color: #713f12; }
+.public-status.outage { color: #7f1d1d; }
+.public-status.unknown { color: #334155; }
 #blazor-error-ui { display: none; position: fixed; bottom: 0; background: #ffebeb; padding: 1rem; width: 100%; }

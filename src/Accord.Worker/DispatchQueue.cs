@@ -1,11 +1,31 @@
 using Accord.Domain.Inventory;
 using Accord.Infrastructure.Inventory;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace Accord.Worker;
 
 public sealed class DispatchQueue(IDbContextFactory<InventoryDbContext> contextFactory)
 {
+    public async Task QueuePublicStatusRefreshAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO dispatch_control_records
+                (id, event_type, aggregate_id, payload, deduplication_key, created_at)
+            VALUES
+                ({Guid.CreateVersion7()}, {"public-status.publish"}, {Guid.Empty},
+                 {JsonSerializer.Serialize(new { reason = "worker-startup" })}::jsonb,
+                 {"public-status"}, {DateTimeOffset.UtcNow})
+            ON CONFLICT (deduplication_key)
+                WHERE processing_status = 0 AND deduplication_key IS NOT NULL
+            DO UPDATE SET
+                aggregate_id = EXCLUDED.aggregate_id,
+                payload = EXCLUDED.payload,
+                created_at = EXCLUDED.created_at
+            """, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<DispatchControlRecord>> ClaimBatchAsync(
         int batchSize, CancellationToken cancellationToken, int maxAttempts = 10)
     {

@@ -80,6 +80,7 @@ public class DispatchControlRecord
     public string EventType { get; set; } = "";
     public Guid AggregateId { get; set; }
     public string Payload { get; set; } = "{}";
+    public string? DeduplicationKey { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DispatchProcessingStatus ProcessingStatus { get; set; }
     public int AttemptCount { get; set; }

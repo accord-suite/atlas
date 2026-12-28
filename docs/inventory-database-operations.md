@@ -13,7 +13,8 @@ The checked-in inventory scripts `006-inventory.sql`, `007-inventory-audit.sql`,
 `008-inventory-profiles.sql`, `009-inventory-taxonomy.sql`,
 `010-inventory-display-contracts.sql`, `011-vendor-concurrency.sql`, and
 `012-inventory-graph-status.sql`, `013-inventory-dependency-concurrency.sql`,
-`014-inventory-incidents.sql`, and `015-durable-notifications-worker.sql` are
+`014-inventory-incidents.sql`, `015-durable-notifications-worker.sql`, and
+`016-public-status-publication.sql` are
 generated from EF Core migrations and can be applied repeatedly in that order.
 They track application in `__EFMigrationsHistory`; do not manually alter migration history. Run them
 with a DBA account authorized to create the required tables, indexes, and
@@ -49,6 +50,7 @@ dotnet ef migrations script VendorConcurrency InventoryGraphAndStatus --idempote
 dotnet ef migrations script InventoryGraphAndStatus InventoryDependencyConcurrency --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\013-inventory-dependency-concurrency.sql
 dotnet ef migrations script InventoryDependencyConcurrency InventoryIncidents --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\014-inventory-incidents.sql
 dotnet ef migrations script InventoryIncidents DurableNotificationsAndWorker --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\015-durable-notifications-worker.sql
+dotnet ef migrations script DurableNotificationsAndWorker PublicStatusPublication --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\016-public-status-publication.sql
 ```
 
 Review the generated SQL and test both fresh installation and upgrades before

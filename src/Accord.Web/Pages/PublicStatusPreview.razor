@@ -1,0 +1,84 @@
+@page "/public-status-preview"
+@using Accord.Shared.Inventory
+@inject Accord.Web.Core.Services.PublicStatusApiService PublicStatusApi
+
+<PageTitle>Public status preview</PageTitle>
+
+<main>
+    <h1>Public status preview</h1>
+    <p><a href="/">Back to Accord dashboard</a></p>
+    <p>This app preview renders the sanitized status data. The generated static HTML remains a local artifact and is not served here.</p>
+    @if (_loading)
+    {
+        <p role="status">Loading public status data...</p>
+    }
+    else if (_error is not null)
+    {
+        <div class="error" role="alert">@_error</div>
+    }
+    else if (_preview is not null)
+    {
+        <p>Generated <time datetime="@_preview.GeneratedAt.ToString("O")">@_preview.GeneratedAt.ToLocalTime().ToString("g")</time></p>
+        @if (_preview.Services.Count == 0)
+        {
+            <p>No public production services are currently listed.</p>
+        }
+        else
+        {
+            <div class="table-container">
+                <table>
+                    <caption>Public production service status</caption>
+                    <thead>
+                        <tr><th scope="col">Service</th><th scope="col">Status</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var service in _preview.Services)
+                        {
+                            var (statusClass, label) = StatusLabel(service.Status);
+                            <tr>
+                                <th scope="row">@service.Name</th>
+                                <td><span class="public-status @statusClass">@label</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</main>
+
+@code {
+    private PublicStatusPreviewResponse? _preview;
+    private string? _error;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var response = await PublicStatusApi.GetPreviewAsync();
+            if (response.IsSuccess && response.Value is not null)
+                _preview = response.Value;
+            else
+                _error = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                    ? "Sign in to review the public status preview."
+                    : $"Unable to load the public status preview (HTTP {(int)response.StatusCode}).";
+        }
+        catch (HttpRequestException)
+        {
+            _error = "The public status preview could not reach Accord. Check the local API and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static (string ClassName, string Label) StatusLabel(string status) => status switch
+    {
+        "Healthy" => ("operational", "Operational"),
+        "Degraded" => ("degraded", "Degraded"),
+        "Outage" => ("outage", "Outage"),
+        _ => ("unknown", "Unknown")
+    };
+}

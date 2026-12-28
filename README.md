@@ -93,12 +93,19 @@ dashboard and triage continue to use separate demo data; existing `demo_*`
 data is not automatically imported into inventory.
 
 An authorized DBA can apply `db-init\006-inventory.sql` through
-`db-init\015-durable-notifications-worker.sql` in order to an empty dedicated
+`db-init\016-public-status-publication.sql` in order to an empty dedicated
 database or a database containing the version-5 demo schema. The inventory
 scripts are idempotent and do not require the demo scripts. Take and verify a
 backup first; see [inventory database operations](docs/inventory-database-operations.md)
 for upgrade, recovery, and dedicated PostgreSQL test instructions. The API
 does not apply inventory migrations at startup.
+
+The worker writes the generated public-status HTML to the private
+`src/Accord.Api/App_Data/PublicStatus` folder by default. The app review page
+renders the sanitized status data through an authenticated JSON endpoint; the
+HTML artifact is not served from the web root. External static-site publishing
+is a deferred follow-up. A separately deployed worker must set
+`PublicStatus__OutputDirectory` to an absolute writable private folder.
 
 To exercise inventory endpoints locally, set `ConnectionStrings__Inventory`
 to an initialized inventory database in addition to `ConnectionStrings__Demo`.

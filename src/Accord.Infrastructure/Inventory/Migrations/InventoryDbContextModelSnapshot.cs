@@ -327,6 +327,11 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("DeduplicationKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deduplication_key");
+
                     b.Property<string>("EventType")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -358,6 +363,10 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnName("processing_status");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeduplicationKey")
+                        .IsUnique()
+                        .HasFilter("processing_status = 0 AND deduplication_key IS NOT NULL");
 
                     b.HasIndex("CreatedAt", "Id");
 

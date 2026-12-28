@@ -1,4 +1,4 @@
-using Accord.Worker.Notifications;
+using Accord.Worker.PublicStatus;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,12 +13,18 @@ public sealed class DispatchBackgroundService(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var initialStatusRefreshQueued = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 using var scope = scopeFactory.CreateScope();
                 var queue = scope.ServiceProvider.GetRequiredService<DispatchQueue>();
+                if (!initialStatusRefreshQueued)
+                {
+                    await queue.QueuePublicStatusRefreshAsync(stoppingToken);
+                    initialStatusRefreshQueued = true;
+                }
                 var records = await queue.ClaimBatchAsync(
                     options.Value.BatchSize, stoppingToken, options.Value.MaxAttempts);
                 foreach (var record in records)
@@ -26,7 +32,7 @@ public sealed class DispatchBackgroundService(
                     try
                     {
                         using var recordScope = scopeFactory.CreateScope();
-                        var processor = recordScope.ServiceProvider.GetRequiredService<DispatchNotificationProcessor>();
+                        var processor = recordScope.ServiceProvider.GetRequiredService<DispatchRecordProcessor>();
                         await processor.ProcessAsync(record, stoppingToken);
                         await queue.CompleteAsync(record.Id, stoppingToken);
                     }

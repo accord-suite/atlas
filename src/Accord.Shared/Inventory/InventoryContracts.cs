@@ -104,3 +104,6 @@ public sealed class ComponentProfileData
 public sealed record RenameNodeRequest(string? Name);
 public sealed record SetNodeVisibilityRequest(short? VisibilityTier, uint? RowVersion = null);
 public sealed record SetNodeGroupAccessRequest(short AccessLevel);
+public sealed record PublicStatusServiceResponse(string Name, string Status);
+public sealed record PublicStatusPreviewResponse(
+    DateTimeOffset GeneratedAt, IReadOnlyList<PublicStatusServiceResponse> Services);

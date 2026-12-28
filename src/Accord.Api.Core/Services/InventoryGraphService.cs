@@ -1,5 +1,6 @@
 using System.Data;
 using System.Security.Claims;
+using System.Text.Json;
 using Accord.Domain.Inventory;
 using Accord.Infrastructure.Inventory;
 using Accord.Shared.Inventory;
@@ -384,8 +385,34 @@ public class InventoryGraphService(
                 EffectiveFrom = now
             });
         }
+        var changedNodeIds = replacements.Select(replacement => replacement.NodeId).ToArray();
+        if (changedNodeIds.Length > 0 && await db.Nodes.AnyAsync(node =>
+                changedNodeIds.Contains(node.Id) &&
+                node.VisibilityTier == VisibilityTier.Public &&
+                node.Environment == EnvironmentType.Prod &&
+                node.LifecycleStage == LifecycleStage.Active &&
+                node.PublicDisplayName != null && node.PublicDisplayName != "",
+                cancellationToken))
+        {
+            await QueuePublicStatusPublicationAsync("effective-status-changed", cancellationToken);
+        }
         await db.SaveChangesAsync(cancellationToken);
     }
+
+    internal Task<int> QueuePublicStatusPublicationAsync(string reason, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO dispatch_control_records
+                (id, event_type, aggregate_id, payload, deduplication_key, created_at)
+            VALUES
+                ({Guid.CreateVersion7()}, {"public-status.publish"}, {Guid.Empty},
+                 {JsonSerializer.Serialize(new { reason })}::jsonb, {"public-status"}, {DateTimeOffset.UtcNow})
+            ON CONFLICT (deduplication_key)
+                WHERE processing_status = 0 AND deduplication_key IS NOT NULL
+            DO UPDATE SET
+                aggregate_id = EXCLUDED.aggregate_id,
+                payload = EXCLUDED.payload,
+                created_at = EXCLUDED.created_at
+            """, cancellationToken);
 
     internal async Task<HealthStatus> GetEffectiveStatusAsync(Guid nodeId, CancellationToken cancellationToken) =>
         await db.NodeStatuses.AsNoTracking().Where(status => status.NodeId == nodeId &&

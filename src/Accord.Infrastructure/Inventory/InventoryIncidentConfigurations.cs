@@ -156,6 +156,7 @@ internal sealed class DispatchControlRecordConfiguration : IEntityTypeConfigurat
         entity.Property(record => record.EventType).HasColumnName("event_type").HasMaxLength(100).IsRequired();
         entity.Property(record => record.AggregateId).HasColumnName("aggregate_id");
         entity.Property(record => record.Payload).HasColumnName("payload").HasColumnType("jsonb").IsRequired();
+        entity.Property(record => record.DeduplicationKey).HasColumnName("deduplication_key").HasMaxLength(100);
         entity.Property(record => record.CreatedAt).HasColumnName("created_at");
         entity.Property(record => record.ProcessingStatus).HasColumnName("processing_status")
             .HasDefaultValue(DispatchProcessingStatus.Pending);
@@ -167,6 +168,8 @@ internal sealed class DispatchControlRecordConfiguration : IEntityTypeConfigurat
         entity.HasIndex(record => new { record.CreatedAt, record.Id });
         entity.HasIndex(record => new { record.ProcessingStatus, record.NextAttemptAt, record.CreatedAt })
             .HasFilter("processing_status IN (0, 1)");
+        entity.HasIndex(record => record.DeduplicationKey).IsUnique()
+            .HasFilter("processing_status = 0 AND deduplication_key IS NOT NULL");
     }
 }
 

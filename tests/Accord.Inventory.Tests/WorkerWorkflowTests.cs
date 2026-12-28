@@ -9,6 +9,7 @@ using Accord.Shared.Inventory;
 using Accord.Worker;
 using Accord.Worker.Email;
 using Accord.Worker.Notifications;
+using Accord.Worker.PublicStatus;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -344,6 +345,11 @@ public sealed class WorkerWorkflowTests
                 .AddScoped(_ => factory.CreateDbContext())
                 .AddScoped<DispatchQueue>()
                 .AddScoped<DispatchNotificationProcessor>()
+                .AddScoped<PublicStatusSnapshotService>()
+                .AddScoped<PublicStatusPublicationProcessor>()
+                .AddScoped<DispatchRecordProcessor>()
+                .AddSingleton<PublicStatusHtmlRenderer>()
+                .AddSingleton<IPublicStatusArtifactStore, RecordingPublicStatusArtifactStore>()
                 .AddSingleton<IEmailDispatcher>(sender)
                 .BuildServiceProvider();
             var service = new DispatchBackgroundService(
@@ -556,6 +562,12 @@ public sealed class WorkerWorkflowTests
             }
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
+    }
+
+    private sealed class RecordingPublicStatusArtifactStore : IPublicStatusArtifactStore
+    {
+        public Task WriteAsync(PublicStatusArtifact artifact, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class DispatchWriteFailedException : Exception;

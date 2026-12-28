@@ -9,6 +9,13 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+if (!string.IsNullOrWhiteSpace(builder.Configuration["PublicStatus:OutputDirectory"]))
+{
+    _ = PublicStatusOutputOptions.ResolveOutputDirectory(
+        builder.Configuration["PublicStatus:OutputDirectory"],
+        builder.Environment.ContentRootPath,
+        builder.Environment.WebRootPath);
+}
 
 if (!builder.Environment.IsDevelopment())
 {
@@ -37,6 +44,7 @@ builder.Services.AddScoped<InventoryGraphService>();
 builder.Services.AddScoped<InventoryIncidentService>();
 builder.Services.AddScoped<InventoryNotificationPreferenceService>();
 builder.Services.AddScoped<InventoryNodeService>();
+builder.Services.AddScoped<PublicStatusSnapshotService>();
 builder.Services.AddScoped<GroupMembershipService>();
 builder.Services.AddControllers(options =>
 {

@@ -106,7 +106,7 @@ builder.Build().Run();
 | **`postgres`** | `postgres:16-alpine` | Primary relational + recursive graph + control-record database with persistent named volume. | Internal only |
 | **`api`** | `mcr.microsoft.com/dotnet/aspnet:10.0` | REST API, Entra ID JWT validation, in-app RBAC, inbound webhooks (Phase 2). | HTTPS (via proxy) |
 | **`web`** | `nginx:alpine` (serving Blazor WASM static bundle) | Serves the compiled Blazor WASM SPA and runtime `appsettings.json` (API base URL + Entra ClientId/TenantId). | HTTPS (via proxy) |
-| **`worker`** | `mcr.microsoft.com/dotnet/runtime:10.0` | Processes transactional control records, sends consolidated outage/health-check email, and activates/resolves due planned outages. Teams and CDN publication are later capabilities. | Internal only |
+| **`worker`** | `mcr.microsoft.com/dotnet/runtime:10.0` | Processes transactional control records, sends consolidated outage/health-check email, activates/resolves due planned outages, and writes the private local public-status HTML artifact. External publication remains deferred. | Internal only |
 
 ---
 
@@ -114,7 +114,7 @@ builder.Build().Run();
 
 The platform uses **PostgreSQL as a durable transactional control queue** between `Accord.Api` and `Accord.Worker`:
 
-1. **Main App Writes Control Records (`Accord.Api`):** In a single PostgreSQL transaction, the WebAPI persists the outage/update, recomputes `effective_status` + `outage_impact_snapshots`, and inserts a pending record into `dispatch_control_records`. The implemented event contracts cover outage lifecycle and health-check changes; Teams, CDN, and attestation events remain planned.
+1. **Main App Writes Control Records (`Accord.Api`):** In a single PostgreSQL transaction, the WebAPI persists the outage/update, recomputes `effective_status` + `outage_impact_snapshots`, and inserts a pending record into `dispatch_control_records`. The implemented event contracts cover outage lifecycle, health-check changes, and public-status refreshes; Teams, external CDN, and attestation events remain planned.
 2. **Worker Claims & Deduplicates (`Accord.Worker`):** Claiming and moving the record to `Processing` is one transaction. The unique notification-log key `(dispatch_control_record_id, recipient_user_id, channel)` prevents duplicate log/delivery on reprocessing after an acknowledged send.
 
 ```sql
@@ -138,7 +138,8 @@ RETURNING job.*;
 
 3. **Email Dispatch:** The worker consolidates affected node names per owner/subscriber, applies per-node email preferences and per-incident mutes, uses a stable message identifier, and records per-recipient outcomes in `notification_logs`. It supports health-check requested/responded events through the same queue. Delivery is at-least-once across a process crash after SMTP acceptance and before the success log commits.
 4. **Retries & Dead-Lettering (R-03):** Capped exponential backoff records the next attempt; attempts beyond the configured maximum are marked `DeadLetter`. A reaper resets records stuck in `Processing` for more than five minutes. Automated planned-outage transitions share the inventory advisory transaction lock and audit an explicitly configured service user.
-5. **Future Integrations:** M365 Teams thread synchronization and static CDN status publication are not implemented by the current worker. The public status publisher must filter to `VisibilityTier.Public` + `EnvironmentType.Prod` before producing its artifact.
+5. **Local Public Status Artifact:** The worker exports only active nodes with a non-empty public display name, `VisibilityTier.Public`, and `EnvironmentType.Prod`. It atomically replaces `index.html` in `src/Accord.Api/App_Data/PublicStatus` by default, outside the static web root. A separately deployed worker must set `PublicStatus__OutputDirectory` to an absolute writable private folder. The app preview uses an authenticated JSON projection and renders the page as Blazor UI; it never serves the artifact HTML.
+6. **Future Integrations:** M365 Teams synchronization and external static-site/CDN publication are not implemented. The local artifact does not provide out-of-band availability; select and validate an external publisher in the deferred follow-up task before public deployment.
 
 The task 6 PostgreSQL integration suite measures a single local worker delivering an eligible alert within the documented P-04 target of 60 seconds. This is a bounded test condition, not a production-capacity or SMTP-provider availability guarantee.
 
