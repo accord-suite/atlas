@@ -509,8 +509,16 @@ Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
 causes. The solution build and focused browser checks passed, including
-chronological updates, empty states and automated accessibility. Health-check
-responses remain restricted to the existing incident-management roles.
+chronological updates, empty states and automated accessibility.
+
+Active mapped ServiceDesk users can now read authorized outage health-check
+responses, without receiving incident-management mutation permissions.
+Responses require Read access to the direct outage components and each
+returned request node. Triage loads responses on demand, rechecks access on
+refresh and clears them on denial; transient failures label retained data as
+stale. Three focused incident workflow tests, the solution build and targeted
+browser checks passed, including role restrictions, comments, refresh,
+access expiry and automated accessibility.
 
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
