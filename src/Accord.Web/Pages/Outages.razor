@@ -10,6 +10,7 @@
 <p>Record an outage, review its affected inventory, and check planned maintenance conflicts.</p>
 <nav aria-label="Outage workflows">
     <a href="/operations">Operations dashboard</a>
+    <a href="/outages/calendar">Outage calendar</a>
     <a href="/outages/health-checks">Owner health checks</a>
 </nav>
 @if (_error is not null)
@@ -174,7 +175,7 @@ else
 
     <section aria-labelledby="maintenance-preview">
         <h2 id="maintenance-preview">Maintenance conflict preview</h2>
-        <p>Choose inventory above and a proposed window to find overlapping planned maintenance.</p>
+        <p>Choose inventory above and a proposed window to find overlapping visible planned maintenance. Academic calendar conflicts are not checked.</p>
         <label for="preview-start">Proposed start</label>
         <input id="preview-start" type="datetime-local" @bind="_previewStart" />
         <label for="preview-end">Proposed end</label>

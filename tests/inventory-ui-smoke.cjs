@@ -102,6 +102,58 @@ async function main() {
         await page.goto("http://127.0.0.1:5187/integrations");
         await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
         await page.getByText("No visible integrations records were found.").waitFor();
+        const now = new Date();
+        const event = (id, title, startsAt, endsAt, type, status) => ({
+            id, title, description: null, type, severity: "Minor", frequency: "Rare",
+            status, startsAt: startsAt.toISOString(), endsAt: endsAt?.toISOString() ?? null,
+            createdAt: startsAt.toISOString(), resolvedAt: null, rowVersion: 1,
+            affectedNodes: [], updates: []
+        });
+        const year = now.getFullYear(), month = now.getMonth();
+        const calendarEvents = [
+            event("00000000-0000-0000-0000-000000000011", "Cross-month maintenance",
+                new Date(year, month, 0, 12), new Date(year, month, 2, 12), "Planned", "Scheduled"),
+            event("00000000-0000-0000-0000-000000000012", "Open-ended incident",
+                new Date(year, month, 15, 12), null, "Unplanned", "Active")
+        ];
+        await page.route("**/api/v1/outages", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify(calendarEvents)
+        }));
+        await page.goto("http://127.0.0.1:5187/outages/calendar");
+        await page.getByRole("heading", { name: "Outage calendar", exact: true }).waitFor();
+        await page.getByText("Academic calendar conflicts are not included.", { exact: false }).waitFor();
+        const calendar = page.getByRole("region", { name: /Outage calendar for/ });
+        await calendar.getByRole("link", { name: /Cross-month maintenance/ }).first().waitFor();
+        assert.equal(await calendar.getByRole("link", { name: /Cross-month maintenance/ }).count(), 2);
+        assert.equal(await calendar.getByRole("link", { name: /Open-ended incident/ }).count(), 1);
+        await page.getByText("End: Not recorded.").waitFor();
+        const calendarAccessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(calendarAccessibility.violations.map(item => item.id), [],
+            "outage calendar must not have automatically detectable WCAG A/AA violations");
+        await page.getByRole("button", { name: "Next month" }).click();
+        assert.equal(await calendar.getByRole("link", { name: /Open-ended incident/ }).count(), 0);
+        await page.getByRole("button", { name: "Previous month" }).click();
+        await page.unroute("**/api/v1/outages");
+        await page.setViewportSize({ width: 320, height: 800 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+            "outage calendar must reflow without page-level horizontal scrolling");
+        assert.equal(await calendar.evaluate(element => element.scrollWidth > element.clientWidth), true,
+            "narrow calendar must remain scrollable within its labeled region");
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.route("**/api/v1/outages", route => route.fulfill({ status: 503 }));
+        await page.getByRole("button", { name: "Refresh calendar" }).click();
+        await page.getByRole("alert").waitFor();
+        await page.getByRole("status").filter({ hasText: "data may be stale" }).waitFor();
+        assert.ok(await page.getByText("Cross-month maintenance").count() > 0,
+            "transient failures should retain visibly stale calendar data");
+        await page.unroute("**/api/v1/outages");
+        await page.route("**/api/v1/outages", route => route.fulfill({ status: 403 }));
+        await page.getByRole("button", { name: "Refresh calendar" }).click();
+        await page.getByRole("alert").waitFor();
+        assert.equal(await page.getByText("Cross-month maintenance").count(), 0,
+            "calendar must discard retained outages when authorization expires");
+        await page.unroute("**/api/v1/outages");
         await page.goto("http://127.0.0.1:5187/operations");
         await page.getByRole("heading", { name: "My dashboard" }).waitFor();
         await page.setViewportSize({ width: 320, height: 800 });

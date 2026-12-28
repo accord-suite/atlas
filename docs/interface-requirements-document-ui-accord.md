@@ -81,10 +81,14 @@ alias search and display permitted profiles on selection. They refresh every
 views: the full specified columns, filters, sorting, and profile presentation
 remain to be completed.
 
+The dedicated `/outages/calendar` view shows authorized events in a monthly
+grid and chronological list, with local time-zone information and visible-tab
+refresh. Events without an end are displayed only on their start date; no
+academic-calendar conflict source is connected.
+
 This is a development baseline, not completion of every target in the screen
 inventory above. The full campus-wide Cytoscape/Dagre map, six-lane layered
-flow and network/request lens, dedicated `/outages/calendar` route, and
-governance-attestation links remain
+flow and network/request lens, and governance-attestation links remain
 unimplemented. The browser smoke workflow passed against an isolated fresh
 API/Web host with a disposable fictional database. It covers the operational
 route, automated accessibility scan, mobile reflow, demo-triage preservation,

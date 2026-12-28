@@ -1,0 +1,229 @@
+@page "/outages/calendar"
+@implements IAsyncDisposable
+@using System.Net
+@using System.Text.Json
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@inject InventoryApiService Api
+@inject IJSRuntime JS
+
+<PageTitle>Outage calendar - Accord</PageTitle>
+<h1>Outage calendar</h1>
+<p>Events visible to your account. Academic calendar conflicts are not included.</p>
+<p>Times use your local time zone: @TimeZoneInfo.Local.Id.</p>
+<p><a href="/outages">Record or manage outages and maintenance</a></p>
+
+@if (_error is not null)
+{
+    <p role="alert" class="error">@_error</p>
+}
+<p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
+<button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh calendar</button>
+
+@if (_loading && _lastUpdated is null)
+{
+    <p>Loading outages...</p>
+}
+else if (_lastUpdated is not null)
+{
+    <section aria-labelledby="calendar-month">
+        <div class="calendar-controls">
+            <button class="secondary" @onclick="PreviousMonth">Previous month</button>
+            <h2 id="calendar-month">@_month.ToString("MMMM yyyy")</h2>
+            <button class="secondary" @onclick="NextMonth">Next month</button>
+        </div>
+        <p>Events with no recorded end appear on their start date only.</p>
+        <div class="table-container" role="region" aria-label="Outage calendar for @_month.ToString("MMMM yyyy")" tabindex="0">
+            <table class="month-calendar">
+                <thead><tr>
+                    @foreach (var day in Weekdays)
+                    {
+                        <th scope="col">@day</th>
+                    }
+                </tr></thead>
+                <tbody>
+                    @foreach (var week in CalendarWeeks)
+                    {
+                        <tr>
+                            @foreach (var date in week)
+                            {
+                                <td>
+                                    @if (date is DateTime day)
+                                    {
+                                        <time datetime="@day.ToString("yyyy-MM-dd")">@day.Day</time>
+                                        @foreach (var outage in EventsOn(day))
+                                        {
+                                            <a href="#calendar-event-@outage.Id">@outage.Title <span>(@outage.Type, @outage.Status)</span></a>
+                                        }
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <section aria-labelledby="calendar-list">
+        <h2 id="calendar-list">Chronological events for @_month.ToString("MMMM yyyy")</h2>
+        @if (MonthEvents.Count == 0)
+        {
+            <p>No visible outage or maintenance events in this month.</p>
+        }
+        else
+        {
+            <ol class="outage-calendar">
+                @foreach (var outage in MonthEvents)
+                {
+                    <li id="calendar-event-@outage.Id">
+                        <h3>@outage.Title</h3>
+                        <p><strong>@outage.Type — @outage.Status</strong></p>
+                        <p>Start: <time datetime="@outage.StartsAt.ToString("O")">@outage.StartsAt.ToLocalTime().ToString("f")</time>.
+                            @if (outage.EndsAt is DateTimeOffset end)
+                            {
+                                <span>End: <time datetime="@end.ToString("O")">@end.ToLocalTime().ToString("f")</time>.</span>
+                            }
+                            else
+                            {
+                                <span>End: Not recorded.</span>
+                            }
+                        </p>
+                    </li>
+                }
+            </ol>
+        }
+    </section>
+}
+
+@code {
+    private static readonly string[] Weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    private readonly CancellationTokenSource _cancellation = new();
+    private List<OutageResponse> _outages = [];
+    private DateTime _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTimeOffset? _lastUpdated;
+    private string? _error;
+    private bool _loading, _hidden, _disposed;
+    private Task? _visibilityInitialization, _polling;
+    private IJSObjectReference? _browserModule, _visibilitySubscription;
+    private DotNetObjectReference<OutageCalendar>? _visibilityCallback;
+
+    private List<OutageResponse> MonthEvents => _outages
+        .Where(outage => Overlaps(outage, _month, _month.AddMonths(1).AddDays(-1)))
+        .OrderBy(outage => outage.StartsAt).ThenBy(outage => outage.Title).ToList();
+
+    private IEnumerable<DateTime?[]> CalendarWeeks
+    {
+        get
+        {
+            var offset = ((int)_month.DayOfWeek + 6) % 7;
+            var days = DateTime.DaysInMonth(_month.Year, _month.Month);
+            for (var start = 0; start < offset + days; start += 7)
+                yield return Enumerable.Range(start, 7).Select(position =>
+                    position >= offset && position < offset + days
+                        ? (DateTime?)_month.AddDays(position - offset) : null).ToArray();
+        }
+    }
+
+    private IEnumerable<OutageResponse> EventsOn(DateTime day) => MonthEvents.Where(outage => Overlaps(outage, day, day));
+    private static bool Overlaps(OutageResponse outage, DateTime start, DateTime end)
+    {
+        var eventStart = outage.StartsAt.ToLocalTime().Date;
+        var eventEnd = outage.EndsAt?.ToLocalTime().Date ?? eventStart;
+        return eventStart <= end && eventEnd >= start;
+    }
+    private void PreviousMonth() => _month = _month.AddMonths(-1);
+    private void NextMonth() => _month = _month.AddMonths(1);
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return Task.CompletedTask;
+        _visibilityInitialization = InitializeVisibilityAsync();
+        return _visibilityInitialization;
+    }
+
+    private async Task InitializeVisibilityAsync()
+    {
+        _browserModule = await JS.InvokeAsync<IJSObjectReference>("import", "./browserUtils.js");
+        if (_disposed) return;
+        _visibilityCallback = DotNetObjectReference.Create(this);
+        _visibilitySubscription = await _browserModule.InvokeAsync<IJSObjectReference>("observeVisibility", _visibilityCallback);
+        if (_disposed) return;
+        _hidden = await _visibilitySubscription.InvokeAsync<bool>("isHidden");
+        if (!_disposed) _polling = PollAsync(_cancellation.Token);
+    }
+
+    [JSInvokable]
+    public async Task OnVisibilityChanged(bool isHidden)
+    {
+        if (_disposed) return;
+        _hidden = isHidden;
+        if (!_hidden)
+        {
+            await RefreshAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+                await InvokeAsync(async () =>
+                {
+                    if (!_hidden && !_disposed)
+                    {
+                        await RefreshAsync();
+                        StateHasChanged();
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_loading) return;
+        _loading = true;
+        _error = null;
+        try
+        {
+            var result = await Api.GetOutagesAsync();
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _outages = result.Value;
+                _lastUpdated = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                _error = result.Detail ?? $"Unable to load outages (HTTP {(int)result.StatusCode}).";
+                if (result.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                {
+                    _outages = [];
+                    _lastUpdated = null;
+                }
+            }
+        }
+        catch (HttpRequestException) { _error = "Unable to connect to the Accord API."; }
+        catch (JsonException) { _error = "The Accord API returned an unexpected response."; }
+        finally { _loading = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _cancellation.Cancel();
+        if (_visibilityInitialization is not null) await _visibilityInitialization;
+        if (_polling is not null) await _polling;
+        if (_visibilitySubscription is not null)
+        {
+            await _visibilitySubscription.InvokeVoidAsync("dispose");
+            await _visibilitySubscription.DisposeAsync();
+        }
+        _visibilityCallback?.Dispose();
+        if (_browserModule is not null) await _browserModule.DisposeAsync();
+        _cancellation.Dispose();
+    }
+}
