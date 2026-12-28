@@ -22,7 +22,7 @@
   - [x] Add transactional notification intent and PostgreSQL workflow tests.
   - [ ] Confirm the severity/frequency status matrix with the product owner.
 - [x] [6. Durable notifications and background worker](#6-durable-notifications-and-background-worker)
-- [ ] [7. Public status and out-of-band publication](#7-public-status-and-out-of-band-publication)
+- [x] [7. Public status artifact and app preview](#7-public-status-artifact-and-app-preview)
 - [ ] [8. Operational views and usability](#8-operational-views-and-usability)
 - [ ] [9. Production identity and integration boundary](#9-production-identity-and-integration-boundary)
   - [ ] Implement real Microsoft Entra ID authentication for the web app and API.
@@ -313,18 +313,41 @@ external SMTP credentials or provider were used. SMTP delivery is at-least-once
 across a process crash after remote acceptance but before the success log
 commits. Teams and CDN publication remain later tasks.
 
-### 7. Public status and out-of-band publication
+### 7. Public status artifact and app preview
 
-Create a mobile-friendly, unauthenticated static status page and publish it
-through the durable worker. Export only sanitized Public + Prod services and
-keep the last successfully published artifact available during campus or API
-outages. Transactionally enqueue publication when relevant status or public
-inventory data changes. Verify the page and publication meet the documented
-accessibility, latency, and resilience targets.
+Generate a mobile-friendly static status page through the durable worker.
+Export only sanitized Public + Prod services, and transactionally enqueue
+publication when relevant status or public inventory data changes. Store the
+HTML artifact in a private local folder. The app preview must fetch sanitized
+data from an authenticated API and render it as app UI; never serve the
+generated HTML directly from the app.
 
 **Depends on:** 2, 4-6. **Exit:** Tests prove restricted, internal, and
-non-production data cannot enter public artifacts and that publication
-recovers from transient failures.
+non-production data cannot enter the artifact or preview; enqueue shares the
+domain transaction; atomic file replacement preserves the previous artifact on
+failure; and the app preview is accessible and authenticated.
+
+**Implemented and verified:** The worker filters to active Public + Prod
+services with a public display name and writes a self-contained accessible
+HTML page to `src/Accord.Api/App_Data/PublicStatus/index.html` by default.
+Replacement uses a same-directory temporary file and atomic rename, while
+pending publication work is coalesced. Status, visibility, retirement, and
+public-data changes enqueue transactionally. The authenticated
+`/api/public-status/preview` endpoint returns only public display names and
+effective statuses; `/public-status-preview` renders an accessible table in
+the Blazor app without loading the generated HTML. PostgreSQL tests verify the
+projection, escaping, transactional enqueue, coalescing, retry/last-artifact
+preservation, and a local sub-60-second write. External static hosting and
+out-of-band availability are deliberately deferred; this local artifact does
+not satisfy the CDN availability target or establish a production page-load
+measurement. Verification passed: the full solution builds with zero warnings;
+33 inventory/worker tests pass and the Mailpit-only test is skipped without
+`MAILPIT_SMTP_HOST`; a fresh database applied migrations through `016`, the
+`016` script reran idempotently on fresh and upgraded databases, and EF reports
+no pending model changes. The already-running API on `127.0.0.1:5187` predates
+this UI change and still serves its old client (the preview URL returned
+Not Found); it was not restarted to avoid disrupting the existing process.
+Recheck the app preview after restarting the API.
 
 ### 8. Operational views and usability
 
@@ -449,6 +472,16 @@ scope decision, not an assertion that all are Phase 2.
 The requirements explicitly identify the vendor vetting survey and inbound
 webhooks as Phase 2/deferred. Do not include them in the initial release
 without an explicit scope change.
+
+## Deferred follow-up task
+
+- [ ] **Analyze external static-status publishing:** After reviewing the local
+  artifact, choose and document the external static host/CDN and publishing
+  contract, including authentication/secrets, atomic replacement and
+  last-good retention, cache invalidation, failure recovery, and operational
+  ownership. Then measure P-03/P-04 and validate R-01 out-of-band resilience.
+  Do not expose the local artifact publicly before this analysis and its
+  deployment checks are complete.
 
 ## Working agreement
 
