@@ -9,3 +9,4 @@ public sealed record UpdateNotificationPreferenceRequest(
 public sealed record MuteOutageNotificationsRequest(DateTimeOffset? MutedUntil);
 
 public sealed record MuteOutageNotificationsResponse(Guid OutageId, DateTimeOffset? MutedUntil);
+public sealed record OutageMuteStateResponse(Guid OutageId, bool IsMuted, DateTimeOffset? MutedUntil);

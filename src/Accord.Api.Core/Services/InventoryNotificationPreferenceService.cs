@@ -9,6 +9,8 @@ namespace Accord.Api.Core.Services;
 public sealed record NotificationPreferenceResult(
     InventoryResultCode Code, NotificationPreferenceResponse? Preference = null,
     DateTimeOffset? MutedUntil = null, string? Error = null);
+public sealed record OutageMuteStateResult(
+    InventoryResultCode Code, OutageMuteStateResponse? State = null, string? Error = null);
 
 public class InventoryNotificationPreferenceService(
     InventoryDbContext db,
@@ -79,6 +81,33 @@ public class InventoryNotificationPreferenceService(
                 created_at = EXCLUDED.created_at
             """, cancellationToken);
         return new(InventoryResultCode.Success, MutedUntil: request.MutedUntil);
+    }
+
+    public virtual async Task<OutageMuteStateResult> GetOutageMuteAsync(
+        ClaimsPrincipal principal, Guid outageId, CancellationToken cancellationToken)
+    {
+        var actorId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (actorId is null) return new(InventoryResultCode.Forbidden);
+        var nodeIds = await db.OutageComponents.AsNoTracking().Where(component => component.OutageId == outageId)
+            .Select(component => component.NodeId).ToListAsync(cancellationToken);
+        if (nodeIds.Count == 0) return new(InventoryResultCode.NotFound);
+        var allowed = false;
+        foreach (var nodeId in nodeIds)
+        {
+            if (await CanReadOrOwnAsync(principal, actorId.Value, nodeId, cancellationToken))
+            {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed)
+            return new(InventoryResultCode.Forbidden, Error: "Read access to an affected inventory record is required.");
+
+        var mute = await db.OutageMutes.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.OutageId == outageId && item.UserId == actorId.Value, cancellationToken);
+        var isMuted = mute is not null && (mute.MutedUntil is null || mute.MutedUntil > DateTimeOffset.UtcNow);
+        return new(InventoryResultCode.Success,
+            new OutageMuteStateResponse(outageId, isMuted, mute?.MutedUntil));
     }
 
     public virtual async Task<InventoryResult> UnmuteOutageAsync(

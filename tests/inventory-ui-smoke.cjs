@@ -8,13 +8,56 @@ const launchOptions = process.env.ACCORD_BROWSER_PATH
 
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
-    const context = await browser.newContext();
+    const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
     try {
         await page.goto("http://127.0.0.1:5187");
         await page.locator("#persona").selectOption("admin");
         await page.getByRole("button", { name: "Sign in as persona" }).click();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
+        await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        await page.goto("http://127.0.0.1:5187/operations");
+        await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
+        await page.getByRole("heading", { name: "My dashboard" }).waitFor();
+        await page.getByRole("heading", { name: "Service-desk triage" }).waitFor();
+        await page.getByRole("heading", { name: "Application catalogue" }).waitFor();
+        await page.getByRole("heading", { name: "Integrations" }).waitFor();
+        await page.getByRole("heading", { name: "Outage calendar and maintenance" }).waitFor();
+        await page.getByRole("heading", { name: "Layered flow and graph" }).waitFor();
+        const [servicesDownload] = await Promise.all([
+            page.waitForEvent("download"),
+            page.getByRole("button", { name: "Export visible services (CSV)" }).click()
+        ]);
+        assert.equal(servicesDownload.suggestedFilename(), "accord-visible-services.csv");
+        const operationsAccessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(operationsAccessibility.violations.map(item => ({ id: item.id, description: item.description })), [],
+            "operations views must not have automatically detectable WCAG A/AA violations");
+        await page.route("**/api/v1/nodes/operational", route => route.fulfill({
+            status: 503,
+            contentType: "application/problem+json",
+            body: JSON.stringify({ detail: "Fictional operational service failure" })
+        }));
+        await page.reload();
+        await page.getByRole("alert").filter({ hasText: "Fictional operational service failure" }).waitFor();
+        await page.unroute("**/api/v1/nodes/operational");
+        await page.getByRole("button", { name: "Refresh operational data" }).click();
+        await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
+        const visibleRefresh = page.waitForRequest(request =>
+            new URL(request.url()).pathname === "/api/v1/nodes/operational");
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await visibleRefresh;
+        await page.waitForRequest(request =>
+            new URL(request.url()).pathname === "/api/v1/nodes/operational", { timeout: 35000 });
+        await page.setViewportSize({ width: 320, height: 800 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+            "operations views must reflow without page-level horizontal scrolling");
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.goto("http://127.0.0.1:5187/triage");
+        await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
+        await page.goto("http://127.0.0.1:5187/demo-triage");
+        await page.locator("#triage-search").waitFor();
+        await page.goto("http://127.0.0.1:5187/inventory");
         await page.getByRole("heading", { name: "Quick register" }).waitFor();
         await page.getByRole("link", { name: "Demo restricted application", exact: true }).click();
         await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();

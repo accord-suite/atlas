@@ -1,0 +1,425 @@
+@page "/operations"
+@page "/service-desk"
+@page "/triage"
+@implements IAsyncDisposable
+@using Accord.Shared.Inventory
+
+<PageTitle>Operations - Accord</PageTitle>
+
+<h1>Operations dashboard and service-desk triage</h1>
+<p>Current service status, owned services, dependencies, incidents, and support routing.</p>
+<nav aria-label="Primary">
+    <a href="/">Dashboard</a>
+    <a href="/inventory">Inventory</a>
+    <a href="/outages">Outages and maintenance</a>
+    <a href="/public-status-preview">Public status preview</a>
+</nav>
+<nav aria-label="Operational views">
+    <a href="#dashboard">My dashboard</a>
+    <a href="#triage">Service triage</a>
+    <a href="#catalogue">Application catalogue</a>
+    <a href="#integrations">Integrations</a>
+    <a href="#calendar">Outage calendar</a>
+    <a href="#graph">Layered flow and graph</a>
+</nav>
+
+@if (_loading && _services.Count == 0)
+{
+    <p>Loading operational data...</p>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <p role="alert" class="error">@_error</p>
+    }
+    <p role="status">Last updated: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")</p>
+    <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh operational data</button>
+
+    @if (CurrentMaintenance.Count > 0)
+    {
+        <section class="maintenance-banner" aria-labelledby="maintenance-banner-heading">
+            <h2 id="maintenance-banner-heading">Scheduled and active maintenance</h2>
+            @foreach (var outage in CurrentMaintenance)
+            {
+                <p><strong>@outage.Title</strong> — @outage.StartsAt.ToLocalTime().ToString("g")
+                    @if (outage.EndsAt is DateTimeOffset end)
+                    {
+                        <span> to @end.ToLocalTime().ToString("g")</span>
+                    }
+                </p>
+            }
+        </section>
+    }
+
+    <section id="dashboard" aria-labelledby="dashboard-heading">
+        <h2 id="dashboard-heading">My dashboard</h2>
+        <p>Your owned services are limited to records already visible to your account.</p>
+        @if (_ownedServices.Count == 0)
+        {
+            <p>No visible owned services were found.</p>
+        }
+        else
+        {
+            <div class="table-container" role="region" aria-label="My owned services" tabindex="0">
+                <table>
+                    <thead><tr><th scope="col">Service</th><th scope="col">Kind</th><th scope="col">Effective status</th></tr></thead>
+                    <tbody>
+                        @foreach (var service in _ownedServices)
+                        {
+                            <tr>
+                                <td><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button></td>
+                                <td>@service.NodeKind</td>
+                                <td><strong>@StatusText(service.EffectiveStatus)</strong></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <h3>Pending owner health checks</h3>
+        @if (_healthChecks.Count == 0)
+        {
+            <p>No pending owner health checks.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var check in _healthChecks)
+                {
+                    <li><a href="/outages/health-checks">@check.OutageTitle — @check.NodeName</a></li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section id="triage" aria-labelledby="triage-heading">
+        <h2 id="triage-heading">Service-desk triage</h2>
+        <p>Search visible inventory, then inspect root causes, ownership, support routing, aliases, and knowledge-base links.</p>
+        <label for="operations-search">Search by name, kind, effective status, or alias</label>
+        <input id="operations-search" type="search" @bind="_search" @bind:event="oninput" />
+        <div class="table-container" role="region" aria-label="Visible service inventory" tabindex="0">
+            <table>
+                <thead><tr><th scope="col">Service</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
+                <tbody>
+                    @foreach (var service in FilteredServices)
+                    {
+                        <tr>
+                            <td><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button></td>
+                            <td>@service.NodeKind</td>
+                            <td>@(service.DirectStatus is null ? "Restricted" : StatusText(service.DirectStatus))</td>
+                            <td><strong>@StatusText(service.EffectiveStatus)</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (!FilteredServices.Any())
+        {
+            <p>No visible services match the search.</p>
+        }
+        @if (_selectedService is not null)
+        {
+            <section id="service-details" aria-labelledby="service-details-heading">
+                <h3 id="service-details-heading">@_selectedService.Name</h3>
+                @if (_detailLoading)
+                {
+                    <p>Loading support and dependency details...</p>
+                }
+                @if (_detailError is not null)
+                {
+                    <p role="alert" class="error">@_detailError</p>
+                }
+                @if (_selectedDetails is null && !_detailLoading && _detailError is null)
+                {
+                    <p>Detailed ownership and support routing are not available at your current access level.</p>
+                }
+                @if (_selectedDetails is not null)
+                {
+                    <dl class="operations-details">
+                        <dt>Direct status</dt><dd>@StatusText(_selectedDetails.DirectStatus)</dd>
+                        <dt>Effective status</dt><dd>@StatusText(_selectedDetails.EffectiveStatus)</dd>
+                        <dt>Ticket routing</dt><dd>@(_selectedService.TicketCategoryQueue ?? "Not specified")</dd>
+                        <dt>Support tier</dt><dd>@(_selectedService.SupportTier ?? "Not specified")</dd>
+                        <dt>Aliases</dt><dd>@(_selectedService.Aliases ?? "None recorded")</dd>
+                    </dl>
+                    @if (SafeExternalUrl(_selectedService.KnowledgebaseUrl) is string knowledgebaseUrl)
+                    {
+                        <p><a href="@knowledgebaseUrl" target="_blank" rel="noopener noreferrer">Open knowledge base</a></p>
+                    }
+                    else
+                    {
+                        <p>No knowledge-base link is configured.</p>
+                    }
+                    @if (PrimaryOwnerEmail is string ownerEmail)
+                    {
+                        <p><a href="@OwnerMailto(ownerEmail)">Email service owner</a></p>
+                    }
+                }
+                @if (_selectedService.NodeKind == "UserApplication" && _selectedDetails?.Profile?.Application is { } application)
+                {
+                    <h4>Application catalogue details</h4>
+                    <dl class="operations-details">
+                        <dt>Target state</dt><dd>@(application.TargetState ?? "Not specified")</dd>
+                        <dt>Vendor</dt><dd>@VendorName(application.VendorId)</dd>
+                        <dt>Support contract</dt><dd>@(application.HasSupportContract ? "In place" : "Not recorded")</dd>
+                        <dt>Security posture</dt><dd>WAF: @BoolText(application.WafEnabled); Internet-facing: @BoolText(application.InternetFacing)</dd>
+                        <dt>Data residency</dt><dd>@(application.DataResidency ?? "Not specified")</dd>
+                    </dl>
+                }
+                <details class="impact-details">
+                    <summary>Impact and contact details</summary>
+                    @if (_selectedService.Owners.Count > 0)
+                    {
+                        <h4>Owners and contacts</h4>
+                        <ul>
+                            @foreach (var owner in _selectedService.Owners)
+                            {
+                                <li>
+                                    @owner.Name
+                                    @if (ValidEmail(owner.Email) is string email)
+                                    {
+                                        <span> — <a href="@OwnerMailto(email)">@email</a></span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p>No owner contacts are available at your current access level.</p>
+                    }
+                    <h4>Related active incidents</h4>
+                    @{
+                        var causes = RelatedIncidents(_selectedService.Id);
+                    }
+                    @if (causes.Count == 0)
+                    {
+                        <p>No active or scheduled incident currently lists this service as impacted.</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var outage in causes)
+                            {
+                                <li><a href="#outage-@outage.Id">@outage.Title</a> (@outage.Status)</li>
+                            }
+                        </ul>
+                    }
+                </details>
+                @if (_selectedService.NodeKind == "AutomatedProcess" && _selectedDetails?.Profile?.Integration is { } integration)
+                {
+                    <h4>Integration profile</h4>
+                    <dl class="operations-details">
+                        <dt>Interface</dt><dd>@(integration.InterfaceType ?? "Not specified")</dd>
+                        <dt>Direction</dt><dd>@(integration.Direction ?? "Not specified")</dd>
+                        <dt>Frequency</dt><dd>@(integration.Frequency ?? "Not specified")</dd>
+                        <dt>Volume</dt><dd>@(integration.Volume ?? "Not specified")</dd>
+                        <dt>Data format</dt><dd>@(integration.DataFormat ?? "Not specified")</dd>
+                        <dt>SLA window</dt><dd>@(integration.SlaWindow ?? "Not specified")</dd>
+                    </dl>
+                }
+            </section>
+        }
+        <button class="secondary" @onclick="ExportServiceCsvAsync" disabled="@(_services.Count == 0)">Export visible services (CSV)</button>
+        @if (_serviceExportError is not null)
+        {
+            <p role="alert" class="error">@_serviceExportError</p>
+        }
+    </section>
+
+    <section id="catalogue" aria-labelledby="catalogue-heading">
+        <h2 id="catalogue-heading">Application catalogue</h2>
+        <p>Applications available in the inventory you are authorized to view.</p>
+        <ul>
+            @foreach (var service in _services.Where(service => service.NodeKind == "UserApplication").OrderBy(service => service.Name))
+            {
+                <li><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
+            }
+        </ul>
+    </section>
+
+    <section id="integrations" aria-labelledby="integrations-heading">
+        <h2 id="integrations-heading">Integrations</h2>
+        <p>Automated process records and their integration profiles.</p>
+        <ul>
+            @foreach (var service in _services.Where(service => service.NodeKind == "AutomatedProcess").OrderBy(service => service.Name))
+            {
+                <li><button class="link-button" @onclick="() => SelectServiceAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
+            }
+        </ul>
+        @if (_services.All(service => service.NodeKind != "AutomatedProcess"))
+        {
+            <p>No visible integration records were found.</p>
+        }
+    </section>
+
+    <section id="calendar" aria-labelledby="calendar-heading">
+        <h2 id="calendar-heading">Outage calendar and maintenance</h2>
+        @if (_outages.Count == 0)
+        {
+            <p>No outage or maintenance events are available to your account.</p>
+        }
+        else
+        {
+            <ol class="outage-calendar">
+                @foreach (var outage in _outages.OrderBy(outage => outage.StartsAt))
+                {
+                    <li id="outage-@outage.Id">
+                        <h3>@outage.Title</h3>
+                        <p><strong>@outage.Type — @outage.Status</strong></p>
+                        <p>@outage.StartsAt.ToLocalTime().ToString("f")
+                            @if (outage.EndsAt is DateTimeOffset end)
+                            {
+                                <span> to @end.ToLocalTime().ToString("f")</span>
+                            }
+                        </p>
+                        @if (!string.IsNullOrWhiteSpace(outage.Description))
+                        {
+                            <p>@outage.Description</p>
+                        }
+                        <details>
+                            <summary>Impact and contact details (@outage.AffectedNodes.Count affected services)</summary>
+                            @if (outage.AffectedNodes.Count == 0)
+                            {
+                                <p>No currently visible affected services.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var affected in outage.AffectedNodes)
+                                    {
+                                        <li>
+                                            <button class="link-button" @onclick="() => SelectServiceAsync(affected.Id)">@affected.Name</button>
+                                            — @StatusText(affected.ImpactStatus)
+                                            @if (affected.IsDirectlyAffected)
+                                            {
+                                                <strong> (directly affected)</strong>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </details>
+                        <details>
+                            <summary>Notification mute settings</summary>
+                            @if (_muteLoading.Contains(outage.Id))
+                            {
+                                <p>Loading notification settings...</p>
+                            }
+                            @if (_muteErrors.TryGetValue(outage.Id, out var muteError))
+                            {
+                                <p role="alert" class="error">@muteError</p>
+                            }
+                            @if (_muteStates.TryGetValue(outage.Id, out var muteState))
+                            {
+                                <p>Outage notifications are @(muteState.IsMuted ? "muted" : "not muted")
+                                    @if (muteState.IsMuted && muteState.MutedUntil is DateTimeOffset mutedUntil)
+                                    {
+                                        <span> until @mutedUntil.ToLocalTime().ToString("g")</span>
+                                    }
+                                </p>
+                                <button class="secondary" @onclick="() => LoadOutageMuteAsync(outage.Id)">Refresh mute state</button>
+                                <button @onclick="() => ToggleOutageMuteAsync(outage.Id)" disabled="@_muteBusy.Contains(outage.Id)">
+                                    @(muteState.IsMuted ? "Unmute outage notifications" : "Mute outage notifications")
+                                </button>
+                            }
+                            else if (!_muteLoading.Contains(outage.Id))
+                            {
+                                <button class="secondary" @onclick="() => LoadOutageMuteAsync(outage.Id)">Load notification settings</button>
+                            }
+                        </details>
+                    </li>
+                }
+            </ol>
+        }
+        <label class="inline-option">
+            <input type="checkbox" @bind="_includeOwnerContacts" />
+            Include authorized owner email addresses in the incident CSV
+        </label>
+        <button class="secondary" @onclick="ExportImpactCsvAsync" disabled="@(_outages.Count == 0)">Export visible incident impacts (CSV)</button>
+        @if (_impactExportError is not null)
+        {
+            <p role="alert" class="error">@_impactExportError</p>
+        }
+    </section>
+
+    <section id="graph" aria-labelledby="graph-heading">
+        <h2 id="graph-heading">Layered flow and graph</h2>
+        <label for="graph-service">Select a service to inspect its visible dependencies</label>
+        <select id="graph-service" value="@(_selectedService?.Id.ToString() ?? string.Empty)" @onchange="OnGraphSelectionChangedAsync">
+            <option value="">Select a service</option>
+            @foreach (var service in _services.OrderBy(service => service.Name))
+            {
+                <option value="@service.Id">@service.Name</option>
+            }
+        </select>
+        @if (_selectedService is not null)
+        {
+            @if (_graphLoading)
+            {
+                <p>Loading dependency graph...</p>
+            }
+            else if (_graphError is not null)
+            {
+                <p role="alert" class="error">@_graphError</p>
+            }
+            else if (_dependencies.Count == 0)
+            {
+                <p>No visible dependency edges are recorded for @_selectedService.Name.</p>
+            }
+            else
+            {
+                <h3>Dependency flow</h3>
+                <div class="graph-visual-container" role="region" aria-label="Dependency flow diagram" tabindex="0">
+                    <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" aria-hidden="true" focusable="false">
+                        <defs>
+                            <marker id="dependency-arrow" viewBox="0 0 10 10" refX="9" refY="5"
+                                    markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" />
+                            </marker>
+                        </defs>
+                        @foreach (var edge in GraphVisualEdges())
+                        {
+                            <path class="@edge.CssClass" d="@edge.Path" marker-end="url(#dependency-arrow)" />
+                        }
+                        @foreach (var node in GraphVisualNodes())
+                        {
+                            <g>
+                                <rect class="graph-node-card" x="@node.X" y="@node.Y" width="220" height="56" rx="6" />
+                                <text class="graph-node-name" x="@(node.X + 10)" y="@(node.Y + 22)">@ShortGraphLabel(node.Node.Name)</text>
+                                <text class="graph-node-status" x="@(node.X + 10)" y="@(node.Y + 43)">@StatusText(node.Node.EffectiveStatus)</text>
+                            </g>
+                        }
+                    </svg>
+                </div>
+                <div class="layered-graph" role="group" aria-label="Dependency graph for @_selectedService.Name">
+                    @foreach (var layer in GraphLayers())
+                    {
+                        <section class="graph-lane" aria-labelledby="@LayerId(layer.Key)">
+                            <h3 id="@LayerId(layer.Key)">@layer.Key layer</h3>
+                            <ul>
+                                @foreach (var node in layer.Value)
+                                {
+                                    <li><strong>@node.Name</strong> — @node.NodeKind — @StatusText(node.EffectiveStatus)</li>
+                                }
+                            </ul>
+                        </section>
+                    }
+                </div>
+                <h3>Visible dependency flows</h3>
+                <ul>
+                    @foreach (var dependency in _dependencies)
+                    {
+                        <li>@dependency.ProviderName provides to @dependency.ConsumerName
+                            (@SeverityText(dependency.Severity); @ApprovalText(dependency.ApprovalStatus))</li>
+                    }
+                </ul>
+            }
+        }
+        else
+        {
+            <p>Select a service to load its accessible graph.</p>
+        }
+    </section>
+}

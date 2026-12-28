@@ -16,7 +16,8 @@
 * **Minimal JS Interop Modules:** Restrict custom JavaScript execution to isolated interop modules:
   * `cytoscapeInterop.js`: Manages `<DependencyGraphCanvas/>` lifecycle, Pan/Zoom state, and Dagre hierarchical layout calculations.
   * `layeredFlowInterop.js`: Measures DOM boundaries using `getBoundingClientRect` and dynamically recalculates cubic Bezier SVG paths across swimlanes via `ResizeObserver`.
-  * `browserUtils.js`: Houses small utilities for document title updates, tab-focus window event triggers, and authenticated CSV blob download orchestration (U-17).
+  * `browserUtils.js`: Houses small utilities for document title updates and tab-focus window events.
+  * `operationsUtils.js`: Creates browser-side CSV downloads from data already authorized and returned by the API (U-17).
 
 ### Data Synchronization & Networking Protocol
 
@@ -37,7 +38,7 @@
 | Route / View | Primary Personas | Purpose & Key UI Elements | Related Req IDs |
 | :--- | :--- | :--- | :--- |
 | **Public Status Page** *(External Static CDN)* | Jordan (Student), Public | Zero-login, mobile-first static HTML/JSON view loading in <2s on cellular connections. Uses plain-English service labels (`public_display_name`), WCAG 2.1 AA status badges, and displays only Public + Prod nodes. | F-08, U-03, U-04, U-06, P-03, INT-01 |
-| **My Services Dashboard** (`/` Landing) | Priya, David, Linda | Personalized view of owned applications and capabilities, live upstream outages, scheduled maintenance banners, alert mute toggles, and direct links to pending governance attestations. | U-10, U-13, U-14, P-02 |
+| **My Services Dashboard** (`/` Landing; current development route `/operations`) | Priya, David, Linda | Personalized view of owned applications and capabilities, live upstream outages, scheduled maintenance banners, alert mute toggles, and direct links to pending governance attestations. | U-10, U-13, U-14, P-02 |
 | **Service Desk Triage View** (`/triage`) | Samira, Devon | Single-screen searchable table across Layers 1–3 showing Direct vs. Effective status (derived from `node_statuses`), root-cause links, owner contacts, `ticket_category_queue`, `support_tier`, searchable aliases, and Knowledgebase links. | U-05, F-04, P-02 |
 | **Quick Register Form** (`/nodes/quick-register`) | Priya (`FederatedPartner`) | Low-friction <2-minute form limited to 5–6 essential fields. Supports `?upstreamNodeId={nodeId}` pre-selection from outage notification emails (U-24), a sanitized vendor picker (`id`, `name` only), and dynamic field hiding for non-software assets. | U-02, U-24, F-02, SEC-03 |
 | **Node Detail & Adaptive Profile Tabs** (`/nodes/{id}`) | Marcus, Liam, Hannah, Priya, Elena | Progressive-disclosure tabs separating essential fields from 1:1 profile details (`application_profiles`, `integration_profiles`, `component_profiles`), governance/COBIT/CAUDIT tags, dynamic `<DynamicFieldRenderer/>` custom fields (`custom_field_definitions`), and optional `monitoring_url` link. | F-01, F-10, F-11, S-05 |
@@ -50,6 +51,33 @@
 | **Governance & COBIT Risk Dashboard** (`/governance`) | Elena, Catherine, Greg, Nadia | Aggregated institutional health, COBIT/CAUDIT coverage, single-point-of-failure flags (e.g., Tier-1 without secondary owner or non-SSO Shadow IT), and dynamic custom-field audit summaries. | U-15, F-09, F-10, S-05 |
 | **Governance Attestation View** (`/attestations/{campaignId}`) | `GovernanceAdmin`, Node Owners | Entra ID SSO-gated review list of owned nodes showing `last_verified_at`; quick actions: **Still Accurate & Healthy** (`ConfirmedAccurate`), **Needs Update**, or **Recommend Retire** with optional comments. | U-23, S-01 |
 | **Federated Partner Bulk Import Wizard** (`/admin/import`) | `SystemAdmin`, `GovernanceAdmin`, `FederatedPartner` | JSON/CSV upload wizard to bulk-import baseline Layer 1 and Layer 2 nodes, validate DAG/cycles, create `dependency_edges`, and auto-grant default `Reference` permissions. | U-22 |
+
+### Task 8 Development Implementation
+
+The development-only operational workspace is available at `/operations`,
+`/service-desk`, and `/triage`. `/triage` is now the API-backed service-desk
+view; the earlier fictional demo triage remains available at `/demo-triage`.
+The root route remains the local development demo and does not yet provide
+production identity or an institutional dashboard.
+The workspace includes owned-service and health-check summaries, searchable
+visible inventory, catalogue and integration sections, a scheduled/active
+maintenance calendar, outage impact details, opt-in authorized owner-email
+columns for impact CSV export, per-outage notification mute controls, and a
+focused dependency diagram for the selected service. The API projection
+includes contact, alias, routing, and direct-status details only when the
+caller has Read access; Reference-only results retain the existing sanitized
+name, kind, and effective status.
+Operational refresh runs every 30 seconds while visible and resynchronizes
+when the browser tab becomes visible.
+
+This is a development baseline, not completion of every target in the screen
+inventory above. The full campus-wide Cytoscape/Dagre map, six-lane layered
+flow and network/request lens, dedicated `/catalogue`, `/integrations`, and
+`/outages/calendar` routes, and governance-attestation links remain
+unimplemented. The browser smoke workflow has coverage for the operational route, accessibility
+scan, mobile reflow, demo-triage preservation, API error recovery, visibility
+resynchronization, 30-second polling, and CSV initiation; it still needs to be
+run against a freshly started API/Web host.
 
 ---
 

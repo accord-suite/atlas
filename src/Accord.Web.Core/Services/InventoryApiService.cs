@@ -19,6 +19,12 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<List<NodeReferenceResponse>>> ListAsync() =>
         SendAsync<List<NodeReferenceResponse>>(HttpMethod.Get, "api/v1/nodes", null);
 
+    public virtual Task<InventoryApiResponse<List<NodeReferenceResponse>>> ListOwnedAsync() =>
+        SendAsync<List<NodeReferenceResponse>>(HttpMethod.Get, "api/v1/nodes/mine", null);
+
+    public virtual Task<InventoryApiResponse<List<OperationalNodeResponse>>> ListOperationalAsync() =>
+        SendAsync<List<OperationalNodeResponse>>(HttpMethod.Get, "api/v1/nodes/operational", null);
+
     public virtual Task<InventoryApiResponse<List<DependencyResponse>>> GetDependenciesAsync(Guid id) =>
         SendAsync<List<DependencyResponse>>(HttpMethod.Get, $"api/v1/nodes/{id}/dependencies", null);
 
@@ -98,6 +104,16 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<List<OutageHealthCheckRequestResponse>>> GetMyHealthChecksAsync() =>
         SendAsync<List<OutageHealthCheckRequestResponse>>(HttpMethod.Get, "api/v1/outages/health-check-requests/mine", null);
 
+    public virtual Task<InventoryApiResponse<OutageMuteStateResponse>> GetOutageMuteAsync(Guid outageId) =>
+        SendAsync<OutageMuteStateResponse>(HttpMethod.Get, $"api/v1/notifications/outages/{outageId}/mute", null);
+
+    public virtual Task<InventoryApiResponse<MuteOutageNotificationsResponse>> MuteOutageAsync(Guid outageId) =>
+        SendAsync<MuteOutageNotificationsResponse>(HttpMethod.Put,
+            $"api/v1/notifications/outages/{outageId}/mute", new MuteOutageNotificationsRequest(null));
+
+    public virtual Task<InventoryApiResponse<bool>> UnmuteOutageAsync(Guid outageId) =>
+        SendDeleteAsync($"api/v1/notifications/outages/{outageId}/mute");
+
     public virtual Task<InventoryApiResponse<bool>> SubmitHealthCheckAsync(
         Guid requestId, SubmitOutageHealthCheckResponseRequest request) =>
         SendWithoutContentAsync($"api/v1/outages/health-check-requests/{requestId}/response", request);
@@ -160,6 +176,13 @@ public class InventoryApiService(HttpClient http)
     private async Task<InventoryApiResponse<bool>> SendWithoutContentAsync(string path, object body)
     {
         using var response = await http.PostAsJsonAsync(path, body);
+        return new(response.StatusCode, response.IsSuccessStatusCode,
+            response.IsSuccessStatusCode ? null : await ReadProblemAsync(response));
+    }
+
+    private async Task<InventoryApiResponse<bool>> SendDeleteAsync(string path)
+    {
+        using var response = await http.DeleteAsync(path);
         return new(response.StatusCode, response.IsSuccessStatusCode,
             response.IsSuccessStatusCode ? null : await ReadProblemAsync(response));
     }

@@ -58,7 +58,7 @@ public partial class Home
     private long _timelineRequestVersion;
 
     private bool IsTriage => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/')
-        .Equals("triage", StringComparison.OrdinalIgnoreCase);
+        .Equals("demo-triage", StringComparison.OrdinalIgnoreCase);
 
     private IEnumerable<DemoService> FilterServices(DemoStatus snapshot)
     {

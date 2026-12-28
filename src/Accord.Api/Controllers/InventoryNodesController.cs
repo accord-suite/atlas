@@ -17,6 +17,20 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
         return result is null ? Forbid() : Ok(result);
     }
 
+    [HttpGet("mine")]
+    public async Task<IActionResult> ListOwned(CancellationToken cancellationToken)
+    {
+        var result = await nodes.ListOwnedAsync(User, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
+    [HttpGet("operational")]
+    public async Task<IActionResult> ListOperational(CancellationToken cancellationToken)
+    {
+        var result = await nodes.ListOperationalAsync(User, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken)
     {

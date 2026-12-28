@@ -107,6 +107,118 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task OwnedServiceListIncludesOnlyOwnedNodesAlreadyVisibleToCaller()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Owned services test" };
+        var user = new User { DisplayName = "Owner", Email = "owner@example.test", ExternalSubjectId = subject };
+        var group = new Group { Name = "Reference group", OrgUnitId = org.Id };
+        var internalOwned = NewNode(org.Id);
+        internalOwned.Name = "Visible owned service";
+        internalOwned.VisibilityTier = VisibilityTier.Internal;
+        var restrictedOwned = NewNode(org.Id);
+        restrictedOwned.Name = "Reference-only owned service";
+        restrictedOwned.KnowledgebaseUrl = "https://kb.example.test/restricted";
+        var hiddenOwned = NewNode(org.Id);
+        hiddenOwned.Name = "Hidden owned service";
+        var visibleNotOwned = NewNode(org.Id);
+        visibleNotOwned.Name = "Visible unowned service";
+        visibleNotOwned.VisibilityTier = VisibilityTier.Internal;
+        db.AddRange(org, user, group, internalOwned, restrictedOwned, hiddenOwned, visibleNotOwned,
+            new GroupMember { GroupId = group.Id, UserId = user.Id },
+            new NodeGroupPermission
+            {
+                NodeId = restrictedOwned.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference
+            },
+            new NodeOwner { NodeId = internalOwned.Id, UserId = user.Id, OwnerType = NodeOwnerType.Technical },
+            new NodeOwner { NodeId = restrictedOwned.Id, UserId = user.Id, OwnerType = NodeOwnerType.Business },
+            new NodeOwner { NodeId = hiddenOwned.Id, UserId = user.Id, OwnerType = NodeOwnerType.Technical },
+            new ApplicationProfile
+            {
+                NodeId = internalOwned.Id,
+                TicketCategoryQueue = "Fictional support queue",
+                Aliases = "Fictional alias"
+            },
+            new ApplicationProfile
+            {
+                NodeId = restrictedOwned.Id,
+                TicketCategoryQueue = "Private reference queue",
+                Aliases = "Private reference alias"
+            });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var owned = await Nodes(db).ListOwnedAsync(Principal(subject), default);
+
+        Assert.NotNull(owned);
+        Assert.Equal(["Reference-only owned service", "Visible owned service"], owned.Select(node => node.Name).Order().ToArray());
+        Assert.DoesNotContain(owned, node => node.Id == hiddenOwned.Id);
+        Assert.DoesNotContain(owned, node => node.Id == visibleNotOwned.Id);
+
+        var operational = await Nodes(db).ListOperationalAsync(Principal(subject), default)
+            ?? throw new InvalidOperationException("Operational inventory should be available to the mapped user.");
+        var readable = Assert.Single(operational, node => node.Id == internalOwned.Id);
+        Assert.Equal("Fictional support queue", readable.TicketCategoryQueue);
+        Assert.Equal("Fictional alias", readable.Aliases);
+        Assert.Equal("owner@example.test", Assert.Single(readable.Owners).Email);
+        var reference = Assert.Single(operational, node => node.Id == restrictedOwned.Id);
+        Assert.Null(reference.DirectStatus);
+        Assert.Null(reference.KnowledgebaseUrl);
+        Assert.Null(reference.TicketCategoryQueue);
+        Assert.Null(reference.Aliases);
+        Assert.Empty(reference.Owners);
+        Assert.DoesNotContain(operational, node => node.Id == hiddenOwned.Id);
+        var serviceDesk = await Nodes(db).ListOperationalAsync(Principal(subject, "ServiceDesk"), default)
+            ?? throw new InvalidOperationException("Service desk inventory should be available to the mapped user.");
+        Assert.Contains(serviceDesk, node => node.Id == hiddenOwned.Id);
+    }
+
+    [Fact]
+    public async Task OutageMuteStateIsOwnerScopedAndReportsExpiredMutesAsInactive()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var outsiderSubject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Mute state test" };
+        var user = new User { DisplayName = "Service owner", ExternalSubjectId = subject };
+        var outsider = new User { DisplayName = "Unrelated user", ExternalSubjectId = outsiderSubject };
+        var node = NewNode(org.Id);
+        var outage = new Outage
+        {
+            Title = "Fictional service interruption",
+            Type = OutageType.Planned,
+            Severity = IncidentSeverity.Minor,
+            Frequency = IncidentFrequency.Rare,
+            StartsAt = DateTimeOffset.UtcNow,
+            CreatedByUserId = user.Id,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        db.AddRange(org, user, outsider, node, outage,
+            new NodeOwner { NodeId = node.Id, UserId = user.Id, OwnerType = NodeOwnerType.Technical },
+            new OutageComponent { OutageId = outage.Id, NodeId = node.Id },
+            new OutageMute { OutageId = outage.Id, UserId = user.Id, CreatedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var preferences = new InventoryNotificationPreferenceService(db, new NodeAuthorizationService(db));
+
+        var active = await preferences.GetOutageMuteAsync(Principal(subject), outage.Id, default);
+        Assert.Equal(InventoryResultCode.Success, active.Code);
+        Assert.True(active.State?.IsMuted);
+        Assert.Null(active.State?.MutedUntil);
+        Assert.Equal(InventoryResultCode.Forbidden,
+            (await preferences.GetOutageMuteAsync(Principal(outsiderSubject), outage.Id, default)).Code);
+
+        var savedMute = await db.OutageMutes.SingleAsync(item => item.OutageId == outage.Id && item.UserId == user.Id);
+        savedMute.MutedUntil = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var expired = await preferences.GetOutageMuteAsync(Principal(subject), outage.Id, default);
+        Assert.Equal(InventoryResultCode.Success, expired.Code);
+        Assert.False(expired.State?.IsMuted);
+    }
+
+    [Fact]
     public async Task CreationIsScopedAndAssignsOwner()
     {
         await using var db = CreateContext();

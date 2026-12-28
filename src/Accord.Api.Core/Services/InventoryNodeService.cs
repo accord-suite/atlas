@@ -46,6 +46,77 @@ public class InventoryNodeService(
             statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString())).ToArray();
     }
 
+    public virtual async Task<IReadOnlyList<NodeReferenceResponse>?> ListOwnedAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (userId is null) return null;
+        var ownedNodeIds = await db.NodeOwners.AsNoTracking().Where(owner => owner.UserId == userId.Value)
+            .Select(owner => owner.NodeId).ToHashSetAsync(cancellationToken);
+        var visibleNodes = await ListAsync(principal, cancellationToken);
+        return visibleNodes?.Where(node => ownedNodeIds.Contains(node.Id)).ToArray();
+    }
+
+    public virtual async Task<IReadOnlyList<OperationalNodeResponse>?> ListOperationalAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (userId is null) return null;
+        var references = await ListAsync(principal, cancellationToken);
+        if (references is null) return null;
+        var nodeIds = references.Select(node => node.Id).ToArray();
+        if (nodeIds.Length == 0) return [];
+
+        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
+                         principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
+        var readableNodeIds = privileged
+            ? nodeIds.ToHashSet()
+            : await (from node in db.Nodes.AsNoTracking()
+                     where nodeIds.Contains(node.Id) &&
+                           (node.VisibilityTier == VisibilityTier.Internal || node.VisibilityTier == VisibilityTier.Public ||
+                            (from permission in db.NodeGroupPermissions.AsNoTracking()
+                            join ownerGroup in db.Groups.AsNoTracking() on permission.GroupId equals ownerGroup.Id
+                            join member in db.GroupMembers.AsNoTracking() on ownerGroup.Id equals member.GroupId
+                             where permission.NodeId == node.Id && member.UserId == userId.Value &&
+                                   permission.AccessLevel >= NodeAccessLevel.Read
+                             select permission.NodeId).Any())
+                     select node.Id).ToHashSetAsync(cancellationToken);
+
+        var details = await db.Nodes.AsNoTracking().Where(node => readableNodeIds.Contains(node.Id))
+            .Select(node => new { node.Id, node.KnowledgebaseUrl })
+            .ToDictionaryAsync(node => node.Id, node => node.KnowledgebaseUrl, cancellationToken);
+        var profiles = await db.ApplicationProfiles.AsNoTracking()
+            .Where(profile => readableNodeIds.Contains(profile.NodeId))
+            .ToDictionaryAsync(profile => profile.NodeId, cancellationToken);
+        var owners = await (from owner in db.NodeOwners.AsNoTracking()
+                            join user in db.Users.AsNoTracking() on owner.UserId equals user.Id
+                            where readableNodeIds.Contains(owner.NodeId)
+                            orderby user.DisplayName
+                            select new { owner.NodeId, Owner = new NodeOwnerResponse(
+                                user.Id, user.DisplayName, user.Email, (short)owner.OwnerType) })
+            .ToListAsync(cancellationToken);
+        var ownersByNode = owners.GroupBy(row => row.NodeId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<NodeOwnerResponse>)group.Select(row => row.Owner).ToArray());
+        var directStatuses = await db.NodeStatuses.AsNoTracking()
+            .Where(status => nodeIds.Contains(status.NodeId) && !status.IsEffective && status.EffectiveTo == null)
+            .GroupBy(status => status.NodeId)
+            .Select(group => new { NodeId = group.Key, Status = group.Max(status => status.Status) })
+            .ToDictionaryAsync(row => row.NodeId, row => row.Status, cancellationToken);
+
+        return references.Select(reference =>
+        {
+            if (!readableNodeIds.Contains(reference.Id))
+                return new OperationalNodeResponse(reference.Id, reference.Name, reference.NodeKind, null,
+                    reference.EffectiveStatus, null, null, null, null, []);
+            profiles.TryGetValue(reference.Id, out var profile);
+            directStatuses.TryGetValue(reference.Id, out var directStatus);
+            return new OperationalNodeResponse(reference.Id, reference.Name, reference.NodeKind,
+                (directStatus).ToString(), reference.EffectiveStatus,
+                details.GetValueOrDefault(reference.Id), profile?.TicketCategoryQueue,
+                profile?.SupportTier, profile?.Aliases, ownersByNode.GetValueOrDefault(reference.Id, []));
+        }).ToArray();
+    }
+
     public virtual async Task<NodeReadResult?> GetAsync(ClaimsPrincipal principal, Guid id, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);

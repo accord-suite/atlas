@@ -35,6 +35,13 @@ public class NotificationsController(InventoryNotificationPreferenceService pref
             : Map(result.Code, result.Error);
     }
 
+    [HttpGet("outages/{outageId:guid}/mute")]
+    public async Task<IActionResult> GetOutageMute(Guid outageId, CancellationToken cancellationToken)
+    {
+        var result = await preferences.GetOutageMuteAsync(User, outageId, cancellationToken);
+        return result.Code == InventoryResultCode.Success ? Ok(result.State) : Map(result.Code, result.Error);
+    }
+
     [HttpDelete("outages/{outageId:guid}/mute")]
     public async Task<IActionResult> UnmuteOutage(Guid outageId, CancellationToken cancellationToken)
     {

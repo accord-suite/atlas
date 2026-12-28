@@ -20,9 +20,41 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 table { border-collapse: collapse; width: 100%; margin-bottom: 1rem; }
 th, td { padding: .7rem; border-bottom: 1px solid #c8d1df; text-align: left; }
 th { background: #edf2f8; }
+.link-button { color: #164e8a; background: transparent; border: 0; padding: 0; text-decoration: underline; text-align: left; }
+.link-button:focus-visible { outline: 3px solid #875800; outline-offset: 2px; }
+.maintenance-banner { border-left: .35rem solid #875800; }
+.maintenance-banner h2 { margin-top: 0; }
+.operations-details { display: grid; grid-template-columns: minmax(9rem, max-content) minmax(0, 1fr); gap: .35rem 1rem; }
+.operations-details dt { font-weight: 700; }
+.operations-details dd { margin: 0; overflow-wrap: anywhere; }
+.impact-details { margin: 1rem 0; }
+.impact-details summary, details summary { cursor: pointer; font-weight: 700; }
+.inline-option { display: flex; align-items: flex-start; gap: .5rem; }
+.inline-option input { margin-top: .35rem; }
+.outage-calendar { padding-left: 1.5rem; }
+.outage-calendar > li { padding: .75rem 0; border-bottom: 1px solid #c8d1df; }
+.outage-calendar h3 { margin-bottom: .35rem; }
+.layered-graph { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.graph-lane { margin: 0; min-width: 0; }
+.graph-lane ul { padding-left: 1.2rem; overflow-wrap: anywhere; }
+.graph-visual-container { overflow-x: auto; border: 1px solid #c8d1df; border-radius: .4rem; background: #f8fafc; }
+.graph-visual-container:focus-visible { outline: 3px solid #875800; outline-offset: 2px; }
+.graph-visual-container svg { display: block; width: 820px; max-width: none; }
+.dependency-line { fill: none; stroke: #334155; stroke-width: 2.5; }
+.dependency-line.soft { stroke-dasharray: 7 5; }
+.graph-node-card { fill: white; stroke: #334155; stroke-width: 2; }
+.graph-node-name { fill: #17243b; font-size: 13px; font-weight: 700; }
+.graph-node-status { fill: #334155; font-size: 12px; }
 .public-status { font-weight: 700; }
 .public-status.operational { color: #14532d; }
 .public-status.degraded { color: #713f12; }
 .public-status.outage { color: #7f1d1d; }
 .public-status.unknown { color: #334155; }
 #blazor-error-ui { display: none; position: fixed; bottom: 0; background: #ffebeb; padding: 1rem; width: 100%; }
+
+@media (max-width: 700px) {
+    main { padding: 1rem; }
+    .layered-graph { grid-template-columns: 1fr; }
+    .operations-details { grid-template-columns: 1fr; gap: .1rem; }
+    .operations-details dd { margin-bottom: .6rem; }
+}

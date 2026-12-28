@@ -1,0 +1,550 @@
+using System.Collections.Concurrent;
+using System.Net.Mail;
+using System.Text;
+using System.Text.Json;
+using Accord.Shared.Inventory;
+using Accord.Web.Core.Services;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+
+namespace Accord.Web.Pages;
+
+public partial class Operations
+{
+    [Inject] private InventoryApiService Api { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private List<OperationalNodeResponse> _services = [];
+    private List<NodeReferenceResponse> _ownedServices = [];
+    private List<OutageResponse> _outages = [];
+    private List<OutageHealthCheckRequestResponse> _healthChecks = [];
+    private List<DependencyResponse> _dependencies = [];
+    private List<VendorOption> _vendors = [];
+    private readonly Dictionary<Guid, OutageMuteStateResponse> _muteStates = [];
+    private readonly Dictionary<Guid, string> _muteErrors = [];
+    private readonly HashSet<Guid> _muteLoading = [];
+    private readonly HashSet<Guid> _muteBusy = [];
+    private OperationalNodeResponse? _selectedService;
+    private NodeDetailsResponse? _selectedDetails;
+    private string _search = "";
+    private string? _error;
+    private string? _detailError;
+    private string? _graphError;
+    private string? _serviceExportError;
+    private string? _impactExportError;
+    private DateTimeOffset? _lastUpdated;
+    private bool _loading;
+    private bool _detailLoading;
+    private bool _graphLoading;
+    private bool _includeOwnerContacts;
+    private bool _hidden;
+    private bool _disposed;
+    private long _selectionVersion;
+    private CancellationTokenSource _pollingCancellation = new();
+    private Task? _pollingTask;
+    private Task? _visibilityInitialization;
+    private IJSObjectReference? _browserModule;
+    private IJSObjectReference? _visibilitySubscription;
+    private IJSObjectReference? _operationsModule;
+    private DotNetObjectReference<Operations>? _visibilityCallback;
+
+    private IEnumerable<OperationalNodeResponse> FilteredServices
+    {
+        get
+        {
+            var search = _search.Trim();
+            return _services.Where(service =>
+                service.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                service.NodeKind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (service.EffectiveStatus?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (service.Aliases?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+    }
+
+    private List<OutageResponse> CurrentMaintenance => _outages
+        .Where(outage => outage.Type == "Planned" && (outage.Status is "Active" or "Scheduled"))
+        .OrderBy(outage => outage.StartsAt).ToList();
+
+    private string? PrimaryOwnerEmail => _selectedService?.Owners
+        .Select(owner => ValidEmail(owner.Email)).FirstOrDefault(email => email is not null);
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return Task.CompletedTask;
+        _visibilityInitialization = InitializeVisibilityAsync();
+        return _visibilityInitialization;
+    }
+
+    private async Task InitializeVisibilityAsync()
+    {
+        _browserModule = await JS.InvokeAsync<IJSObjectReference>("import", "./browserUtils.js");
+        if (_disposed) return;
+        _visibilityCallback = DotNetObjectReference.Create(this);
+        _visibilitySubscription = await _browserModule.InvokeAsync<IJSObjectReference>(
+            "observeVisibility", _visibilityCallback);
+        if (_disposed) return;
+        _hidden = await _visibilitySubscription.InvokeAsync<bool>("isHidden");
+        if (!_disposed) _pollingTask = PollAsync(_pollingCancellation.Token);
+    }
+
+    [JSInvokable]
+    public async Task OnVisibilityChanged(bool isHidden)
+    {
+        if (_disposed) return;
+        _hidden = isHidden;
+        if (!_hidden)
+        {
+            await RefreshAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (!_hidden && !_disposed)
+                    {
+                        await RefreshAsync();
+                        StateHasChanged();
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_loading) return;
+        _loading = true;
+        _error = null;
+        try
+        {
+            var servicesTask = Api.ListOperationalAsync();
+            var ownedTask = Api.ListOwnedAsync();
+            var outagesTask = Api.GetOutagesAsync();
+            var checksTask = Api.GetMyHealthChecksAsync();
+            var vendorsTask = Api.GetVendorsAsync();
+            await Task.WhenAll(servicesTask, ownedTask, outagesTask, checksTask, vendorsTask);
+
+            var errors = new List<string>();
+            if (servicesTask.Result.IsSuccess && servicesTask.Result.Value is not null)
+            {
+                _services = servicesTask.Result.Value;
+                if (_selectedService is not null)
+                    _selectedService = _services.FirstOrDefault(service => service.Id == _selectedService.Id);
+            }
+            else errors.Add($"Inventory: {servicesTask.Result.Detail ?? "unable to load visible services"}");
+            if (ownedTask.Result.IsSuccess && ownedTask.Result.Value is not null)
+                _ownedServices = ownedTask.Result.Value;
+            else errors.Add($"My services: {ownedTask.Result.Detail ?? "unable to load owned services"}");
+
+            if (outagesTask.Result.IsSuccess && outagesTask.Result.Value is not null)
+                _outages = outagesTask.Result.Value;
+            else errors.Add($"Outages: {outagesTask.Result.Detail ?? "unable to load outage data"}");
+
+            if (checksTask.Result.IsSuccess && checksTask.Result.Value is not null)
+                _healthChecks = checksTask.Result.Value;
+            else errors.Add($"Health checks: {checksTask.Result.Detail ?? "unable to load owner health checks"}");
+
+            if (vendorsTask.Result.IsSuccess && vendorsTask.Result.Value is not null)
+                _vendors = vendorsTask.Result.Value;
+            else errors.Add($"Vendors: {vendorsTask.Result.Detail ?? "unable to load vendor names"}");
+
+            _error = errors.Count == 0 ? null : string.Join(" ", errors);
+            _lastUpdated = DateTimeOffset.UtcNow;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Unable to connect to the Accord API. Previously loaded data is retained.";
+        }
+        catch (JsonException)
+        {
+            _error = "The Accord API returned an unexpected response. Previously loaded data is retained.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SelectServiceAsync(Guid id)
+    {
+        _selectedService = _services.FirstOrDefault(service => service.Id == id);
+        await LoadSelectedServiceAsync();
+    }
+
+    private async Task OnGraphSelectionChangedAsync(ChangeEventArgs args)
+    {
+        if (Guid.TryParse(args.Value?.ToString(), out var id))
+            await SelectServiceAsync(id);
+        else if (string.IsNullOrWhiteSpace(args.Value?.ToString()))
+        {
+            _selectedService = null;
+            await LoadSelectedServiceAsync();
+        }
+    }
+
+    private async Task LoadSelectedServiceAsync()
+    {
+        var selected = _selectedService;
+        var version = ++_selectionVersion;
+        _selectedDetails = null;
+        _dependencies = [];
+        _detailError = null;
+        _graphError = null;
+        _detailLoading = false;
+        _graphLoading = false;
+        if (selected is null) return;
+        _detailLoading = true;
+        _graphLoading = true;
+        try
+        {
+            var detailsTask = Api.GetAsync(selected.Id);
+            var dependenciesTask = Api.GetDependenciesAsync(selected.Id);
+            await Task.WhenAll(detailsTask, dependenciesTask);
+            if (_disposed || version != _selectionVersion) return;
+
+            var details = detailsTask.Result;
+            if (!details.IsSuccess)
+                _detailError = details.Detail ?? "Unable to load service support details.";
+            else
+                _selectedDetails = details.Value?.Details;
+
+            var dependencies = dependenciesTask.Result;
+            if (!dependencies.IsSuccess || dependencies.Value is null)
+                _graphError = dependencies.Detail ?? "Unable to load visible dependency data.";
+            else
+                _dependencies = dependencies.Value;
+        }
+        catch (HttpRequestException)
+        {
+            if (version == _selectionVersion)
+            {
+                _detailError = "Unable to connect to the Accord API.";
+                _graphError = _detailError;
+            }
+        }
+        catch (JsonException)
+        {
+            if (version == _selectionVersion)
+            {
+                _detailError = "The Accord API returned an unexpected response.";
+                _graphError = _detailError;
+            }
+        }
+        finally
+        {
+            if (version == _selectionVersion)
+            {
+                _detailLoading = false;
+                _graphLoading = false;
+            }
+        }
+    }
+
+    private List<OutageResponse> RelatedIncidents(Guid serviceId) =>
+        _outages.Where(outage => (outage.Status is "Active" or "Scheduled") &&
+            outage.AffectedNodes.Any(node => node.Id == serviceId))
+            .OrderBy(outage => outage.StartsAt).ToList();
+
+    private async Task LoadOutageMuteAsync(Guid outageId)
+    {
+        if (!_muteLoading.Add(outageId)) return;
+        _muteErrors.Remove(outageId);
+        try
+        {
+            var response = await Api.GetOutageMuteAsync(outageId);
+            if (!response.IsSuccess || response.Value is null)
+                _muteErrors[outageId] = response.Detail ?? "Unable to load outage notification settings.";
+            else
+                _muteStates[outageId] = response.Value;
+        }
+        catch (HttpRequestException)
+        {
+            _muteErrors[outageId] = "Unable to connect to the Accord API.";
+        }
+        catch (JsonException)
+        {
+            _muteErrors[outageId] = "The Accord API returned an unexpected notification response.";
+        }
+        finally
+        {
+            _muteLoading.Remove(outageId);
+        }
+    }
+
+    private async Task ToggleOutageMuteAsync(Guid outageId)
+    {
+        if (!_muteStates.TryGetValue(outageId, out var state) || !_muteBusy.Add(outageId)) return;
+        _muteErrors.Remove(outageId);
+        var changed = false;
+        try
+        {
+            if (state.IsMuted)
+            {
+                var response = await Api.UnmuteOutageAsync(outageId);
+                if (!response.IsSuccess)
+                    _muteErrors[outageId] = response.Detail ?? "Unable to update outage notification settings.";
+                else changed = true;
+            }
+            else
+            {
+                var response = await Api.MuteOutageAsync(outageId);
+                if (!response.IsSuccess)
+                    _muteErrors[outageId] = response.Detail ?? "Unable to update outage notification settings.";
+                else changed = true;
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _muteErrors[outageId] = "Unable to connect to the Accord API.";
+        }
+        catch (JsonException)
+        {
+            _muteErrors[outageId] = "The Accord API returned an unexpected notification response.";
+        }
+        finally
+        {
+            _muteBusy.Remove(outageId);
+        }
+        if (changed) await LoadOutageMuteAsync(outageId);
+    }
+
+    private IEnumerable<KeyValuePair<string, List<NodeReferenceResponse>>> GraphLayers()
+    {
+        var nodes = _dependencies.SelectMany(edge => new[]
+            {
+                (Id: edge.ProviderNodeId, Name: edge.ProviderName, Kind: edge.ProviderKind),
+                (Id: edge.ConsumerNodeId, Name: edge.ConsumerName, Kind: edge.ConsumerKind)
+            })
+            .DistinctBy(node => node.Id)
+            .Select(node =>
+            {
+                var reference = _services.FirstOrDefault(service => service.Id == node.Id);
+                return reference is null
+                    ? new NodeReferenceResponse(node.Id, node.Name, node.Kind, null)
+                    : new NodeReferenceResponse(reference.Id, reference.Name, reference.NodeKind, reference.EffectiveStatus);
+            })
+            .ToList();
+        if (_selectedService is not null && nodes.All(node => node.Id != _selectedService.Id))
+            nodes.Add(new NodeReferenceResponse(_selectedService.Id, _selectedService.Name,
+                _selectedService.NodeKind, _selectedService.EffectiveStatus));
+        return nodes.GroupBy(node => LayerName(node.NodeKind))
+            .OrderBy(group => LayerOrder(group.Key))
+            .Select(group => new KeyValuePair<string, List<NodeReferenceResponse>>(
+                group.Key, group.OrderBy(node => node.Name).ToList()));
+    }
+
+    private int GraphVisualHeight => Math.Max(180, 50 + GraphLayers().Select(layer => layer.Value.Count).DefaultIfEmpty(1).Max() * 100);
+
+    private List<GraphVisualNode> GraphVisualNodes() =>
+        GraphLayers().SelectMany((layer, layerIndex) =>
+                layer.Value.Select((node, nodeIndex) =>
+                    new GraphVisualNode(node, 20 + layerIndex * 280, 50 + nodeIndex * 100)))
+            .ToList();
+
+    private IEnumerable<GraphVisualEdge> GraphVisualEdges()
+    {
+        var nodes = GraphVisualNodes().ToDictionary(node => node.Node.Id);
+        foreach (var dependency in _dependencies)
+        {
+            if (!nodes.TryGetValue(dependency.ProviderNodeId, out var provider) ||
+                !nodes.TryGetValue(dependency.ConsumerNodeId, out var consumer))
+                continue;
+            var startX = provider.X + 220;
+            var startY = provider.Y + 28;
+            var endX = consumer.X;
+            var endY = consumer.Y + 28;
+            var controlOffset = Math.Max(36, Math.Abs(endX - startX) / 2);
+            var path = $"M {startX} {startY} C {startX + controlOffset} {startY}, {endX - controlOffset} {endY}, {endX} {endY}";
+            yield return new GraphVisualEdge(path, dependency.Severity == 2 ? "dependency-line soft" : "dependency-line");
+        }
+    }
+
+    private static string ShortGraphLabel(string value) => value.Length <= 28 ? value : value[..25] + "...";
+
+    private static string LayerName(string kind) => kind switch
+    {
+        "TechComponent" => "Technology",
+        "BusinessService" or "BusinessCapability" => "Business",
+        _ => "Application and process"
+    };
+
+    private static int LayerOrder(string layer) => layer switch
+    {
+        "Technology" => 0,
+        "Application and process" => 1,
+        _ => 2
+    };
+
+    private static string LayerId(string layer) => layer switch
+    {
+        "Technology" => "layer-technology",
+        "Application and process" => "layer-application-process",
+        _ => "layer-business"
+    };
+
+    private static string ApprovalText(short approvalStatus) => approvalStatus switch
+    {
+        1 => "approved",
+        _ => "not approved"
+    };
+
+    private static string SeverityText(short severity) => severity switch
+    {
+        1 => "Hard",
+        2 => "Soft",
+        _ => "Unknown severity"
+    };
+
+    private static string StatusText(string? status) => string.IsNullOrWhiteSpace(status) ? "Unknown" : status;
+
+    private static string? SafeExternalUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        (string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            ? uri.AbsoluteUri
+            : null;
+
+    private static string? ValidEmail(string? value) =>
+        MailAddress.TryCreate(value, out var address) ? address.Address : null;
+
+    private string VendorName(Guid? vendorId) => vendorId is Guid id
+        ? _vendors.FirstOrDefault(vendor => vendor.Id == id)?.Name ?? "Vendor name unavailable"
+        : "Not specified";
+
+    private static string BoolText(bool? value) => value switch
+    {
+        true => "Yes",
+        false => "No",
+        null => "Not recorded"
+    };
+
+    private string OwnerMailto(string email)
+    {
+        var subject = Uri.EscapeDataString($"Accord service support: {_selectedService?.Name ?? "service"}");
+        var body = Uri.EscapeDataString($"Service: {_selectedService?.Name ?? "service"}\nStatus: {StatusText(_selectedService?.EffectiveStatus)}");
+        return $"mailto:{Uri.EscapeDataString(email)}?subject={subject}&body={body}";
+    }
+
+    private async Task ExportServiceCsvAsync()
+    {
+        _serviceExportError = null;
+        var csv = new StringBuilder("Name,Kind,Effective status\r\n");
+        foreach (var service in _services.OrderBy(service => service.Name))
+            csv.Append(Csv(service.Name)).Append(',').Append(Csv(service.NodeKind)).Append(',')
+                .Append(Csv(service.EffectiveStatus)).Append("\r\n");
+        await DownloadCsvAsync("accord-visible-services.csv", csv.ToString(), error => _serviceExportError = error);
+    }
+
+    private async Task ExportImpactCsvAsync()
+    {
+        _impactExportError = null;
+        Dictionary<Guid, string> contacts = [];
+        if (_includeOwnerContacts)
+        {
+            try
+            {
+                contacts = await LoadAuthorizedOwnerContactsAsync();
+            }
+            catch (HttpRequestException)
+            {
+                _impactExportError = "Unable to load authorized owner contacts. No CSV was created.";
+                return;
+            }
+            catch (JsonException)
+            {
+                _impactExportError = "The Accord API returned an unexpected response. No CSV was created.";
+                return;
+            }
+            if (_impactExportError is not null) return;
+        }
+
+        var header = "Incident,Type,Status,Starts at,Ends at,Service,Impact status,Directly affected";
+        if (_includeOwnerContacts) header += ",Authorized owner emails";
+        var csv = new StringBuilder(header + "\r\n");
+        foreach (var outage in _outages.OrderBy(outage => outage.StartsAt))
+        foreach (var node in outage.AffectedNodes.OrderBy(node => node.Name))
+        {
+            csv.Append(Csv(outage.Title)).Append(',').Append(Csv(outage.Type)).Append(',')
+                .Append(Csv(outage.Status)).Append(',').Append(Csv(outage.StartsAt.ToString("O"))).Append(',')
+                .Append(Csv(outage.EndsAt?.ToString("O"))).Append(',').Append(Csv(node.Name)).Append(',')
+                .Append(Csv(node.ImpactStatus)).Append(',').Append(node.IsDirectlyAffected ? "Yes" : "No");
+            if (_includeOwnerContacts) csv.Append(',').Append(Csv(contacts.GetValueOrDefault(node.Id, "")));
+            csv.Append("\r\n");
+        }
+        await DownloadCsvAsync("accord-visible-incident-impacts.csv", csv.ToString(),
+            error => _impactExportError = error);
+    }
+
+    private async Task<Dictionary<Guid, string>> LoadAuthorizedOwnerContactsAsync()
+    {
+        var contactEmails = new ConcurrentDictionary<Guid, string>();
+        var failedNodeIds = new ConcurrentBag<Guid>();
+        var nodeIds = _outages.SelectMany(outage => outage.AffectedNodes).Select(node => node.Id).Distinct().ToArray();
+        await Parallel.ForEachAsync(nodeIds,
+            new ParallelOptions { MaxDegreeOfParallelism = 8 },
+            async (nodeId, _) =>
+            {
+                var response = await Api.GetAsync(nodeId);
+                if (!response.IsSuccess)
+                {
+                    failedNodeIds.Add(nodeId);
+                    return;
+                }
+                var emails = response.Value?.Details?.Owners
+                    .Select(owner => ValidEmail(owner.Email))
+                    .OfType<string>() ?? [];
+                contactEmails[nodeId] = string.Join("; ", emails);
+            });
+        if (!failedNodeIds.IsEmpty)
+            _impactExportError = "Owner contact access could not be verified for every affected service. No CSV was created.";
+        return contactEmails.ToDictionary(entry => entry.Key, entry => entry.Value);
+    }
+
+    private async Task DownloadCsvAsync(string filename, string contents, Action<string> reportError)
+    {
+        try
+        {
+            _operationsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./operationsUtils.js");
+            await _operationsModule.InvokeVoidAsync("downloadTextFile", filename, contents, "text/csv;charset=utf-8");
+        }
+        catch (JSException)
+        {
+            reportError("The CSV export could not be started in this browser.");
+        }
+    }
+
+    private static string Csv(string? value) => $"\"{(value ?? "").Replace("\"", "\"\"")}\"";
+
+    private sealed record GraphVisualNode(NodeReferenceResponse Node, int X, int Y);
+    private sealed record GraphVisualEdge(string Path, string CssClass);
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _pollingCancellation.Cancel();
+        if (_visibilityInitialization is not null) await _visibilityInitialization;
+        if (_pollingTask is not null) await _pollingTask;
+        if (_visibilitySubscription is not null)
+        {
+            await _visibilitySubscription.InvokeVoidAsync("dispose");
+            await _visibilitySubscription.DisposeAsync();
+        }
+        _visibilityCallback?.Dispose();
+        if (_browserModule is not null) await _browserModule.DisposeAsync();
+        if (_operationsModule is not null) await _operationsModule.DisposeAsync();
+        _pollingCancellation.Dispose();
+    }
+}

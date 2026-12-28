@@ -3,6 +3,10 @@ using System.Text.Json;
 namespace Accord.Shared.Inventory;
 
 public sealed record NodeReferenceResponse(Guid Id, string Name, string NodeKind, string? EffectiveStatus);
+public sealed record OperationalNodeResponse(
+    Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus,
+    string? KnowledgebaseUrl, string? TicketCategoryQueue, string? SupportTier, string? Aliases,
+    IReadOnlyList<NodeOwnerResponse> Owners);
 
 public sealed record NodeDetailsResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus, Guid OrgUnitId,
