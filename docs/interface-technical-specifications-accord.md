@@ -163,6 +163,11 @@ record moves focus to its details; these pages do not implement server-side
 pagination. The dependency map reports filtered visible node and relationship
 counts, identifies the current server-authorized page, and moves focus to a
 node selected from its table.
+The outage workspace groups registration and maintenance preview in expandable
+sections, filters and client-pages the authorized outage list, and focuses
+selected details. It warns before discarding drafts, confirms resolution and
+impact corrections, and clears health-check responses when changing incidents
+or when their refresh fails.
 
 Keep old links working through safe aliases/redirects. Notification links
 must require sign-in and reauthorize the target after sign-in; do not

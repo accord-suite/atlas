@@ -308,6 +308,82 @@ async function verifyDependencyTerminology(page) {
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
 
+async function verifyOutageRedesign(page) {
+    const nodeId = "40000000-0000-0000-0000-000000000001";
+    const events = Array.from({ length: 26 }, (_, index) => ({
+        id: `70000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+        title: `Example outage ${String(index).padStart(2, "0")}`, description: null, type: "Unplanned",
+        severity: "Minor", frequency: "Rare", status: index === 1 ? "Resolved" : "Active",
+        startsAt: "2025-01-01T10:00:00Z", endsAt: null, createdAt: "2025-01-01T10:00:00Z",
+        resolvedAt: null, rowVersion: 1, updates: [], affectedNodes: [{
+            id: nodeId, name: "Example service", nodeKind: "UserApplication", impactStatus: "Degraded", isDirectlyAffected: true
+        }]
+    }));
+    await page.route("**/api/v1/outages", route => route.fulfill({ status: 200, json: events }));
+    await page.route(`**/api/v1/outages/${events[0].id}/health-check-requests`, route => route.fulfill({
+        status: 200, json: [{ id: "80000000-0000-0000-0000-000000000001", nodeName: "Example service",
+            requestedAt: "2025-01-01T10:00:00Z", result: 2, respondedBy: "Owner", comments: "First outage response" }]
+    }));
+    let resolveRequests = 0, impactRequests = 0;
+    await page.route(`**/api/v1/outages/${events[0].id}/resolve`, route => {
+        resolveRequests++;
+        return route.fulfill({ status: 204 });
+    });
+    await page.route(`**/api/v1/outages/${events[0].id}/not-actually-affected/*`, route => {
+        impactRequests++;
+        return route.fulfill({ status: 204 });
+    });
+    await page.goto("http://127.0.0.1:5187/outages");
+    await page.getByText("Showing 1–20 of 26 visible outages.").waitFor();
+    await page.getByRole("navigation", { name: "Outage pages" }).getByRole("button", { name: "Next" }).click();
+    await page.getByText("Showing 21–26 of 26 visible outages.").waitFor();
+    await page.getByLabel("Search by title").fill("Example outage 00");
+    await page.getByText("Showing 1–1 of 1 visible outages.").waitFor();
+    await page.getByRole("button", { name: "View details for Example outage 00" }).click();
+    await page.waitForFunction(() => document.activeElement === document.querySelector("#outage-details"), null, { timeout: 5000 });
+    await page.getByRole("button", { name: "View health-check responses" }).click();
+    await page.getByText("First outage response").waitFor();
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Resolve outage" }).click();
+    assert.equal(resolveRequests, 0);
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Not Actually Affected" }).click();
+    assert.equal(impactRequests, 0);
+    const resolveResponse = page.waitForResponse(response => response.url().endsWith(`/${events[0].id}/resolve`));
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Resolve outage" }).click();
+    await resolveResponse;
+    assert.equal(resolveRequests, 1);
+    const impactResponse = page.waitForResponse(response => response.url().includes(`/${events[0].id}/not-actually-affected/`));
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Not Actually Affected" }).click();
+    await impactResponse;
+    assert.equal(impactRequests, 1);
+    await page.locator("#outage-update").fill("Unsaved update");
+    await page.getByLabel("Search by title").fill("Example outage 01");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "View details for Example outage 01" }).click();
+    assert.equal(await page.locator("#outage-update").inputValue(), "Unsaved update");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "View details for Example outage 01" }).click();
+    await page.getByRole("heading", { name: "Example outage 01", exact: true }).waitFor();
+    assert.equal(await page.getByText("First outage response").count(), 0);
+    await page.getByText("Record outage or maintenance", { exact: true }).click();
+    await page.locator("#outage-title").fill("Unsaved outage");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("navigation", { name: "Outage workflows" }).getByRole("link", { name: "Outage calendar" }).click();
+    assert.equal(await page.locator("#outage-title").inputValue(), "Unsaved outage");
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    page.once("dialog", dialog => dialog.accept());
+    await page.goto("http://127.0.0.1:5187/inventory");
+    await page.unroute("**/api/v1/outages");
+    await page.unroute(`**/api/v1/outages/${events[0].id}/health-check-requests`);
+    await page.unroute(`**/api/v1/outages/${events[0].id}/resolve`);
+    await page.unroute(`**/api/v1/outages/${events[0].id}/not-actually-affected/*`);
+}
+
 async function verifyDirectoryRedesign(page) {
     const records = ["UserApplication", "AutomatedProcess"].flatMap((nodeKind, kind) =>
         Array.from({ length: 26 }, (_, index) => ({
@@ -493,6 +569,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_OUTAGE_REDESIGN_ONLY === "1") {
+            await verifyOutageRedesign(page);
+            console.log("Outage redesign browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_DIRECTORY_REDESIGN_ONLY === "1") {
             await verifyDirectoryRedesign(page);
             console.log("Directory redesign browser checks passed.");

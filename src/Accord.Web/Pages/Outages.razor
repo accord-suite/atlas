@@ -2,9 +2,13 @@
 @using System.Text.Json
 @using Accord.Shared.Inventory
 @using Accord.Web.Core.Services
+@using Microsoft.AspNetCore.Components.Routing
 @inject InventoryApiService Api
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
 
 <PageTitle>Outages and maintenance - Accord</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@HasDrafts" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
 
 <h1>Outages and maintenance</h1>
 <p>Record an outage, review its affected inventory, and check planned maintenance conflicts.</p>
@@ -23,12 +27,17 @@
 }
 @if (_loading)
 {
-    <p>Loading outages and inventory...</p>
+    <p role="status">Loading outages and inventory...</p>
+}
+else if (_loadFailed)
+{
+    <button class="secondary" @onclick="OnInitializedAsync">Retry loading outages</button>
 }
 else
 {
-    <section aria-labelledby="declare-outage">
-        <h2 id="declare-outage">Record outage or maintenance</h2>
+    <details class="inventory-detail-section">
+        <summary><h2 id="declare-outage">Record outage or maintenance</h2></summary>
+        <div class="inventory-form" @oninput="() => _createDirty = true" @onchange="() => _createDirty = true">
         <label for="outage-title">Title</label>
         <input id="outage-title" @bind="_title" maxlength="160" />
         <label for="outage-description">Description</label>
@@ -63,39 +72,65 @@ else
             }
         </fieldset>
         <button @onclick="CreateAsync" disabled="@_busy">Record outage</button>
-    </section>
+        </div>
+    </details>
 
     <section aria-labelledby="incident-list">
         <h2 id="incident-list">Outages</h2>
+        <div class="inventory-filters">
+            <div><label for="outage-search">Search by title</label>
+                <input id="outage-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="ResetPage" /></div>
+            <div><label for="outage-status">Status</label>
+                <select id="outage-status" @bind="_statusFilter" @bind:after="ResetPage">
+                    <option value="">All statuses</option>
+                    <option value="Scheduled">Scheduled</option><option value="Active">Active</option><option value="Resolved">Resolved</option>
+                </select></div>
+        </div>
+        <button class="secondary" @onclick="ClearFilters">Clear filters</button>
         @if (_outages.Count == 0)
         {
             <p>No outages are available to your account.</p>
         }
         else
         {
-            <div class="table-container">
+            var filtered = FilteredOutages;
+            var page = Math.Min(_page, Math.Max(0, (filtered.Count - 1) / PageSize));
+            @if (filtered.Count == 0)
+            {
+                <p role="status">No visible outages match the current filters.</p>
+            }
+            else
+            {
+            <p role="status">Showing @(page * PageSize + 1)–@Math.Min((page + 1) * PageSize, filtered.Count) of @filtered.Count visible outages.</p>
+            <div class="table-container" role="region" aria-label="Outage results" tabindex="0">
                 <table>
                     <thead><tr><th scope="col">Incident</th><th scope="col">Type</th><th scope="col">Severity / frequency</th><th scope="col">State</th><th scope="col">Started</th><th scope="col">Action</th></tr></thead>
                     <tbody>
-                        @foreach (var outage in _outages)
+                        @foreach (var outage in filtered.Skip(page * PageSize).Take(PageSize))
                         {
                             <tr>
                                 <td>@outage.Title</td><td>@outage.Type</td>
                                 <td>@outage.Severity / @outage.Frequency</td><td>@outage.Status</td>
                                 <td><time datetime="@outage.StartsAt.ToString("O")">@outage.StartsAt.ToLocalTime().ToString("g")</time></td>
-                                <td><button class="secondary" @onclick="() => SelectAsync(outage.Id)">View</button></td>
+                                <td><button class="secondary" aria-label="@($"View details for {outage.Title}")" @onclick="() => SelectAsync(outage.Id)">View</button></td>
                             </tr>
                         }
                     </tbody>
                 </table>
             </div>
+            <nav class="inventory-pagination" aria-label="Outage pages">
+                <button class="secondary" @onclick="() => _page = page - 1" disabled="@(page == 0)">Previous</button>
+                <span>Page @(page + 1) of @((filtered.Count + PageSize - 1) / PageSize)</span>
+                <button class="secondary" @onclick="() => _page = page + 1" disabled="@((page + 1) * PageSize >= filtered.Count)">Next</button>
+            </nav>
+            }
         }
     </section>
 
     @if (_selected is not null)
     {
         <section aria-labelledby="outage-details">
-            <h2 id="outage-details">@_selected.Title</h2>
+            <h2 id="outage-details" tabindex="-1" @ref="_detailsHeading">@_selected.Title</h2>
             <p>@_selected.Description</p>
             <p>Status: <strong>@_selected.Status</strong>. Listed impact values are the saved incident snapshot.</p>
             <ul>
@@ -109,6 +144,7 @@ else
                 }
             </ul>
             <h3>Update severity and frequency</h3>
+            <div @oninput="() => _severityDirty = true" @onchange="() => _severityDirty = true">
             <label for="edit-severity">Severity</label>
             <select id="edit-severity" @bind="_editSeverity">
                 <option value="1">Minor</option><option value="2">Moderate</option><option value="3">Major</option>
@@ -117,6 +153,7 @@ else
             <select id="edit-frequency" @bind="_editFrequency">
                 <option value="1">Rare</option><option value="2">Intermittent</option><option value="3">Frequent</option>
             </select>
+            </div>
             <button class="secondary" @onclick="UpdateAsync" disabled="@_busy">Save severity</button>
             <h3>Timeline updates</h3>
             @if (_selected.Updates.Count == 0)
@@ -133,7 +170,7 @@ else
                 </ol>
             }
             <label for="outage-update">Add update</label>
-            <textarea id="outage-update" @bind="_updateMessage" maxlength="2000"></textarea>
+            <textarea id="outage-update" @bind="_updateMessage" @oninput="() => _updateDirty = true" maxlength="2000"></textarea>
             <button class="secondary" @onclick="AddUpdateAsync" disabled="@_busy">Add timeline update</button>
             <button @onclick="RequestHealthChecksAsync" disabled="@_busy">Request owner health checks</button>
             <button class="secondary" @onclick="LoadHealthChecksAsync" disabled="@_busy">View health-check responses</button>
@@ -173,13 +210,15 @@ else
         </section>
     }
 
-    <section aria-labelledby="maintenance-preview">
-        <h2 id="maintenance-preview">Maintenance conflict preview</h2>
-        <p>Choose inventory above and a proposed window to find overlapping visible planned maintenance. Academic calendar conflicts are not checked.</p>
+    <details class="inventory-detail-section">
+        <summary><h2 id="maintenance-preview">Maintenance conflict preview</h2></summary>
+        <p>Select affected inventory in the registration section above and choose a proposed window to find overlapping visible planned maintenance. Academic calendar conflicts are not checked.</p>
+        <div class="inventory-form" @oninput="() => _previewDirty = true" @onchange="() => _previewDirty = true">
         <label for="preview-start">Proposed start</label>
         <input id="preview-start" type="datetime-local" @bind="_previewStart" />
         <label for="preview-end">Proposed end</label>
         <input id="preview-end" type="datetime-local" @bind="_previewEnd" />
+        </div>
         <button class="secondary" @onclick="PreviewAsync" disabled="@_busy">Preview conflicts</button>
         @if (_conflicts is not null)
         {
@@ -197,7 +236,7 @@ else
                 </ul>
             }
         }
-    </section>
+    </details>
 }
 
 @code {
@@ -208,6 +247,7 @@ else
     private List<OutageHealthCheckRequestResponse>? _healthChecks;
     private readonly HashSet<Guid> _selectedNodes = [];
     private string _title = "";
+    private string _search = "", _statusFilter = "";
     private string? _description;
     private string _updateMessage = "";
     private short _type = 2;
@@ -221,11 +261,48 @@ else
     private DateTime _previewEnd = DateTime.Now.AddHours(1);
     private string? _error;
     private string? _notice;
-    private bool _loading = true;
+    private bool _loading = true, _loadFailed;
     private bool _busy;
+    private bool _createDirty, _severityDirty, _updateDirty, _previewDirty, _focusDetails;
+    private ElementReference _detailsHeading;
+    private int _page;
+    private const int PageSize = 20;
+    private bool HasDrafts => _createDirty || _severityDirty || _updateDirty || _previewDirty;
+    private List<OutageResponse> FilteredOutages => _outages
+        .Where(outage => outage.Title.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            (_statusFilter == "" || outage.Status == _statusFilter)).ToList();
+    private void ResetPage() => _page = 0;
+    private void ClearFilters() { _search = _statusFilter = ""; ResetPage(); }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusDetails && _selected is not null)
+        {
+            _focusDetails = false;
+            await _detailsHeading.FocusAsync();
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string message)
+    {
+        try { return await JS.InvokeAsync<bool>("confirm", message); }
+        catch (JSException) { _error = "Unable to open the confirmation. No changes were made."; return false; }
+    }
+
+    private async Task ConfirmNavigationAsync(LocationChangingContext context)
+    {
+        if (!HasDrafts || Navigation.ToAbsoluteUri(context.TargetLocation).GetLeftPart(UriPartial.Query) ==
+            Navigation.ToAbsoluteUri(Navigation.Uri).GetLeftPart(UriPartial.Query)) return;
+        if (await ConfirmAsync("You have unsaved changes. Leave this page and discard them?"))
+            _createDirty = _severityDirty = _updateDirty = _previewDirty = false;
+        else context.PreventNavigation();
+    }
 
     protected override async Task OnInitializedAsync()
     {
+        _loading = true;
+        _loadFailed = false;
+        _error = null;
         try
         {
             var nodes = await Api.ListAsync();
@@ -248,6 +325,7 @@ else
         }
         finally
         {
+            _loadFailed = _error is not null;
             _loading = false;
         }
     }
@@ -266,12 +344,29 @@ else
             LocalTime(_startLocal), _endLocal is DateTime end ? LocalTime(end) : null, _selectedNodes.ToArray());
         var response = await Api.CreateOutageAsync(request);
         if (!response.IsSuccess) { _error = response.Detail ?? "Unable to record outage."; return; }
+        _createDirty = false;
         _title = "";
         _description = null;
         await ReloadAsync(response.Value?.Id);
-    });
+        if (_error is null) { _updateMessage = ""; _updateDirty = false; _healthChecks = null; }
+    }, discardSeverity: true, discardUpdate: true);
 
-    private async Task SelectAsync(Guid id) => await ReloadAsync(id);
+    private async Task SelectAsync(Guid id)
+    {
+        if (_busy) return;
+        if (_selected?.Id == id) { _focusDetails = true; return; }
+        if ((_severityDirty || _updateDirty) &&
+            !await ConfirmAsync("Discard the unsaved changes to this outage?")) return;
+        await RunAsync(async () =>
+        {
+            await ReloadAsync(id);
+            if (_error is not null) return;
+            _severityDirty = _updateDirty = false;
+            _updateMessage = "";
+            _healthChecks = null;
+            _focusDetails = _selected is not null;
+        });
+    }
 
     private async Task UpdateAsync() => await RunAsync(async () =>
     {
@@ -280,6 +375,7 @@ else
             new UpdateOutageRequest(_selected.RowVersion, _selected.Title, _selected.Description,
                 _editSeverity, _editFrequency, _selected.EndsAt));
         if (!response.IsSuccess) { _error = response.Detail ?? "Unable to update outage."; return; }
+        _severityDirty = false;
         await ReloadAsync(_selected.Id);
     });
 
@@ -289,16 +385,21 @@ else
         var response = await Api.AddOutageUpdateAsync(_selected.Id, new(_updateMessage));
         if (!response.IsSuccess) { _error = response.Detail ?? "Unable to add timeline update."; return; }
         _updateMessage = "";
+        _updateDirty = false;
         await ReloadAsync(_selected.Id);
-    });
+    }, discardSeverity: true);
 
-    private async Task ResolveAsync() => await RunAsync(async () =>
+    private async Task ResolveAsync()
     {
-        if (_selected is null) return;
-        var response = await Api.ResolveOutageAsync(_selected.Id, _selected.RowVersion);
-        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to resolve outage."; return; }
-        await ReloadAsync(_selected.Id);
-    });
+        if (_selected is null || _busy || !await ConfirmAsync($"Resolve {_selected.Title}?")) return;
+        await RunAsync(async () =>
+        {
+            if (_selected is null) return;
+            var response = await Api.ResolveOutageAsync(_selected.Id, _selected.RowVersion);
+            if (!response.IsSuccess) { _error = response.Detail ?? "Unable to resolve outage."; return; }
+            await ReloadAsync(_selected.Id);
+        }, discardSeverity: true);
+    }
 
     private async Task ActivateAsync() => await RunAsync(async () =>
     {
@@ -306,15 +407,20 @@ else
         var response = await Api.ActivateOutageAsync(_selected.Id);
         if (!response.IsSuccess) { _error = response.Detail ?? "Unable to activate outage."; return; }
         await ReloadAsync(_selected.Id);
-    });
+    }, discardSeverity: true);
 
-    private async Task CorrectImpactAsync(Guid nodeId) => await RunAsync(async () =>
+    private async Task CorrectImpactAsync(Guid nodeId)
     {
-        if (_selected is null) return;
-        var response = await Api.MarkNotActuallyAffectedAsync(_selected.Id, nodeId);
-        if (!response.IsSuccess) { _error = response.Detail ?? "Unable to correct outage impact."; return; }
-        await ReloadAsync(_selected.Id);
-    });
+        var node = _selected?.AffectedNodes.FirstOrDefault(item => item.Id == nodeId);
+        if (node is null || _busy || !await ConfirmAsync($"Mark {node.Name} as not actually affected?")) return;
+        await RunAsync(async () =>
+        {
+            if (_selected is null) return;
+            var response = await Api.MarkNotActuallyAffectedAsync(_selected.Id, nodeId);
+            if (!response.IsSuccess) { _error = response.Detail ?? "Unable to correct outage impact."; return; }
+            await ReloadAsync(_selected.Id);
+        }, discardSeverity: true);
+    }
 
     private async Task RequestHealthChecksAsync() => await RunAsync(async () =>
     {
@@ -331,6 +437,7 @@ else
         var response = await Api.GetHealthChecksAsync(_selected.Id);
         if (!response.IsSuccess || response.Value is null)
         {
+            _healthChecks = null;
             _error = response.Detail ?? "Unable to load health-check responses.";
             return;
         }
@@ -369,13 +476,19 @@ else
         }
     }
 
-    private async Task RunAsync(Func<Task> action)
+    private async Task RunAsync(Func<Task> action, bool discardSeverity = false, bool discardUpdate = false)
     {
         if (_busy) return;
+        if (((discardSeverity && _severityDirty) || (discardUpdate && _updateDirty)) &&
+            !await ConfirmAsync("This action discards unsaved outage details. Continue?")) return;
         _busy = true;
         _error = null;
         _notice = null;
-        try { await action(); }
+        try
+        {
+            await action();
+            if (_error is null && discardSeverity) _severityDirty = false;
+        }
         catch (HttpRequestException) { _error = "Unable to connect to the Accord API."; }
         catch (JsonException) { _error = "The Accord API returned an unexpected response."; }
         finally { _busy = false; }
