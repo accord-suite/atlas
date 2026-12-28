@@ -82,9 +82,11 @@ remain future work, subject to the theme and accessibility checks in the
 technical specifications. Dedicated `/catalogue` and
 `/integrations` views list visible records, support name/status/authorized
 alias search, effective-status filtering, name/status sorting, and display
-permitted profiles on selection. They refresh every 30 seconds while visible
-and on visibility restoration. These are initial views: the full specified
-columns, profile-specific filters, and profile presentation remain to be
+permitted profiles on selection. Their tables show authorized application
+and integration profile fields, with a WAF filter for readable applications.
+Reference-only directory results contain only the authorized node stub. They
+refresh every 30 seconds while visible and on visibility restoration.
+Additional profile-specific filters and profile presentation remain to be
 completed.
 
 The dedicated `/outages/calendar` view shows authorized events in a monthly

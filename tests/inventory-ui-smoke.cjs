@@ -73,22 +73,27 @@ async function main() {
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(catalogueAccessibility.violations.map(item => item.id), [],
             "catalogue must not have automatically detectable WCAG A/AA violations");
-        await page.route("**/api/v1/nodes/operational", route => route.fulfill({ status: 401 }));
+        await page.route("**/api/v1/nodes/directory", route => route.fulfill({ status: 401 }));
         await page.getByRole("button", { name: "Refresh Application catalogue" }).click();
         await page.getByRole("alert").waitFor();
         assert.equal(await page.getByRole("link", { name: "Open inventory record" }).count(), 0,
             "directory must discard selected details when authorization expires");
-        await page.unroute("**/api/v1/nodes/operational");
-        await page.route("**/api/v1/nodes/operational", route => route.fulfill({
+        await page.unroute("**/api/v1/nodes/directory");
+        await page.route("**/api/v1/nodes/directory", route => route.fulfill({
             status: 200,
             contentType: "application/json",
             body: JSON.stringify(["Healthy", "Degraded", "Outage", null].map((status, index) => ({
                 id: `00000000-0000-0000-0000-00000000000${index + 1}`,
                 name: `Status example ${index + 1}`,
                 nodeKind: "UserApplication",
-                directStatus: null,
                 effectiveStatus: status,
-                owners: []
+                ...(index < 3 ? {
+                    canRead: true,
+                    application: index < 2 ? {
+                        targetState: "Invest", vendor: "Example vendor", hasSupportContract: true,
+                        wafEnabled: index === 0, internetFacing: null, dataResidency: null
+                    } : null
+                } : {})
             })))
         }));
         await page.getByRole("button", { name: "Refresh Application catalogue" }).click();
@@ -105,6 +110,15 @@ async function main() {
         await page.getByText("No visible records match the current filters.").waitFor();
         await page.getByLabel("Filter by effective status").selectOption("");
         await page.getByLabel("Search by name, status, or authorized alias").fill("");
+        await page.getByLabel("Filter by WAF status").selectOption("yes");
+        await page.getByRole("row").filter({ hasText: "Status example 2" }).waitFor({ state: "detached" });
+        assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1);
+        await page.getByRole("row").filter({ hasText: "Status example 1" }).getByText("Example vendor").waitFor();
+        await page.getByLabel("Filter by WAF status").selectOption("unrecorded");
+        await page.getByRole("row").filter({ hasText: "Status example 3" }).waitFor();
+        assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1,
+            "WAF filters must exclude Reference-only records");
+        await page.getByLabel("Filter by WAF status").selectOption("");
         await page.getByLabel("Filter by effective status").selectOption("Unknown");
         assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1);
         await page.getByRole("row").filter({ hasText: "Status example 4" }).waitFor();
@@ -114,9 +128,23 @@ async function main() {
         await page.waitForFunction(() =>
             document.querySelector('[aria-label="Application catalogue results"] tbody tr')?.textContent.includes("Status example 4"),
             null, { timeout: 5000 });
-        await page.unroute("**/api/v1/nodes/operational");
+        await page.unroute("**/api/v1/nodes/directory");
+        await page.route("**/api/v1/nodes/directory", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify([{
+                id: "00000000-0000-0000-0000-000000000010", name: "Example integration",
+                nodeKind: "AutomatedProcess", effectiveStatus: "Healthy", canRead: true,
+                integration: { interfaceType: "REST", direction: "Outbound", frequency: "Daily",
+                    volume: "100 records", dataFormat: "JSON", slaWindow: "Business hours" }
+            }])
+        }));
         await page.goto("http://127.0.0.1:5187/integrations");
         await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
+        await page.getByRole("button", { name: "Refresh Integrations" }).click();
+        const integrationRow = page.getByRole("row").filter({ hasText: "Example integration" });
+        await integrationRow.getByText("Business hours").waitFor();
+        assert.match(await integrationRow.innerText(), /REST.*Outbound.*Daily.*100 records.*JSON/s);
+        await page.unroute("**/api/v1/nodes/directory");
+        await page.getByRole("button", { name: "Refresh Integrations" }).click();
         await page.getByText("No visible integrations records were found.").waitFor();
         const now = new Date();
         const event = (id, title, startsAt, endsAt, type, status) => ({
@@ -400,6 +428,13 @@ async function main() {
             assert.equal(await partner.getByText("Private demo details").count(), 0);
             assert.equal(await partner.getByRole("heading", { name: "Edit node" }).count(), 0);
             await partner.goto("http://127.0.0.1:5187/catalogue");
+            const referenceDirectoryFields = await partner.evaluate(async () => {
+                const response = await fetch("/api/v1/nodes/directory");
+                const records = await response.json();
+                return Object.keys(records.find(record => record.id === "40000000-0000-0000-0000-000000000001")).sort();
+            });
+            assert.deepEqual(referenceDirectoryFields, ["effectiveStatus", "id", "name", "nodeKind"],
+                "Reference-only directory results must contain only the authorized stub fields");
             await partner.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
             const referenceRow = partner.getByRole("row").filter({ hasText: "Demo restricted application" });
             await referenceRow.getByRole("button", { name: "View details for Demo restricted application" }).click();

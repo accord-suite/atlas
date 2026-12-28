@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Accord.Shared.Inventory;
 
@@ -7,6 +8,22 @@ public sealed record OperationalNodeResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus,
     string? KnowledgebaseUrl, string? TicketCategoryQueue, string? SupportTier, string? Aliases,
     IReadOnlyList<NodeOwnerResponse> Owners);
+
+public sealed record DirectoryNodeResponse(
+    Guid Id, string Name, string NodeKind, string? EffectiveStatus,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanRead,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Aliases,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TicketCategoryQueue,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DirectoryApplicationProfile? Application,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DirectoryIntegrationProfile? Integration);
+
+public sealed record DirectoryApplicationProfile(
+    string? TargetState, string? Vendor, bool HasSupportContract, bool? WafEnabled,
+    bool? InternetFacing, string? DataResidency);
+
+public sealed record DirectoryIntegrationProfile(
+    string? InterfaceType, string? Direction, string? Frequency, string? Volume,
+    string? DataFormat, string? SlaWindow);
 
 public sealed record NodeDetailsResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus, Guid OrgUnitId,

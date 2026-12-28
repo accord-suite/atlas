@@ -25,6 +25,9 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<List<OperationalNodeResponse>>> ListOperationalAsync() =>
         SendAsync<List<OperationalNodeResponse>>(HttpMethod.Get, "api/v1/nodes/operational", null);
 
+    public virtual Task<InventoryApiResponse<List<DirectoryNodeResponse>>> ListDirectoryAsync() =>
+        SendAsync<List<DirectoryNodeResponse>>(HttpMethod.Get, "api/v1/nodes/directory", null);
+
     public virtual Task<InventoryApiResponse<List<DependencyResponse>>> GetDependenciesAsync(Guid id) =>
         SendAsync<List<DependencyResponse>>(HttpMethod.Get, $"api/v1/nodes/{id}/dependencies", null);
 

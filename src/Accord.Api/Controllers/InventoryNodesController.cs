@@ -31,6 +31,13 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
         return result is null ? Forbid() : Ok(result);
     }
 
+    [HttpGet("directory")]
+    public async Task<IActionResult> ListDirectory(CancellationToken cancellationToken)
+    {
+        var result = await nodes.ListDirectoryAsync(User, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken)
     {

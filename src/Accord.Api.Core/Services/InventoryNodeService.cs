@@ -67,20 +67,7 @@ public class InventoryNodeService(
         var nodeIds = references.Select(node => node.Id).ToArray();
         if (nodeIds.Length == 0) return [];
 
-        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
-                         principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
-        var readableNodeIds = privileged
-            ? nodeIds.ToHashSet()
-            : await (from node in db.Nodes.AsNoTracking()
-                     where nodeIds.Contains(node.Id) &&
-                           (node.VisibilityTier == VisibilityTier.Internal || node.VisibilityTier == VisibilityTier.Public ||
-                            (from permission in db.NodeGroupPermissions.AsNoTracking()
-                            join ownerGroup in db.Groups.AsNoTracking() on permission.GroupId equals ownerGroup.Id
-                            join member in db.GroupMembers.AsNoTracking() on ownerGroup.Id equals member.GroupId
-                             where permission.NodeId == node.Id && member.UserId == userId.Value &&
-                                   permission.AccessLevel >= NodeAccessLevel.Read
-                             select permission.NodeId).Any())
-                     select node.Id).ToHashSetAsync(cancellationToken);
+        var readableNodeIds = await ReadableNodeIdsAsync(principal, userId.Value, nodeIds, cancellationToken);
 
         var details = await db.Nodes.AsNoTracking().Where(node => readableNodeIds.Contains(node.Id))
             .Select(node => new { node.Id, node.KnowledgebaseUrl })
@@ -115,6 +102,96 @@ public class InventoryNodeService(
                 details.GetValueOrDefault(reference.Id), profile?.TicketCategoryQueue,
                 profile?.SupportTier, profile?.Aliases, ownersByNode.GetValueOrDefault(reference.Id, []));
         }).ToArray();
+    }
+
+    public virtual async Task<IReadOnlyList<DirectoryNodeResponse>?> ListDirectoryAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
+        var operational = await ListOperationalAsync(principal, cancellationToken);
+        if (operational is null) return null;
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (userId is null) return null;
+        var items = operational.Where(node => node.NodeKind is "UserApplication" or "AutomatedProcess").ToArray();
+        var itemIds = items.Select(node => node.Id).ToArray();
+        var visible = await VisibleDirectoryAccessAsync(principal, userId.Value, itemIds, cancellationToken);
+        var readable = items.Where(node => node.DirectStatus is not null && visible.GetValueOrDefault(node.Id))
+            .Select(node => node.Id).ToHashSet();
+        var readableIds = readable.ToArray();
+        var applications = await db.ApplicationProfiles.AsNoTracking()
+            .Where(profile => readableIds.Contains(profile.NodeId))
+            .ToDictionaryAsync(profile => profile.NodeId, cancellationToken);
+        var integrations = await db.IntegrationProfiles.AsNoTracking()
+            .Where(profile => readableIds.Contains(profile.NodeId))
+            .ToDictionaryAsync(profile => profile.NodeId, cancellationToken);
+        var vendorIds = applications.Values.Select(profile => profile.VendorId).OfType<Guid>().Distinct().ToArray();
+        var vendors = await db.Vendors.AsNoTracking().Where(vendor => vendorIds.Contains(vendor.Id))
+            .ToDictionaryAsync(vendor => vendor.Id, vendor => vendor.Name, cancellationToken);
+
+        var result = items.Where(node => visible.ContainsKey(node.Id)).Select(node =>
+        {
+            if (!readable.Contains(node.Id))
+                return new DirectoryNodeResponse(node.Id, node.Name, node.NodeKind, node.EffectiveStatus,
+                    null, null, null, null, null);
+            applications.TryGetValue(node.Id, out var application);
+            integrations.TryGetValue(node.Id, out var integration);
+            return new DirectoryNodeResponse(node.Id, node.Name, node.NodeKind, node.EffectiveStatus,
+                true, node.Aliases, node.TicketCategoryQueue,
+                application is null ? null : new DirectoryApplicationProfile(
+                    application.TargetState, application.VendorId is Guid vendorId ? vendors.GetValueOrDefault(vendorId) : null,
+                    application.HasSupportContract, application.WafEnabled, application.InternetFacing,
+                    application.DataResidency),
+                integration is null ? null : new DirectoryIntegrationProfile(
+                    integration.InterfaceType, integration.Direction, integration.Frequency, integration.Volume,
+                    integration.DataFormat, integration.SlaWindow));
+        }).ToArray();
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    private async Task<HashSet<Guid>> ReadableNodeIdsAsync(
+        ClaimsPrincipal principal, Guid userId, Guid[] nodeIds, CancellationToken cancellationToken)
+    {
+        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
+                         principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
+        return privileged
+            ? nodeIds.ToHashSet()
+            : await (from node in db.Nodes.AsNoTracking()
+                     join nodeOrg in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals nodeOrg.Id
+                     where nodeIds.Contains(node.Id) &&
+                           (node.VisibilityTier == VisibilityTier.Internal || node.VisibilityTier == VisibilityTier.Public ||
+                            (from permission in db.NodeGroupPermissions.AsNoTracking()
+                             join ownerGroup in db.Groups.AsNoTracking() on permission.GroupId equals ownerGroup.Id
+                             join groupOrg in db.OrgUnits.AsNoTracking() on ownerGroup.OrgUnitId equals groupOrg.Id
+                             join member in db.GroupMembers.AsNoTracking() on ownerGroup.Id equals member.GroupId
+                             where permission.NodeId == node.Id && member.UserId == userId &&
+                                   permission.AccessLevel >= NodeAccessLevel.Read
+                             select permission.NodeId).Any())
+                     select node.Id).ToHashSetAsync(cancellationToken);
+    }
+
+    private async Task<Dictionary<Guid, bool>> VisibleDirectoryAccessAsync(
+        ClaimsPrincipal principal, Guid userId, Guid[] nodeIds, CancellationToken cancellationToken)
+    {
+        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
+                         principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
+        return await (from node in db.Nodes.AsNoTracking()
+                      join nodeOrg in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals nodeOrg.Id
+                      where nodeIds.Contains(node.Id)
+                      let grant = (from permission in db.NodeGroupPermissions.AsNoTracking()
+                                   join grp in db.Groups.AsNoTracking() on permission.GroupId equals grp.Id
+                                   join groupOrg in db.OrgUnits.AsNoTracking() on grp.OrgUnitId equals groupOrg.Id
+                                   join member in db.GroupMembers.AsNoTracking() on grp.Id equals member.GroupId
+                                   where permission.NodeId == node.Id && member.UserId == userId
+                                   select (short?)permission.AccessLevel).Max() ?? 0
+                      where privileged || node.VisibilityTier == VisibilityTier.Internal ||
+                            node.VisibilityTier == VisibilityTier.Public || grant >= (short)NodeAccessLevel.Reference
+                      select new
+                      {
+                          node.Id,
+                          CanRead = privileged || node.VisibilityTier == VisibilityTier.Internal ||
+                                    node.VisibilityTier == VisibilityTier.Public || grant >= (short)NodeAccessLevel.Read
+                      }).ToDictionaryAsync(node => node.Id, node => node.CanRead, cancellationToken);
     }
 
     public virtual async Task<NodeReadResult?> GetAsync(ClaimsPrincipal principal, Guid id, CancellationToken cancellationToken)

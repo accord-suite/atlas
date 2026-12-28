@@ -35,6 +35,16 @@ else if (_lastUpdated is not null)
             <option value="Outage">Outage</option>
             <option value="Unknown">Unknown</option>
         </select>
+        @if (IsCatalogue)
+        {
+            <label for="directory-waf">Filter by WAF status</label>
+            <select id="directory-waf" @bind="_wafFilter">
+                <option value="">All WAF statuses</option>
+                <option value="yes">Enabled</option>
+                <option value="no">Not enabled</option>
+                <option value="unrecorded">Not recorded</option>
+            </select>
+        }
         <label for="directory-sort">Sort by</label>
         <select id="directory-sort" @bind="_sort">
             <option value="name">Name</option>
@@ -47,20 +57,51 @@ else if (_lastUpdated is not null)
         </select>
         @if (FilteredItems.Count == 0)
         {
-            <p>@(_search.Length == 0 && _statusFilter.Length == 0 ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the current filters.")</p>
+            <p>@(_search.Length == 0 && _statusFilter.Length == 0 && _wafFilter.Length == 0 ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the current filters.")</p>
         }
         else
         {
             <div class="table-container" role="region" aria-label="@Title results" tabindex="0">
                 <table>
-                    <thead><tr><th scope="col">Name</th><th scope="col">Effective status</th><th scope="col">Support queue</th><th scope="col">Action</th></tr></thead>
+                    <thead><tr>
+                        <th scope="col">Name</th><th scope="col">Effective status</th>
+                        @if (IsCatalogue)
+                        {
+                            <th scope="col">Target state</th><th scope="col">Vendor</th><th scope="col">Support contract</th>
+                            <th scope="col">WAF enabled</th><th scope="col">Internet-facing</th><th scope="col">Data residency</th><th scope="col">Support queue</th>
+                        }
+                        else
+                        {
+                            <th scope="col">Interface type</th><th scope="col">Direction</th><th scope="col">Frequency</th>
+                            <th scope="col">Volume</th><th scope="col">Data format</th><th scope="col">SLA window</th>
+                        }
+                        <th scope="col">Action</th>
+                    </tr></thead>
                     <tbody>
                         @foreach (var item in FilteredItems)
                         {
                             <tr>
                                 <td>@item.Name</td>
                                 <td><AccordStatus Status="@item.EffectiveStatus" /></td>
-                                <td>@(item.DirectStatus is null ? "Not available at your access level" : item.TicketCategoryQueue ?? "Not recorded")</td>
+                                @if (IsCatalogue)
+                                {
+                                    <td>@FieldText(item, item.Application?.TargetState)</td>
+                                    <td>@FieldText(item, item.Application?.Vendor)</td>
+                                    <td>@FieldText(item, item.Application is null ? null : item.Application.HasSupportContract ? "In place" : "Not recorded")</td>
+                                    <td>@FieldText(item, item.Application?.WafEnabled is bool waf ? BoolText(waf) : null)</td>
+                                    <td>@FieldText(item, item.Application?.InternetFacing is bool internet ? BoolText(internet) : null)</td>
+                                    <td>@FieldText(item, item.Application?.DataResidency)</td>
+                                    <td>@FieldText(item, item.TicketCategoryQueue)</td>
+                                }
+                                else
+                                {
+                                    <td>@FieldText(item, item.Integration?.InterfaceType)</td>
+                                    <td>@FieldText(item, item.Integration?.Direction)</td>
+                                    <td>@FieldText(item, item.Integration?.Frequency)</td>
+                                    <td>@FieldText(item, item.Integration?.Volume)</td>
+                                    <td>@FieldText(item, item.Integration?.DataFormat)</td>
+                                    <td>@FieldText(item, item.Integration?.SlaWindow)</td>
+                                }
                                 <td><button class="link-button" @onclick="() => SelectAsync(item.Id)">View details<span class="visually-hidden"> for @item.Name</span></button></td>
                             </tr>
                         }
@@ -116,11 +157,12 @@ else if (_lastUpdated is not null)
 }
 
 @code {
-    private List<OperationalNodeResponse> _items = [];
-    private OperationalNodeResponse? _selected;
+    private List<DirectoryNodeResponse> _items = [];
+    private DirectoryNodeResponse? _selected;
     private NodeDetailsResponse? _details;
     private string _search = "";
     private string _statusFilter = "";
+    private string _wafFilter = "";
     private string _sort = "name";
     private string _sortOrder = "ascending";
     private string? _error, _detailError;
@@ -135,12 +177,13 @@ else if (_lastUpdated is not null)
     private bool IsCatalogue => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/')
         .Equals("catalogue", StringComparison.OrdinalIgnoreCase);
     private string Title => IsCatalogue ? "Application catalogue" : "Integrations";
-    private List<OperationalNodeResponse> FilteredItems
+    private List<DirectoryNodeResponse> FilteredItems
     {
         get
         {
             var filtered = _items.Where(item => item.NodeKind == (IsCatalogue ? "UserApplication" : "AutomatedProcess") &&
             (_statusFilter.Length == 0 || AccordStatus.LabelForStatus(item.EffectiveStatus) == _statusFilter) &&
+            MatchesWaf(item) &&
             (item.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
              (item.EffectiveStatus?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
              AccordStatus.LabelForStatus(item.EffectiveStatus).Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
@@ -165,6 +208,7 @@ else if (_lastUpdated is not null)
         _detailLoading = false;
         _search = "";
         _statusFilter = "";
+        _wafFilter = "";
         _sort = "name";
         _sortOrder = "ascending";
     }
@@ -224,7 +268,7 @@ else if (_lastUpdated is not null)
         _error = null;
         try
         {
-            var result = await Api.ListOperationalAsync();
+            var result = await Api.ListDirectoryAsync();
             if (!result.IsSuccess || result.Value is null)
             {
                 _error = result.Detail ?? $"Unable to load visible records (HTTP {(int)result.StatusCode}).";
@@ -245,14 +289,14 @@ else if (_lastUpdated is not null)
                 if (_selected is not null)
                 {
                     var refreshed = _items.FirstOrDefault(item => item.Id == _selected.Id);
-                    if (refreshed is null || refreshed.DirectStatus is null)
+                    if (refreshed is null || refreshed.CanRead is not true)
                     {
                         _selectionVersion++;
                         _details = null;
                         _detailLoading = false;
                     }
                     _selected = refreshed;
-                    if (refreshed is not null && refreshed.DirectStatus is not null)
+                    if (refreshed is not null && refreshed.CanRead is true)
                         await SelectAsync(refreshed.Id);
                 }
             }
@@ -268,7 +312,8 @@ else if (_lastUpdated is not null)
         _selected = _items.First(item => item.Id == id);
         _details = null;
         _detailError = null;
-        _detailLoading = true;
+        _detailLoading = _selected.CanRead is true;
+        if (!_detailLoading) return;
         try
         {
             var result = await Api.GetAsync(id);
@@ -283,6 +328,17 @@ else if (_lastUpdated is not null)
     }
 
     private static string BoolText(bool? value) => value switch { true => "Yes", false => "No", null => "Not recorded" };
+    private static string FieldText(DirectoryNodeResponse item, string? value) =>
+        item.CanRead is true ? value ?? "Not recorded" : "Not available at your access level";
+
+    private bool MatchesWaf(DirectoryNodeResponse item) => _wafFilter switch
+    {
+        "" => true,
+        "yes" => item.CanRead is true && item.Application?.WafEnabled is true,
+        "no" => item.CanRead is true && item.Application?.WafEnabled is false,
+        "unrecorded" => item.CanRead is true && item.Application?.WafEnabled is null,
+        _ => false
+    };
 
     public async ValueTask DisposeAsync()
     {

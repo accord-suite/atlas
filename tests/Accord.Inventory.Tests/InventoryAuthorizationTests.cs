@@ -104,6 +104,45 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task DirectoryProjectsProfilesOnlyForReadableNodes()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = "Directory visibility test" };
+        var user = new User { DisplayName = "Partner", ExternalSubjectId = subject };
+        var group = new Group { Name = "Reference", OrgUnitId = org.Id };
+        var vendor = new Vendor { Name = "Visible vendor" };
+        var application = NewNode(org.Id);
+        application.VisibilityTier = VisibilityTier.Internal;
+        var integration = NewNode(org.Id);
+        integration.NodeKind = NodeKind.AutomatedProcess;
+        integration.VisibilityTier = VisibilityTier.Internal;
+        var reference = NewNode(org.Id);
+        db.AddRange(org, user, group, vendor, application, integration, reference,
+            new GroupMember { GroupId = group.Id, UserId = user.Id },
+            new NodeGroupPermission { NodeId = reference.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
+            new ApplicationProfile { NodeId = application.Id, VendorId = vendor.Id, TargetState = "Invest", WafEnabled = true },
+            new ApplicationProfile { NodeId = reference.Id, TargetState = "Private", WafEnabled = false },
+            new IntegrationProfile { NodeId = integration.Id, InterfaceType = "REST", Frequency = "Daily", SlaWindow = "Business hours" });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var directory = await Nodes(db).ListDirectoryAsync(Principal(subject), default);
+        Assert.NotNull(directory);
+        var readableApplication = Assert.Single(directory, item => item.Id == application.Id);
+        Assert.True(readableApplication.CanRead);
+        Assert.Equal("Visible vendor", readableApplication.Application?.Vendor);
+        Assert.True(readableApplication.Application?.WafEnabled);
+        var readableIntegration = Assert.Single(directory, item => item.Id == integration.Id);
+        Assert.Equal("REST", readableIntegration.Integration?.InterfaceType);
+        Assert.Equal("Business hours", readableIntegration.Integration?.SlaWindow);
+        var referenceItem = Assert.Single(directory, item => item.Id == reference.Id);
+        using var json = JsonSerializer.SerializeToDocument(referenceItem, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(["effectiveStatus", "id", "name", "nodeKind"],
+            json.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray());
+    }
+
+    [Fact]
     public async Task VisibilityAndRolesRequireActiveMappedUsers()
     {
         await using var db = CreateContext();
