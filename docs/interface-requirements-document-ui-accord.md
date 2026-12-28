@@ -54,6 +54,16 @@
 
 ### Task 8 Development Implementation
 
+Inventory browsing is at `/inventory`, registration at `/inventory/new`, and
+vendor and taxonomy administration at `/administration/inventory`. Details
+are progressively disclosed at `/inventory/{id}`. The authorized inventory
+list supports search, filters, sorting and client-side pagination; Reference
+access does not expose contextual metadata. Confirmations guard retirement,
+dependency removal and visibility changes, and navigation warns about unsaved
+drafts. The earlier `/inventory?upstreamNodeId=` registration links remain
+supported. Automated accessibility checks do not replace manual review or
+representative-persona testing.
+
 The development-only operational workspace is available at `/operations`,
 `/service-desk`, and `/triage`. `/triage` is now the API-backed service-desk
 view; the earlier fictional demo triage remains available at `/demo-triage`.

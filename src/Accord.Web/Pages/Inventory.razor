@@ -1,50 +1,112 @@
 @page "/inventory"
+@page "/inventory/new"
 @page "/inventory/{NodeId:guid}"
+@page "/administration/inventory"
 @using Accord.Shared.Inventory
 
-<PageTitle>Inventory - Accord</PageTitle>
-    <h1>Inventory</h1>
+<PageTitle>@(IsAdministration ? "Inventory administration" : IsCreate ? "Add inventory item" : "Inventory") - Accord</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@(_dirtySections.Count > 0)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+    <h1>@(IsAdministration ? "Inventory administration" : IsCreate ? "Add inventory item" : "Inventory")</h1>
     @if (ReturnToHealthChecks) { <p><a href="/outages/health-checks">Return to owner health checks</a></p> }
     @if (_error is not null) { <div class="error" role="alert">@_error</div> }
     @if (_message is not null) { <p role="status">@_message</p> }
     @if (_loading) { <p role="status">Loading inventory...</p> }
     else if (!_signedIn) { <p><a href="/">Sign in as a demo persona</a> to use inventory.</p> }
+    else if (_loadFailed) { <button class="secondary" @onclick="OnParametersSetAsync">Retry loading inventory</button> }
     else
     {
-        <AccordPanel>
-            <h2>Find a node</h2>
-            <label for="inventory-search">Search by name or kind</label>
-            <input id="inventory-search" type="search" @bind="_search" @bind:event="oninput" />
-            @if (FilteredNodes.Any()) { <AccordDataGrid Items="FilteredNodes.AsQueryable()" LabelForKind="KindLabel" /> }
-            else { <p>No matching nodes are available.</p> }
-        </AccordPanel>
-
-        @if (_options?.OrgUnits.Count > 0)
+        @if (IsList)
         {
-            <section aria-labelledby="create-heading">
+            var filtered = FilteredNodes;
+            var pageItems = filtered.Skip(_page * PageSize).Take(PageSize).ToArray();
+            <section aria-labelledby="inventory-heading" class="inventory-section">
+                <div class="inventory-heading">
+                    <div><h2 id="inventory-heading">Inventory items</h2><p>Browse records available to your account.</p></div>
+                    <div class="inventory-actions">
+                        @if (_options?.OrgUnits.Count > 0)
+                        {
+                            <a class="inventory-primary-action" href="/inventory/new">Add item</a>
+                            <details class="inventory-add-choices">
+                                <summary>Add a specific kind</summary>
+                                <ul>
+                                    @foreach (var kind in Kinds.Where(choice => _isAdmin || choice.Value <= 4))
+                                    { <li><a href="@($"/inventory/new?kind={kind.Value}")">Add @KindLabel(kind.Key)</a></li> }
+                                </ul>
+                            </details>
+                        }
+                        @if (_isAdmin) { <a href="/administration/inventory">Inventory administration</a> }
+                    </div>
+                </div>
+                <div class="inventory-filters">
+                    <div><label for="inventory-search">Search visible items</label>
+                        <input id="inventory-search" type="search" placeholder="Name, kind, organization or owner"
+                               @bind="_search" @bind:event="oninput" @bind:after="ResetPage" /></div>
+                    <div><label for="inventory-kind">Kind</label><select id="inventory-kind" @bind="_kindFilter" @bind:after="ResetPage">
+                        <option value="">All kinds</option>
+                        @foreach (var kind in _inventory.Select(node => node.NodeKind).Distinct().OrderBy(KindLabel))
+                        { <option value="@kind">@KindLabel(kind)</option> }
+                    </select></div>
+                    <div><label for="inventory-status">Status</label><select id="inventory-status" @bind="_statusFilter" @bind:after="ResetPage">
+                        <option value="">All statuses</option><option value="Healthy">Operational</option>
+                        <option value="Degraded">Degraded</option><option value="Outage">Outage</option>
+                    </select></div>
+                    <div><label for="inventory-environment">Environment</label><select id="inventory-environment" @bind="_environmentFilter" @bind:after="ResetPage">
+                        <option value="">All environments</option>
+                        @foreach (var choice in Environments) { <option value="@choice.Key">@choice.Label</option> }
+                    </select></div>
+                    <div><label for="inventory-lifecycle">Lifecycle</label><select id="inventory-lifecycle" @bind="_lifecycleFilter" @bind:after="ResetPage">
+                        <option value="">All lifecycle stages</option>
+                        @foreach (var choice in Lifecycles) { <option value="@choice.Key">@choice.Label</option> }
+                    </select></div>
+                    <div><label for="inventory-sort">Sort by</label><select id="inventory-sort" @bind="_sort" @bind:after="ResetPage">
+                        <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>
+                        <option value="kind">Kind</option><option value="status">Status</option>
+                    </select></div>
+                </div>
+                <button class="secondary" @onclick="ClearFilters">Clear filters</button>
+                <p role="status">@(filtered.Count == 0 ? "No visible items match the current filters." : $"Showing {_page * PageSize + 1}–{_page * PageSize + pageItems.Length} of {filtered.Count} visible items.")</p>
+                @if (filtered.Count > 0)
+                {
+                    <AccordDataGrid Items="pageItems" LabelForKind="KindLabel" />
+                    <nav class="inventory-pagination" aria-label="Inventory pages">
+                        <button class="secondary" @onclick="PreviousPage" disabled="@(_page == 0)">Previous</button>
+                        <span>Page @(_page + 1) of @((filtered.Count + PageSize - 1) / PageSize)</span>
+                        <button class="secondary" @onclick="NextPage" disabled="@((_page + 1) * PageSize >= filtered.Count)">Next</button>
+                    </nav>
+                }
+            </section>
+        }
+
+        @if (IsCreate && _options?.OrgUnits.Count > 0)
+        {
+            <section aria-labelledby="create-heading" class="inventory-section">
+                <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="create-heading">Quick register</h2>
-                <p>New nodes are restricted by default. Partners must choose an authorized owning group.</p>
+                <p>Fields marked required must be completed. New items are restricted by default. Partners must choose an authorized owning group.</p>
                 @if (_upstreamContextUnavailable)
                 {
                     <p role="status">The upstream provider is unavailable for this node kind. Select an upstream provider manually if needed.</p>
                 }
-                <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
-                    <label for="new-name">Name</label>
+                <form class="inventory-form" @onsubmit="CreateAsync" @onsubmit:preventDefault
+                      @oninput='() => MarkDirty("create")' @onchange='() => MarkDirty("create")'>
+                    <label for="new-name">Name (required)</label>
                     <input id="new-name" @bind="_newName" maxlength="200" required />
                     <label for="new-kind">Kind</label>
                     <select id="new-kind" @bind="_newKind" @bind:after="ValidateNewProvider">
                         @foreach (var option in Kinds.Where(option => _isAdmin || option.Value <= 4)) { <option value="@option.Value">@KindLabel(option.Key)</option> }
                     </select>
-                    <label for="new-org">Organization</label>
+                    <label for="new-org">Organization (required)</label>
                     <select id="new-org" @bind="_newOrg" @bind:after="ClearNewGroup" required>
                         <option value="">Select an organization</option>
                         @foreach (var org in _options.OrgUnits) { <option value="@org.Id">@org.Name</option> }
                     </select>
-                    <label for="new-group">Owning group</label>
+                    <label for="new-group">Owning group @(!_isAdmin ? "(required)" : "(optional)")</label>
                     <select id="new-group" @bind="_newGroup" required="@(!_isAdmin)">
                         <option value="">@(_isAdmin ? "No group" : "Select a group")</option>
                         @foreach (var group in _options.Groups.Where(group => group.OrgUnitId == _newOrg)) { <option value="@group.Id">@group.Name</option> }
                     </select>
+                    <details open="@(_newUpstreamProvider is not null || UpstreamNodeId is not null)" class="inventory-optional">
+                    <summary>Optional dependency</summary>
                     <label for="new-upstream">Upstream provider (optional)</label>
                     <p id="new-upstream-help">An upstream provider is a component, service, or application that the new node relies on.</p>
                     <select id="new-upstream" aria-describedby="new-upstream-help" @bind="_newUpstreamProvider" @bind:after="ClearProviderWarning">
@@ -59,19 +121,32 @@
                         <select id="new-upstream-relationship" @bind="_newUpstreamRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
                         <p>The relationship is proposed and does not affect status until approved.</p>
                     }
+                    </details>
                     <label for="new-environment">Environment</label>
                     <select id="new-environment" @bind="_newEnvironment">@foreach (var option in Environments) { <option value="@option.Value">@option.Label</option> }</select>
                     <label for="new-criticality">Criticality</label>
                     <select id="new-criticality" @bind="_newCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
-                    <button type="submit" disabled="@_busy">Register node</button>
+                    <button type="submit" disabled="@_busy">Register item</button>
                 </form>
             </section>
         }
-        @if (_isAdmin)
+        else if (IsCreate)
         {
+            <p>There are no organizations where your account can register an item.</p>
+            <p><a href="/inventory">Back to inventory</a></p>
+        }
+        @if (IsAdministration && !_isAdmin)
+        {
+            <p role="alert">Inventory administration is available to system administrators.</p>
+            <p><a href="/inventory">Back to inventory</a></p>
+        }
+        @if (IsAdministration && _isAdmin)
+        {
+            <p><a href="/inventory">Back to inventory</a></p>
             <section aria-labelledby="vendor-heading">
                 <h2 id="vendor-heading">Add vendor</h2>
-                <form @onsubmit="CreateVendorAsync" @onsubmit:preventDefault>
+                <form class="inventory-form" @onsubmit="CreateVendorAsync" @onsubmit:preventDefault
+                      @oninput='() => MarkDirty("vendor-create")' @onchange='() => MarkDirty("vendor-create")'>
                     <label for="vendor-name">Vendor name</label><input id="vendor-name" @bind="_vendorName" maxlength="150" required />
                     <label for="vendor-contact">Contact name</label><input id="vendor-contact" @bind="_vendorContactName" maxlength="150" />
                     <label for="vendor-email">Contact email</label><input id="vendor-email" type="email" @bind="_vendorContactEmail" maxlength="256" />
@@ -87,7 +162,8 @@
                     </select>
                     @if (_vendorDetails is not null)
                     {
-                        <form @onsubmit="SaveVendorAsync" @onsubmit:preventDefault>
+                        <form class="inventory-form" @onsubmit="SaveVendorAsync" @onsubmit:preventDefault
+                              @oninput='() => MarkDirty("vendor-edit")' @onchange='() => MarkDirty("vendor-edit")'>
                             <label for="edit-vendor-name">Name</label><input id="edit-vendor-name" @bind="_editVendorName" maxlength="150" required />
                             <label for="edit-vendor-contact">Contact name</label><input id="edit-vendor-contact" @bind="_editVendorContactName" maxlength="150" />
                             <label for="edit-vendor-email">Contact email</label><input id="edit-vendor-email" type="email" @bind="_editVendorContactEmail" maxlength="256" />
@@ -100,7 +176,8 @@
             <section aria-labelledby="taxonomy-heading">
                 <h2 id="taxonomy-heading">Taxonomy presets</h2>
                 <p>Add only taxonomy content your institution is authorized to use.</p>
-                <form @onsubmit="CreatePresetAsync" @onsubmit:preventDefault>
+                <form class="inventory-form" @onsubmit="CreatePresetAsync" @onsubmit:preventDefault
+                      @oninput='() => MarkDirty("preset-create")' @onchange='() => MarkDirty("preset-create")'>
                     <label for="preset-code">Preset code</label><input id="preset-code" @bind="_presetCode" maxlength="50" required />
                     <label for="preset-name">Preset name</label><input id="preset-name" @bind="_presetName" maxlength="150" required />
                     <label for="preset-version">Version</label><input id="preset-version" @bind="_presetVersion" maxlength="30" required />
@@ -114,7 +191,8 @@
                         @foreach (var preset in _taxonomy.Presets) { <option value="@preset.Id">@preset.Name @(preset.IsActive ? "(active)" : "")</option> }
                     </select>
                     <button @onclick="ActivatePresetAsync" disabled="@_busy">Activate preset</button>
-                    <form @onsubmit="CreateOptionAsync" @onsubmit:preventDefault>
+                    <form class="inventory-form" @onsubmit="CreateOptionAsync" @onsubmit:preventDefault
+                          @oninput='() => MarkDirty("option-create")' @onchange='() => MarkDirty("option-create")'>
                         <label for="option-code">Framework tag code</label><input id="option-code" @bind="_optionCode" maxlength="60" required />
                         <label for="option-name">Framework tag name</label><input id="option-name" @bind="_optionName" maxlength="200" required />
                         <button type="submit" disabled="@_busy">Add framework tag</button>
@@ -125,23 +203,33 @@
         @if (_node?.Reference is not null)
         {
             <section aria-labelledby="reference-heading">
+                <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="reference-heading">@_node.Reference.Name</h2>
                 <p>Reference access: @KindLabel(_node.Reference.NodeKind). Effective status: @(_node.Reference.EffectiveStatus ?? "not available").</p>
+                <p>More details are not available at your current access level.</p>
             </section>
         }
         @if (_node?.Details is not null)
         {
             var detail = _node.Details;
-            <section aria-labelledby="details-heading">
+            <section aria-labelledby="details-heading" class="inventory-section">
+                <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="details-heading">@detail.Name</h2>
                 <p>@KindLabel(detail.NodeKind) | @detail.Environment | @detail.LifecycleStage | @detail.CriticalityTier | @detail.VisibilityTier</p>
-                <p>Effective status: @(detail.EffectiveStatus ?? "not available")</p>
-                <p>@detail.Description</p>
-                <p>Direct status: <strong>@detail.DirectStatus</strong>; effective status: <strong>@detail.EffectiveStatus</strong>.</p>
+                <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />; direct status: <strong>@(detail.DirectStatus ?? "Not available")</strong>.</p>
+                <p>@(string.IsNullOrWhiteSpace(detail.Description) ? "No description provided." : detail.Description)</p>
                 <h3>Owners</h3>
                 @if (detail.Owners.Count == 0) { <p>No owners assigned.</p> }
                 else { <ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
-                <h3>Dependencies</h3>
+                <nav class="section-navigation" aria-label="Inventory record sections">
+                    <a href="#inventory-dependencies">Dependencies</a>
+                    @if (CanWrite(detail)) { <a href="#inventory-edit">Overview and ownership</a><a href="#inventory-history">Status and history</a> }
+                    @if (_profile is not null) { <a href="#inventory-profile">Profile</a> }
+                    <a href="#inventory-governance">Governance</a>
+                    @if (detail.AccessLevel == "Owner") { <a href="#inventory-visibility">Visibility and retirement</a> }
+                </nav>
+                <details id="inventory-dependencies" class="inventory-detail-section">
+                <summary><h3>Dependencies</h3></summary>
                 <p>An upstream provider is a component, service, or application that a downstream consumer relies on.
                     Once approved, status can propagate from the upstream provider to the downstream consumer.</p>
                 @if (_dependencies.Count == 0) { <p>No visible active dependencies.</p> }
@@ -170,7 +258,8 @@
                                 }
                                 @if (_editingDependency?.Id == dependency.Id)
                                 {
-                                    <form @onsubmit="SaveDependencyAsync" @onsubmit:preventDefault>
+                                    <form class="inventory-form" @onsubmit="SaveDependencyAsync" @onsubmit:preventDefault
+                                          @oninput='() => MarkDirty("dependency-edit")' @onchange='() => MarkDirty("dependency-edit")'>
                                         <label for="edit-dependency-provider">Upstream provider</label>
                                         <select id="edit-dependency-provider" @bind="_editDependencyProvider" required>
                                             <option value="">Select an upstream provider</option>
@@ -207,7 +296,8 @@
                 }
                 @if (CanWrite(detail))
                 {
-                    <form @onsubmit="CreateDependencyAsync" @onsubmit:preventDefault>
+                    <form class="inventory-form" @onsubmit="CreateDependencyAsync" @onsubmit:preventDefault
+                          @oninput='() => MarkDirty("dependency-create")' @onchange='() => MarkDirty("dependency-create")'>
                         <label for="upstream-provider">Upstream provider</label>
                         <select id="upstream-provider" @bind="_selectedProvider" required>
                             <option value="">Select an upstream provider</option>
@@ -220,7 +310,14 @@
                         <select id="dependency-relationship" @bind="_dependencyRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
                         <button type="submit" disabled="@_busy">Add dependency</button>
                     </form>
-                    <form @onsubmit="SetManualStatusAsync" @onsubmit:preventDefault>
+                }
+                </details>
+                @if (CanWrite(detail))
+                {
+                    <details id="inventory-history" class="inventory-detail-section">
+                    <summary><h3>Status and history</h3></summary>
+                    <form class="inventory-form" @onsubmit="SetManualStatusAsync" @onsubmit:preventDefault
+                          @oninput='() => MarkDirty("status")' @onchange='() => MarkDirty("status")'>
                         <label for="manual-status">Manual direct status</label>
                         <select id="manual-status" @bind="_manualStatus"><option value="0">Healthy</option><option value="1">Degraded</option><option value="2">Outage</option></select>
                         <button type="submit" disabled="@_busy">Set status</button>
@@ -235,11 +332,14 @@
                             { <li>@entry.SourceType: @entry.Status from @entry.EffectiveFrom.ToString("u") @(entry.EffectiveTo is null ? "(current)" : $"to {entry.EffectiveTo.Value:u}")</li> }
                         </ul>
                     }
+                    </details>
                 }
                 @if (CanWrite(detail))
                 {
-                    <h3>Edit node</h3>
-                    <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                    <details id="inventory-edit" class="inventory-detail-section">
+                    <summary><h3>Overview and ownership</h3></summary>
+                    <form class="inventory-form" @onsubmit="SaveAsync" @onsubmit:preventDefault
+                          @oninput='() => MarkDirty("edit")' @onchange='() => MarkDirty("edit")'>
                         <label for="edit-name">Name</label><input id="edit-name" @bind="_editName" maxlength="200" required />
                         <label for="edit-display">Public display name</label><input id="edit-display" @bind="_editDisplay" maxlength="200" />
                         <label for="edit-description">Description</label><textarea id="edit-description" @bind="_editDescription"></textarea>
@@ -261,11 +361,14 @@
                         </fieldset>
                         <button type="submit" disabled="@_busy">Save changes</button>
                     </form>
+                    </details>
                 }
                 @if (_profile is not null)
                 {
-                    <h3>Node profile</h3>
-                    <form @onsubmit="SaveProfileAsync" @onsubmit:preventDefault>
+                    <details id="inventory-profile" class="inventory-detail-section">
+                    <summary><h3>@KindLabel(detail.NodeKind) profile</h3></summary>
+                    <form class="inventory-form" @onsubmit="SaveProfileAsync" @onsubmit:preventDefault
+                          @oninput='() => MarkDirty("profile")' @onchange='() => MarkDirty("profile")'>
                         <fieldset disabled="@(!CanWrite(detail) || _busy)">
                             <legend>@KindLabel(detail.NodeKind) profile</legend>
                             @if (_profile.Application is { } application)
@@ -319,13 +422,17 @@
                         </fieldset>
                         @if (CanWrite(detail)) { <button type="submit" disabled="@_busy">Save profile</button> }
                     </form>
+                    </details>
                 }
+                <details id="inventory-governance" class="inventory-detail-section">
+                <summary><h3>Governance</h3></summary>
                 <h3>Framework tags</h3>
                 @if (detail.Tags.Count == 0) { <p>No framework tags assigned.</p> }
                 else { <ul>@foreach (var tag in detail.Tags) { <li>@tag.Code: @tag.Name</li> }</ul> }
                 @if (CanWrite(detail) && _taxonomy?.Options.Any(option => option.OptionGroup == 2) == true)
                 {
-                    <form @onsubmit="SaveTagsAsync" @onsubmit:preventDefault>
+                    <form @onsubmit="SaveTagsAsync" @onsubmit:preventDefault
+                          @oninput='() => MarkDirty("tags")' @onchange='() => MarkDirty("tags")'>
                         <fieldset><legend>Active framework tags</legend>
                             @foreach (var tag in _taxonomy.Options.Where(option => option.OptionGroup == 2))
                             { <label><input type="checkbox" checked="@_selectedTags.Contains(tag.Id)" @onchange="e => SetOwner(_selectedTags, tag.Id, e)" /> @tag.Code: @tag.Name</label> }
@@ -343,13 +450,18 @@
                         }
                     </dl>
                 }
+                </details>
                 @if (detail.AccessLevel == "Owner")
                 {
-                    <h3>Visibility</h3>
-                    <label for="edit-visibility">Visibility tier</label>
-                    <select id="edit-visibility" @bind="_editVisibility"><option value="0">Restricted</option><option value="1">Internal</option><option value="2">Public</option></select>
+                    <details id="inventory-visibility" class="inventory-detail-section">
+                    <summary><h3>Visibility and retirement</h3></summary>
+                    <div @oninput='() => MarkDirty("visibility")' @onchange='() => MarkDirty("visibility")'>
+                        <label for="edit-visibility">Visibility tier</label>
+                        <select id="edit-visibility" @bind="_editVisibility"><option value="0">Restricted</option><option value="1">Internal</option><option value="2">Public</option></select>
+                    </div>
                     <button @onclick="SetVisibilityAsync" disabled="@_busy">Change visibility</button>
                     @if (detail.LifecycleStage != "Retired") { <button class="secondary" @onclick="RetireAsync" disabled="@_busy">Retire node</button> }
+                    </details>
                 }
             </section>
         }

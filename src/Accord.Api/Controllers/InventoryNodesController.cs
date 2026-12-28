@@ -24,6 +24,13 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
         return result is null ? Forbid() : Ok(result);
     }
 
+    [HttpGet("inventory")]
+    public async Task<IActionResult> ListInventory(CancellationToken cancellationToken)
+    {
+        var result = await nodes.ListInventoryAsync(User, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
     [HttpGet("operational")]
     public async Task<IActionResult> ListOperational(CancellationToken cancellationToken)
     {

@@ -4,6 +4,12 @@ using System.Text.Json.Serialization;
 namespace Accord.Shared.Inventory;
 
 public sealed record NodeReferenceResponse(Guid Id, string Name, string NodeKind, string? EffectiveStatus);
+public sealed record InventoryListItemResponse(
+    Guid Id, string Name, string NodeKind, string? EffectiveStatus,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Organization,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Environment,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleStage,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Owners);
 public sealed record OperationalNodeResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus,
     string? KnowledgebaseUrl, string? TicketCategoryQueue, string? SupportTier, string? Aliases,

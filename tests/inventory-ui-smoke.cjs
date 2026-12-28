@@ -97,11 +97,14 @@ async function verifyOperationalIncidentTimeline(page) {
 
 async function verifyTechnologyProfile(page) {
     const name = `Technology UI ${Date.now()}`;
+    await page.goto("http://127.0.0.1:5187/inventory/new?kind=1");
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
     await page.locator("#new-name").fill(name);
     await page.locator("#new-kind").selectOption("1");
     await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
-    await page.getByRole("button", { name: "Register node" }).click();
+    await page.getByRole("button", { name: "Register item" }).click();
     await page.getByRole("heading", { name, exact: true }).waitFor();
+    await page.locator("#inventory-profile > summary").click();
     const sublayer = page.getByLabel("Technology sublayer");
     assert.equal(await sublayer.inputValue(), "");
     for (const value of ["1", "2", ""]) {
@@ -110,6 +113,7 @@ async function verifyTechnologyProfile(page) {
         await page.getByRole("status").filter({ hasText: "Profile saved." }).waitFor();
         await page.reload();
         await page.getByRole("heading", { name, exact: true }).waitFor();
+        await page.locator("#inventory-profile > summary").click();
         assert.equal(await sublayer.inputValue(), value, "technology sublayer must persist after reload");
     }
 }
@@ -137,9 +141,10 @@ async function verifyMissedSystemRegistration(page) {
     const name = `Missed system ${Date.now()}`;
     await page.locator("#new-name").fill(name);
     await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
-    await page.getByRole("button", { name: "Register node" }).click();
+    await page.getByRole("button", { name: "Register item" }).click();
     await page.getByRole("heading", { name, exact: true }).waitFor();
     await page.getByRole("link", { name: "Return to owner health checks" }).waitFor();
+    await page.locator("#inventory-dependencies > summary").click();
     assert.match(await page.locator("main").innerText(), /Proposed/);
     await page.getByRole("link", { name: "Return to owner health checks" }).click();
     await page.getByRole("heading", { name: "Owner health checks" }).waitFor();
@@ -258,7 +263,7 @@ async function verifyDependencyTerminology(page) {
 
     await page.goto(`http://127.0.0.1:5187/inventory/${consumerId}`);
     await page.getByRole("heading", { name: consumerName, exact: true }).waitFor();
-    assert.equal(await page.locator('label[for="new-upstream"]').innerText(), "Upstream provider (optional)");
+    await page.locator("#inventory-dependencies > summary").click();
     assert.equal(await page.locator('label[for="upstream-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="dependency-severity"]').innerText(), "Dependency strength");
     assert.equal(await page.locator('label[for="dependency-relationship"]').innerText(), "Dependency relationship");
@@ -268,6 +273,10 @@ async function verifyDependencyTerminology(page) {
     assert.equal(await page.locator('label[for="edit-dependency-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="edit-dependency-severity"]').innerText(), "Dependency strength");
     assert.equal(await page.locator('label[for="edit-dependency-relationship"]').innerText(), "Dependency relationship");
+    await page.goto("http://127.0.0.1:5187/inventory/new");
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+    await page.getByText("Optional dependency", { exact: true }).click();
+    assert.equal(await page.locator('label[for="new-upstream"]').innerText(), "Upstream provider (optional)");
     await page.locator("#new-upstream").selectOption(providerId);
     assert.equal(await page.locator('label[for="new-upstream-severity"]').innerText(), "Dependency strength");
     assert.equal(await page.locator('label[for="new-upstream-relationship"]').innerText(), "Dependency relationship");
@@ -275,6 +284,7 @@ async function verifyDependencyTerminology(page) {
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
 
+    page.once("dialog", dialog => dialog.accept());
     await page.goto("http://127.0.0.1:5187/dependencies");
     await page.getByRole("columnheader", { name: "Upstream provider" }).waitFor();
     await page.getByRole("columnheader", { name: "Downstream consumer" }).waitFor();
@@ -293,6 +303,151 @@ async function verifyDependencyTerminology(page) {
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
 
+async function verifyInventoryRedesign(page) {
+    const records = Array.from({ length: 26 }, (_, index) => ({
+        id: `90000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+        name: `Example ${String(index).padStart(2, "0")}`, nodeKind: "UserApplication",
+        effectiveStatus: index === 0 ? "Degraded" : "Healthy",
+        ...(index === 0 ? {} : { organization: "Example faculty", environment: "Prod",
+            lifecycleStage: "Active", owners: ["Example owner"] })
+    }));
+    await page.route("**/api/v1/nodes/inventory", route => route.fulfill({ status: 200, json: records }));
+    await page.goto("http://127.0.0.1:5187/inventory");
+    await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Quick register" }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Add vendor" }).count(), 0);
+    await page.getByText("Showing 1–20 of 26 visible items.").waitFor();
+    const grid = page.getByRole("region", { name: "Inventory results" });
+    await grid.getByText("Not available").first().waitFor();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByText("Showing 21–26 of 26 visible items.").waitFor();
+    await page.locator("#inventory-status").selectOption("Degraded");
+    await page.getByText("Showing 1–1 of 1 visible items.").waitFor();
+    await page.locator("#inventory-search").fill("Example owner");
+    await page.getByText("No visible items match the current filters.").waitFor();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.locator("#inventory-sort").selectOption("name-desc");
+    assert.match(await grid.locator("tbody tr").first().innerText(), /Example 25/);
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(await grid.evaluate(element => element.scrollWidth > element.clientWidth), true);
+    const listAccessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(listAccessibility.violations.map(item => item.id), []);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByText("Add a specific kind").click();
+    await page.locator('a[href="/inventory/new?kind=1"]').click();
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+    assert.equal(await page.locator("#new-kind").inputValue(), "1");
+    await page.locator("#new-name").fill("Unsaved item");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("link", { name: "Back to inventory" }).click();
+    assert.equal(await page.locator("#new-name").inputValue(), "Unsaved item");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("link", { name: "Back to inventory" }).click();
+    await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+    await page.unroute("**/api/v1/nodes/inventory");
+    await page.route("**/api/v1/nodes/inventory", route => route.fulfill({ status: 503 }));
+    await page.goto("http://127.0.0.1:5187/inventory");
+    await page.getByRole("button", { name: "Retry loading inventory" }).waitFor();
+    assert.equal(await page.getByRole("region", { name: "Inventory results" }).count(), 0);
+    await page.unroute("**/api/v1/nodes/inventory");
+    await page.getByRole("button", { name: "Retry loading inventory" }).click();
+    await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+    await page.goto("http://127.0.0.1:5187/inventory/new?kind=invalid");
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+
+    const nodeId = "40000000-0000-0000-0000-000000000001";
+    await page.route(`**/api/v1/nodes/${nodeId}/dependencies`, route => route.fulfill({ status: 200, json: [{
+        id: "80000000-0000-0000-0000-000000000001", providerNodeId: "40000000-0000-0000-0000-000000000002",
+        providerName: "Demo internal application", providerKind: "UserApplication", consumerNodeId: nodeId,
+        consumerName: "Demo restricted application", consumerKind: "UserApplication", severity: 1,
+        approvalStatus: 1, relationshipType: 1, requestDirection: 0, rowVersion: 1
+    }] }));
+    await page.goto(`http://127.0.0.1:5187/inventory/${nodeId}`);
+    await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Add vendor" }).count(), 0);
+    await page.locator("#inventory-dependencies > summary").click();
+    let removeRequests = 0;
+    await page.route(`**/api/v1/nodes/${nodeId}/dependencies/*`, route => {
+        removeRequests++;
+        return route.fulfill({ status: 204 });
+    });
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Remove dependency" }).click();
+    assert.equal(removeRequests, 0, "cancelling removal must not send a mutation");
+    await page.locator("#inventory-visibility > summary").click();
+    let visibilityRequests = 0;
+    await page.route(`**/api/v1/nodes/${nodeId}/visibility`, route => {
+        visibilityRequests++;
+        return route.fulfill({ status: 204 });
+    });
+    await page.locator("#edit-visibility").selectOption("1");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Change visibility" }).click();
+    assert.equal(visibilityRequests, 0, "cancelling visibility must not send a mutation");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Change visibility" }).click();
+    await page.getByRole("status").filter({ hasText: "Visibility updated." }).waitFor();
+    assert.equal(visibilityRequests, 1);
+    let retireRequests = 0;
+    await page.route(`**/api/v1/nodes/${nodeId}/retire`, route => {
+        retireRequests++;
+        return route.fulfill({ status: 204 });
+    });
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Retire node" }).click();
+    assert.equal(retireRequests, 0, "cancelling retirement must not send a mutation");
+    await page.locator("#inventory-edit > summary").click();
+    await page.locator("#edit-description").fill("Draft description");
+    await page.getByRole("link", { name: "Governance", exact: true }).click();
+    assert.equal(await page.locator("#edit-description").inputValue(), "Draft description");
+    await page.route(`**/api/v1/nodes/${nodeId}/edit`, route => route.fulfill({
+        status: 409, contentType: "application/problem+json", body: JSON.stringify({ detail: "Record changed." })
+    }));
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("alert").filter({ hasText: "Your edits remain here" }).waitFor();
+    assert.equal(await page.locator("#edit-description").inputValue(), "Draft description");
+    await page.locator("#inventory-profile > summary").click();
+    await page.locator("#profile-queue").fill("Unsaved queue");
+    let profileRequests = 0;
+    await page.route(`**/api/v1/nodes/${nodeId}/profile`, route => {
+        profileRequests++;
+        return route.fulfill({ status: 204 });
+    });
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Save profile" }).click();
+    assert.equal(profileRequests, 0, "declining to discard another section must preserve both drafts");
+    assert.equal(await page.locator("#edit-description").inputValue(), "Draft description");
+    assert.equal(await page.locator("#profile-queue").inputValue(), "Unsaved queue");
+    const detailAccessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(detailAccessibility.violations.map(item => item.id), []);
+    page.once("dialog", dialog => dialog.accept());
+    await page.goto("http://127.0.0.1:5187/administration/inventory");
+    await page.getByRole("heading", { name: "Add vendor" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Inventory items" }).count(), 0);
+    await page.unroute(`**/api/v1/nodes/${nodeId}/retire`);
+    await page.unroute(`**/api/v1/nodes/${nodeId}/edit`);
+    await page.unroute(`**/api/v1/nodes/${nodeId}/profile`);
+    await page.unroute(`**/api/v1/nodes/${nodeId}/visibility`);
+    await page.unroute(`**/api/v1/nodes/${nodeId}/dependencies`);
+    await page.unroute(`**/api/v1/nodes/${nodeId}/dependencies/*`);
+    const partnerContext = await page.context().browser().newContext();
+    try {
+        const partner = await partnerContext.newPage();
+        await partner.goto("http://127.0.0.1:5187");
+        await partner.locator("#persona").selectOption("partner");
+        await partner.getByRole("button", { name: "Sign in as persona" }).click();
+        await partner.getByRole("button", { name: "Sign out" }).waitFor();
+        await partner.goto("http://127.0.0.1:5187/administration/inventory");
+        await partner.getByText("Inventory administration is available to system administrators.").waitFor();
+        assert.equal(await partner.getByRole("heading", { name: "Add vendor" }).count(), 0);
+    } finally {
+        await partnerContext.close();
+    }
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -303,7 +458,12 @@ async function main() {
         await page.getByRole("button", { name: "Sign in as persona" }).click();
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
-        await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_INVENTORY_REDESIGN_ONLY === "1") {
+            await verifyInventoryRedesign(page);
+            console.log("Inventory redesign browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_MISSED_SYSTEM_ONLY === "1") {
             await verifyMissedSystemRegistration(page);
             console.log("Missed-system registration browser checks passed.");
@@ -732,25 +892,18 @@ async function main() {
         await page.goto("http://127.0.0.1:5187/demo-triage");
         await page.locator("#triage-search").waitFor();
         await page.goto("http://127.0.0.1:5187/inventory");
-        await page.getByRole("heading", { name: "Quick register" }).waitFor();
-        await page.getByRole("link", { name: "Demo restricted application", exact: true }).click();
-        await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();
+        await page.getByRole("heading", { name: "Inventory items" }).waitFor();
         const accessibility = await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(accessibility.violations.map(item => ({ id: item.id, description: item.description })), [],
             "inventory must not have automatically detectable WCAG A/AA violations");
-        await page.locator("#new-name").focus();
-        await page.keyboard.press("Tab");
-        assert.equal(await page.locator("#new-kind").evaluate(element => document.activeElement === element), true,
-            "registration controls must be reachable in keyboard order");
         await page.setViewportSize({ width: 320, height: 800 });
         const gridRegion = page.getByRole("region", { name: "Inventory results" });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
             "inventory must reflow without page-level horizontal scrolling");
         assert.equal(await gridRegion.evaluate(element => element.scrollWidth > element.clientWidth), true,
             "narrow inventory results must remain scrollable");
-        await page.locator("#inventory-search").focus();
-        await page.keyboard.press("Tab");
+        await gridRegion.focus();
         assert.equal(await gridRegion.evaluate(element => document.activeElement === element), true,
             "inventory results must be reachable by keyboard");
         assert.notEqual(await gridRegion.evaluate(element => getComputedStyle(element).outlineStyle), "none",
@@ -758,18 +911,30 @@ async function main() {
         await page.keyboard.press("ArrowRight");
         await page.waitForFunction(() => document.querySelector('[aria-label="Inventory results"]').scrollLeft > 0);
         await page.setViewportSize({ width: 1280, height: 720 });
+        await page.getByRole("link", { name: "Demo restricted application", exact: true }).click();
+        await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();
+        await page.locator("#inventory-governance > summary").click();
         assert.match(await page.locator("main").innerText(), /Fictional application/);
         assert.match(await page.locator("main").innerText(), /Fictional field/);
         assert.match(await page.locator("main").innerText(), /Fictional value/);
+        await page.goto("http://127.0.0.1:5187/administration/inventory");
+        await page.getByRole("heading", { name: "Add vendor" }).waitFor();
         await page.locator("#preset-select").selectOption({ label: "Fictional governance example" });
         await page.getByRole("button", { name: "Activate preset" }).click();
         await page.getByRole("status").filter({ hasText: "Taxonomy preset activated." }).waitFor();
+        await page.goto("http://127.0.0.1:5187/inventory/40000000-0000-0000-0000-000000000001");
+        await page.locator("#inventory-governance > summary").click();
         await page.getByLabel("EXAMPLE-G1: Fictional governance tag").waitFor();
         assert.equal(await page.getByLabel("EXAMPLE-C1: Fictional campus tag").count(), 0);
+        await page.goto("http://127.0.0.1:5187/administration/inventory");
         await page.locator("#preset-select").selectOption({ label: "Fictional campus example" });
         await page.getByRole("button", { name: "Activate preset" }).click();
+        await page.getByRole("status").filter({ hasText: "Taxonomy preset activated." }).waitFor();
+        await page.goto("http://127.0.0.1:5187/inventory/40000000-0000-0000-0000-000000000001");
+        await page.locator("#inventory-governance > summary").click();
         await page.getByLabel("EXAMPLE-C1: Fictional campus tag").waitFor();
         assert.equal(await page.getByLabel("EXAMPLE-G1: Fictional governance tag").count(), 0);
+        await page.goto("http://127.0.0.1:5187/administration/inventory");
         const vendor = `Inventory vendor ${Date.now()}`;
         await page.locator("#vendor-name").fill(vendor);
         await page.locator("#vendor-contact").fill("Private contact");
@@ -799,47 +964,59 @@ async function main() {
         }, providerId);
         assert.equal(statusResult, 204);
         const name = `Inventory UI ${Date.now()}`;
+        await page.goto("http://127.0.0.1:5187/inventory/new");
+        await page.locator("#new-name").focus();
+        await page.keyboard.press("Tab");
+        assert.equal(await page.locator("#new-kind").evaluate(element => document.activeElement === element), true,
+            "registration controls must be reachable in keyboard order");
         await page.locator("#new-name").fill(name);
         await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
         await page.locator("#new-group").selectOption("30000000-0000-0000-0000-000000000001");
+        await page.getByText("Optional dependency", { exact: true }).click();
         await page.locator("#new-upstream").selectOption(providerId);
         await page.locator("#new-upstream-severity").selectOption("2");
-        await page.getByRole("button", { name: "Register node" }).click();
+        await page.getByRole("button", { name: "Register item" }).click();
         await page.getByRole("heading", { name, exact: true }).waitFor();
+        await page.locator("#inventory-dependencies > summary").click();
+        await page.locator("#inventory-history > summary").click();
         assert.match(await page.locator("main").innerText(), /Restricted/);
         assert.match(await page.locator("main").innerText(), /Proposed/);
-        assert.match(await page.locator("main").innerText(), /Effective status: Healthy/);
+        await page.locator("main .accord-status").first().getByText("Operational").waitFor();
         await page.getByRole("button", { name: "Approve dependency" }).click();
         await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
-        assert.match(await page.locator("main").innerText(), /Effective status: Degraded/);
+        await page.locator("main .accord-status").first().getByText("Degraded").waitFor();
         assert.match(await page.locator("main").innerText(), /Effective: Degraded/);
         await page.getByRole("button", { name: "Edit dependency" }).click();
         await page.getByRole("button", { name: "Save dependency" }).click();
         await page.getByRole("status").filter({ hasText: "No dependency changes to save." }).waitFor();
         assert.match(await page.locator("main").innerText(), /Approved/);
-        assert.match(await page.locator("main").innerText(), /Effective status: Degraded/);
+        await page.locator("main .accord-status").first().getByText("Degraded").waitFor();
         await page.getByRole("button", { name: "Edit dependency" }).click();
         await page.locator("#edit-dependency-severity").selectOption("1");
         await page.getByRole("button", { name: "Save dependency" }).click();
         await page.getByRole("status").filter({ hasText: "Dependency saved and returned to Proposed for reapproval." }).waitFor();
         assert.match(await page.locator("main").innerText(), /Proposed/);
-        assert.match(await page.locator("main").innerText(), /Effective status: Healthy/);
+        await page.locator("main .accord-status").first().getByText("Operational").waitFor();
         await page.getByRole("button", { name: "Approve dependency" }).click();
         await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
-        assert.match(await page.locator("main").innerText(), /Effective status: Outage/);
+        await page.locator("main .accord-status").first().getByText("Outage").waitFor();
+        page.once("dialog", dialog => dialog.accept());
         await page.getByRole("button", { name: "Remove dependency" }).click();
         await page.getByRole("status").filter({ hasText: "Dependency removed." }).waitFor();
-        assert.match(await page.locator("main").innerText(), /Effective status: Healthy/);
+        await page.locator("main .accord-status").first().getByText("Operational").waitFor();
+        await page.locator("#inventory-edit > summary").click();
         await page.locator("#edit-description").fill("Inventory browser test");
         await page.getByRole("group", { name: "Technical owners" }).getByLabel("Demo partner").check();
         await page.getByRole("button", { name: "Save changes" }).click();
         await page.getByRole("status").filter({ hasText: "Node saved." }).waitFor();
         assert.match(await page.locator("main").innerText(), /Demo partner \(Technical\)/);
+        await page.locator("#inventory-profile > summary").click();
         await page.locator("#profile-vendor").selectOption({ label: vendor });
         await page.locator("#profile-queue").fill("Browser support queue");
         await page.getByRole("button", { name: "Save profile" }).click();
         await page.getByRole("status").filter({ hasText: "Profile saved." }).waitFor();
         assert.equal(await page.locator("#profile-queue").inputValue(), "Browser support queue");
+        await page.locator("#inventory-governance > summary").click();
         await page.getByLabel("TEST-1: Browser test tag").check();
         await page.getByRole("button", { name: "Save framework tags" }).click();
         await page.getByRole("status").filter({ hasText: "Framework tags saved." }).waitFor();
@@ -854,16 +1031,19 @@ async function main() {
         }, { id: nodeId, nextName: renamed });
         assert.equal(status, 204);
         await page.getByRole("button", { name: "Save changes" }).click();
-        await page.getByRole("alert").filter({ hasText: "Reload" }).waitFor();
+        await page.getByRole("alert").filter({ hasText: "Your edits remain here" }).waitFor();
         const conflictAccessibility = await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(conflictAccessibility.violations.map(item => item.id), [],
             "conflict state must not have automatically detectable WCAG A/AA violations");
         await page.reload();
         await page.getByRole("heading", { name: renamed, exact: true }).waitFor();
+        await page.locator("#inventory-visibility > summary").click();
+        page.once("dialog", dialog => dialog.accept());
         await page.getByRole("button", { name: "Retire node" }).click();
         await page.getByRole("status").filter({ hasText: "Node retired." }).waitFor();
         assert.match(await page.locator("main").innerText(), /Retired/);
+        await page.getByRole("link", { name: "Back to inventory" }).click();
         await page.locator("#inventory-search").fill(name);
         await page.getByRole("link", { name: renamed, exact: true }).waitFor();
         assert.equal(await page.getByRole("link", { name: renamed, exact: true }).count(), 1);

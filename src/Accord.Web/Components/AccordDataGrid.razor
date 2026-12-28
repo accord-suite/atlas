@@ -1,14 +1,30 @@
 @using Accord.Shared.Inventory
 
 <div class="table-container" role="region" aria-label="Inventory results" tabindex="0">
-    <FluentDataGrid Items="@Items" TGridItem="NodeReferenceResponse" aria-label="Inventory">
-        <TemplateColumn Title="Name" Context="node"><a href="@($"/inventory/{node.Id}")">@node.Name</a></TemplateColumn>
-        <TemplateColumn Title="Kind" Context="node">@LabelForKind(node.NodeKind)</TemplateColumn>
-        <TemplateColumn Title="Status" Context="node">@(node.EffectiveStatus ?? "Not available")</TemplateColumn>
-    </FluentDataGrid>
+    <table aria-label="Inventory">
+        <thead>
+            <tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Status</th>
+                <th scope="col">Organization</th><th scope="col">Environment</th>
+                <th scope="col">Lifecycle</th><th scope="col">Owners</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var node in Items)
+            {
+                <tr>
+                    <td><a href="@($"/inventory/{node.Id}")">@node.Name</a></td>
+                    <td>@LabelForKind(node.NodeKind)</td>
+                    <td><AccordStatus Status="@node.EffectiveStatus" /></td>
+                    <td>@(node.Organization ?? "Not available")</td>
+                    <td>@(node.Environment ?? "Not available")</td>
+                    <td>@(node.LifecycleStage ?? "Not available")</td>
+                    <td>@(node.Owners is null ? "Not available" : node.Owners.Count == 0 ? "None assigned" : string.Join(", ", node.Owners))</td>
+                </tr>
+            }
+        </tbody>
+    </table>
 </div>
 
 @code {
-    [Parameter, EditorRequired] public IQueryable<NodeReferenceResponse> Items { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<InventoryListItemResponse> Items { get; set; } = [];
     [Parameter, EditorRequired] public Func<string, string> LabelForKind { get; set; } = default!;
 }

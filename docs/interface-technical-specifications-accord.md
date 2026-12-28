@@ -146,8 +146,9 @@ persona switcher to development.
 | --- | --- | --- |
 | My Services | `/` | Root currently uses demo data; `/operations` has a partial inventory dashboard. Switch root only when equivalent real workflows exist; preserve demo access until an explicit retirement decision. |
 | Service desk | `/triage` | Present as an operations alias. Preserve existing links. |
-| Inventory / detail | `/inventory`, `/inventory/{id}` | Present. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
-| Quick Register | `/nodes/quick-register` | Current form is on `/inventory`, with authorized `?upstreamNodeId=` context and a fixed return link for owner health checks. |
+| Inventory / detail | `/inventory`, `/inventory/{id}` | Present with searchable, filterable, sortable, client-paged results and progressive-disclosure detail sections. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
+| Quick Register | `/nodes/quick-register` | Current form is at `/inventory/new`, with authorized `?upstreamNodeId=` context and a fixed return link for owner health checks; legacy `/inventory?upstreamNodeId=` links still open registration. |
+| Inventory administration | `/administration/inventory` | Vendor and taxonomy administration is separate from inventory browsing and available to system administrators. |
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
 | Dependency explorer | `/dependencies` | An authorized bounded overview and paginated node/relationship browsing provide Cytoscape/Dagre and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
@@ -368,6 +369,16 @@ or controls become available.
   Application, integration and component profiles appear only for matching
   kinds; custom fields reflect defined types, permissions and current feature
   support.
+* The inventory table displays only authorized metadata; Reference-only rows
+  retain the four-field stub and show unavailable contextual fields. Filters,
+  sorting and 20-item pages operate on the authorized list already loaded in
+  the browser, not on server-side pages. A load failure clears the list and
+  offers retry.
+* Confirm retirement, dependency removal and visibility changes. Warn before
+  discarding form drafts on navigation or a record reload, and retain edits
+  after a conflict. Browser confirmations are used in the current baseline;
+  manual keyboard, screen-reader and representative-persona reviews remain
+  release gates.
 * Liam can model each direction of an integration as a distinct
   `AutomatedProcess`, with interface type, direction, frequency, volume, data
   format and SLA window. Do not create bidirectional operational cycles.

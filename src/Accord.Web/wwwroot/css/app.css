@@ -83,6 +83,28 @@ th { background: #edf2f8; }
 .public-status.degraded { color: #713f12; }
 .public-status.outage { color: #7f1d1d; }
 .public-status.unknown { color: #334155; }
+.inventory-section { min-width: 0; }
+.inventory-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.inventory-heading h2, .inventory-heading p { margin: 0 0 .5rem; }
+.inventory-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.inventory-primary-action { display: inline-block; background: #164e8a; color: white; border-radius: .25rem; padding: .5rem .85rem; text-decoration: none; font-weight: 600; }
+.inventory-primary-action:hover { background: #103c6b; }
+.inventory-primary-action:focus-visible, .inventory-add-choices summary:focus-visible, .inventory-detail-section summary:focus-visible { outline: 3px solid #875800; outline-offset: 2px; }
+.inventory-add-choices { position: relative; }
+.inventory-add-choices ul { margin: .5rem 0; padding-left: 1.25rem; }
+.inventory-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin: 1rem 0; }
+.inventory-filters input, .inventory-filters select { box-sizing: border-box; width: 100%; }
+.inventory-section .table-container table { min-width: 58rem; }
+.inventory-pagination { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.inventory-form { display: grid; grid-template-columns: minmax(0, 40rem); gap: .5rem; }
+.inventory-form input:not([type="checkbox"]):not([type="radio"]), .inventory-form textarea, .inventory-form select { box-sizing: border-box; width: 100%; font: inherit; padding: .5rem .65rem; border: 1px solid #607188; border-radius: .25rem; }
+.inventory-form textarea { min-height: 5rem; resize: vertical; }
+.inventory-form label { margin: .4rem 0 0; }
+.inventory-form button { justify-self: start; margin-top: .5rem; }
+.inventory-form fieldset { min-width: 0; }
+.inventory-optional, .inventory-detail-section { border: 1px solid #c8d1df; border-radius: .4rem; padding: .75rem; margin: .75rem 0; }
+.inventory-detail-section summary h3 { display: inline; font-size: 1.05rem; }
+.inventory-detail-section > :not(summary) { margin-top: .75rem; }
 #blazor-error-ui { display: none; position: fixed; bottom: 0; background: #ffebeb; padding: 1rem; width: 100%; }
 
 @media (max-width: 700px) {

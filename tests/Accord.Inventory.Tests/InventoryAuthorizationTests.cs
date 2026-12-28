@@ -523,6 +523,18 @@ public sealed class InventoryAuthorizationTests
         Assert.Null(reference.Aliases);
         Assert.Null(reference.Owners);
         Assert.DoesNotContain(operational, node => node.Id == hiddenOwned.Id);
+        var inventory = await Nodes(db).ListInventoryAsync(Principal(subject), default)
+            ?? throw new InvalidOperationException("Inventory should be available to the mapped user.");
+        var readableInventory = Assert.Single(inventory, node => node.Id == internalOwned.Id);
+        Assert.Equal(org.Name, readableInventory.Organization);
+        Assert.Equal(internalOwned.Environment.ToString(), readableInventory.Environment);
+        Assert.Equal(internalOwned.LifecycleStage.ToString(), readableInventory.LifecycleStage);
+        Assert.Equal(["Owner"], readableInventory.Owners);
+        Assert.DoesNotContain(inventory, node => node.Id == hiddenOwned.Id);
+        using var referenceJson = JsonSerializer.SerializeToDocument(
+            Assert.Single(inventory, node => node.Id == restrictedOwned.Id), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(["effectiveStatus", "id", "name", "nodeKind"],
+            referenceJson.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray());
         var serviceDesk = await Nodes(db).ListOperationalAsync(Principal(subject, "ServiceDesk"), default)
             ?? throw new InvalidOperationException("Service desk inventory should be available to the mapped user.");
         Assert.Contains(serviceDesk, node => node.Id == hiddenOwned.Id);

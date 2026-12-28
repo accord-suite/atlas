@@ -1,8 +1,11 @@
 using System.Net;
 using System.Text.Json;
 using Accord.Shared.Inventory;
+using Accord.Web.Components;
 using Accord.Web.Core.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.JSInterop;
 
 namespace Accord.Web.Pages;
 
@@ -11,9 +14,11 @@ public partial class Inventory
     [Inject] private InventoryApiService Api { get; set; } = default!;
     [Inject] private DemoApiService Sessions { get; set; } = default!;
     [Inject] private NavigationManager Navigation { get; set; } = default!;
+    [Inject] private IJSRuntime Js { get; set; } = default!;
     [Parameter] public Guid? NodeId { get; set; }
     [SupplyParameterFromQuery(Name = "upstreamNodeId")] public string? UpstreamNodeId { get; set; }
     [SupplyParameterFromQuery(Name = "returnTo")] public string? ReturnTo { get; set; }
+    [SupplyParameterFromQuery(Name = "kind")] public string? CreateKind { get; set; }
 
     private sealed record Choice(short Value, string Label, string Key);
     private static readonly Choice[] Kinds = [new(1, "Technology component", "TechComponent"), new(2, "User application", "UserApplication"), new(3, "Automated process", "AutomatedProcess"), new(4, "Manual process", "ManualProcess"), new(5, "Business service", "BusinessService"), new(6, "Business capability", "BusinessCapability")];
@@ -24,7 +29,9 @@ public partial class Inventory
     private readonly HashSet<Guid> _technicalOwners = [];
     private readonly HashSet<Guid> _businessOwners = [];
     private readonly HashSet<Guid> _selectedTags = [];
+    private readonly HashSet<string> _dirtySections = [];
     private List<NodeReferenceResponse> _nodes = [];
+    private List<InventoryListItemResponse> _inventory = [];
     private List<DependencyResponse> _dependencies = [];
     private List<NodeStatusHistoryEntry> _statusHistory = [];
     private List<InventoryUserOption> _ownerOptions = [];
@@ -38,6 +45,7 @@ public partial class Inventory
     private string? _error;
     private string? _message;
     private string _search = "", _newName = "", _editName = "", _editDisplay = "", _editDescription = "";
+    private string _kindFilter = "", _statusFilter = "", _environmentFilter = "", _lifecycleFilter = "", _sort = "name";
     private string _editServiceUrl = "", _editDocumentationUrl = "", _editKnowledgebaseUrl = "", _editCodeRepoUrl = "";
     private string _vendorName = "", _vendorContactName = "", _vendorContactEmail = "", _vendorNotes = "";
     private string _editVendorName = "", _editVendorContactName = "", _editVendorContactEmail = "", _editVendorNotes = "";
@@ -54,21 +62,73 @@ public partial class Inventory
     private short _editDependencySeverity, _editDependencyRelationship, _editDependencyDirection;
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
-    private bool _loading = true, _signedIn, _busy, _isAdmin, _canApprove;
+    private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove;
     private bool _upstreamContextUnavailable;
+    private int _page;
+    private const int PageSize = 20;
     private long _loadVersion;
     private bool ReturnToHealthChecks => ReturnTo == "health-checks";
-    private IEnumerable<NodeReferenceResponse> FilteredNodes => _nodes.Where(n =>
-        n.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
-        n.NodeKind.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
-        KindLabel(n.NodeKind).Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
+    private string CurrentPath => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+    private bool IsAdministration => CurrentPath == "administration/inventory";
+    private bool IsCreate => NodeId is null && (CurrentPath == "inventory/new" || UpstreamNodeId is not null);
+    private bool IsList => NodeId is null && !IsCreate && !IsAdministration;
+    private List<InventoryListItemResponse> FilteredNodes
+    {
+        get
+        {
+            var search = _search.Trim();
+            var filtered = _inventory.Where(node =>
+                (node.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                 KindLabel(node.NodeKind).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                 (node.Organization?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                 (node.Owners?.Any(owner => owner.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? false)) &&
+                (_kindFilter == "" || node.NodeKind == _kindFilter) &&
+                (_statusFilter == "" || node.EffectiveStatus == _statusFilter) &&
+                (_environmentFilter == "" || node.Environment == _environmentFilter) &&
+                (_lifecycleFilter == "" || node.LifecycleStage == _lifecycleFilter));
+            return _sort switch
+            {
+                "name-desc" => filtered.OrderByDescending(node => node.Name, StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Id).ToList(),
+                "kind" => filtered.OrderBy(node => KindLabel(node.NodeKind), StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Name).ThenBy(node => node.Id).ToList(),
+                "status" => filtered.OrderBy(node => AccordStatus.LabelForStatus(node.EffectiveStatus), StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Name).ThenBy(node => node.Id).ToList(),
+                _ => filtered.OrderBy(node => node.Name, StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Id).ToList()
+            };
+        }
+    }
+    private void ResetPage() => _page = 0;
+    private void ClearFilters()
+    {
+        _search = _kindFilter = _statusFilter = _environmentFilter = _lifecycleFilter = "";
+        _sort = "name";
+        ResetPage();
+    }
+    private void PreviousPage() { if (_page > 0) _page--; }
+    private void NextPage() { if ((_page + 1) * PageSize < FilteredNodes.Count) _page++; }
+    private void MarkDirty(string section) => _dirtySections.Add(section);
+
+    private async Task ConfirmNavigationAsync(LocationChangingContext context)
+    {
+        if (_dirtySections.Count == 0) return;
+        if (Navigation.ToAbsoluteUri(context.TargetLocation).GetLeftPart(UriPartial.Query) ==
+            Navigation.ToAbsoluteUri(Navigation.Uri).GetLeftPart(UriPartial.Query)) return;
+        if (await ConfirmAsync("You have unsaved changes. Leave this page and discard them?"))
+            _dirtySections.Clear();
+        else
+            context.PreventNavigation();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
         var version = ++_loadVersion;
         _loading = true;
+        _loadFailed = false;
         _error = null;
         _node = null;
+        _nodes = [];
+        _inventory = [];
+        _options = null;
+        _vendors = [];
+        _taxonomy = null;
         _dependencies.Clear();
         _statusHistory.Clear();
         try
@@ -84,9 +144,23 @@ public partial class Inventory
                     _error = session.Detail ?? $"Unable to load session (HTTP {(int)session.StatusCode}).";
                 return;
             }
-            var nodes = await Api.ListAsync();
-            if (version != _loadVersion || !Check(nodes)) return;
-            _nodes = nodes.Value!;
+            if (IsCreate && short.TryParse(CreateKind, out var kind) &&
+                Kinds.Any(choice => choice.Value == kind && (_isAdmin || kind <= 4)))
+                _newKind = kind;
+            if (IsList)
+            {
+                var inventory = await Api.ListInventoryAsync();
+                if (version != _loadVersion || !Check(inventory)) return;
+                _inventory = inventory.Value!;
+                _nodes = _inventory.Select(node => new NodeReferenceResponse(node.Id, node.Name, node.NodeKind, node.EffectiveStatus)).ToList();
+                ResetPage();
+            }
+            else
+            {
+                var nodes = await Api.ListAsync();
+                if (version != _loadVersion || !Check(nodes)) return;
+                _nodes = nodes.Value!;
+            }
             if (NodeId is null && UpstreamNodeId is not null)
             {
                 _newUpstreamProvider = Guid.TryParse(UpstreamNodeId, out var upstreamId) &&
@@ -111,7 +185,14 @@ public partial class Inventory
         }
         catch (HttpRequestException) { if (version == _loadVersion) _error = "Unable to connect to the inventory server."; }
         catch (JsonException) { if (version == _loadVersion) _error = "The inventory server returned an unexpected response."; }
-        finally { if (version == _loadVersion) _loading = false; }
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                _loadFailed = _error is not null;
+                _loading = false;
+            }
+        }
     }
 
     private async Task LoadNodeAsync(Guid id, long version)
@@ -215,16 +296,25 @@ public partial class Inventory
         if (response.StatusCode == HttpStatusCode.Unauthorized) _signedIn = false;
         _error = response.StatusCode == HttpStatusCode.Unauthorized
             ? "Your demo session has expired. Sign in again."
+            : response.StatusCode == HttpStatusCode.Conflict
+                ? $"{response.Detail ?? "This record changed."} Your edits remain here; review the current record in another tab before retrying."
             : response.Detail ?? $"Inventory request failed (HTTP {(int)response.StatusCode}).";
         return false;
     }
 
-    private async Task RunAsync(Func<Task> action)
+    private async Task RunAsync(Func<Task> action, string? savingSection = null, bool reloadsDetails = false)
     {
         if (_busy) return;
+        if (reloadsDetails && _dirtySections.Any(section => section != savingSection) &&
+            !await ConfirmAsync("This action reloads the record and discards unsaved changes in other sections. Continue?"))
+            return;
         _busy = true;
         _error = _message = null;
-        try { await action(); }
+        try
+        {
+            await action();
+            if (_error is null && savingSection is not null) _dirtySections.Remove(savingSection);
+        }
         catch (HttpRequestException) { _error = "Unable to connect to the inventory server."; }
         catch (JsonException) { _error = "The inventory server returned an unexpected response."; }
         finally { _busy = false; }
@@ -239,8 +329,11 @@ public partial class Inventory
         var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment, 1, _newCriticality, group?.Id,
             _newUpstreamProvider, _newUpstreamSeverity, _newUpstreamRelationship));
         if (Check(response) && response.Value is not null)
+        {
+            _dirtySections.Remove("create");
             Navigation.NavigateTo($"/inventory/{response.Value.Id}{(ReturnToHealthChecks ? "?returnTo=health-checks" : "")}");
-    });
+        }
+    }, "create");
 
     private void ClearNewGroup() => _newGroup = null;
     private void ClearProviderWarning() => _upstreamContextUnavailable = false;
@@ -262,19 +355,35 @@ public partial class Inventory
             _editCriticality, _editDisplay, _editDescription, _editServiceUrl, _editDocumentationUrl, _editKnowledgebaseUrl, _editCodeRepoUrl, owners);
         if (!Check(await Api.UpdateAsync(detail.Id, request))) return;
         await RefreshAsync(detail.Id, "Node saved.");
-    });
+    }, "edit", true);
 
-    private Task RetireAsync() => RunAsync(async () =>
+    private async Task<bool> ConfirmAsync(string message)
     {
-        if (_node?.Details is not { } detail || !Check(await Api.RetireAsync(detail.Id, detail.RowVersion))) return;
-        await RefreshAsync(detail.Id, "Node retired.");
-    });
+        try { return await Js.InvokeAsync<bool>("confirm", message); }
+        catch (JSException) { _error = "Unable to open the confirmation. No changes were made."; return false; }
+    }
 
-    private Task SetVisibilityAsync() => RunAsync(async () =>
+    private async Task RetireAsync()
     {
-        if (_node?.Details is not { } detail || !Check(await Api.SetVisibilityAsync(detail.Id, _editVisibility, detail.RowVersion))) return;
-        await RefreshAsync(detail.Id, "Visibility updated.");
-    });
+        if (_node?.Details is not { } selected || _busy ||
+            !await ConfirmAsync($"Retire {selected.Name}? Active dependencies may prevent retirement. History will be preserved.")) return;
+        await RunAsync(async () =>
+        {
+            if (_node?.Details is not { } detail || !Check(await Api.RetireAsync(detail.Id, detail.RowVersion))) return;
+            await RefreshAsync(detail.Id, "Node retired.");
+        }, reloadsDetails: true);
+    }
+
+    private async Task SetVisibilityAsync()
+    {
+        if (_node?.Details is not { } selected || _busy ||
+            !await ConfirmAsync($"Change visibility for {selected.Name}? This changes who may see the item.")) return;
+        await RunAsync(async () =>
+        {
+            if (_node?.Details is not { } detail || !Check(await Api.SetVisibilityAsync(detail.Id, _editVisibility, detail.RowVersion))) return;
+            await RefreshAsync(detail.Id, "Visibility updated.");
+        }, "visibility", true);
+    }
 
     private Task CreateDependencyAsync() => RunAsync(async () =>
     {
@@ -283,10 +392,15 @@ public partial class Inventory
         if (!Check(await Api.CreateDependencyAsync(detail.Id,
             new(providerId, _dependencySeverity, _dependencyRelationship)))) return;
         await RefreshAsync(detail.Id, "Dependency proposed for approval.");
-    });
+    }, "dependency-create", true);
 
-    private void BeginEditDependency(DependencyResponse dependency)
+    private async Task BeginEditDependency(DependencyResponse dependency)
     {
+        if (_editingDependency?.Id != dependency.Id && _dirtySections.Contains("dependency-edit"))
+        {
+            if (!await ConfirmAsync("Discard the unsaved dependency changes?")) return;
+            _dirtySections.Remove("dependency-edit");
+        }
         if (dependency.RequestDirection is not short direction)
         {
             _error = "Read access to both endpoints is required to edit this dependency.";
@@ -302,7 +416,12 @@ public partial class Inventory
         _editDependencyPort = dependency.NetworkPort;
     }
 
-    private void CancelEditDependency() => _editingDependency = null;
+    private async Task CancelEditDependency()
+    {
+        if (_dirtySections.Contains("dependency-edit") && !await ConfirmAsync("Discard the unsaved dependency changes?")) return;
+        _dirtySections.Remove("dependency-edit");
+        _editingDependency = null;
+    }
 
     private Task SaveDependencyAsync() => RunAsync(async () =>
     {
@@ -328,38 +447,42 @@ public partial class Inventory
         await RefreshAsync(detail.Id, changed
             ? "Dependency saved and returned to Proposed for reapproval."
             : "No dependency changes to save.");
-    });
+    }, "dependency-edit", true);
 
     private Task ApproveDependencyAsync(DependencyResponse dependency) => RunAsync(async () =>
     {
         if (!Check(await Api.SetDependencyApprovalAsync(dependency.ConsumerNodeId, dependency.Id, 1))) return;
         await RefreshAsync(_node?.Details?.Id ?? dependency.ConsumerNodeId, "Dependency approved.");
-    });
+    }, reloadsDetails: true);
 
-    private Task RemoveDependencyAsync(DependencyResponse dependency) => RunAsync(async () =>
+    private async Task RemoveDependencyAsync(DependencyResponse dependency)
     {
-        if (!Check(await Api.RemoveDependencyAsync(dependency.ConsumerNodeId, dependency.Id))) return;
-        await RefreshAsync(_node?.Details?.Id ?? dependency.ConsumerNodeId, "Dependency removed.");
-    });
+        if (_busy || !await ConfirmAsync($"Remove the dependency between {dependency.ConsumerName} and {dependency.ProviderName}? It will no longer propagate status.")) return;
+        await RunAsync(async () =>
+        {
+            if (!Check(await Api.RemoveDependencyAsync(dependency.ConsumerNodeId, dependency.Id))) return;
+            await RefreshAsync(_node?.Details?.Id ?? dependency.ConsumerNodeId, "Dependency removed.");
+        }, reloadsDetails: true);
+    }
 
     private Task SetManualStatusAsync() => RunAsync(async () =>
     {
         if (_node?.Details is not { } detail || !Check(await Api.SetStatusAsync(detail.Id, _manualStatus))) return;
         await RefreshAsync(detail.Id, "Manual status updated.");
-    });
+    }, "status", true);
 
     private Task ClearManualStatusAsync() => RunAsync(async () =>
     {
         if (_node?.Details is not { } detail || !Check(await Api.SetStatusAsync(detail.Id, null))) return;
         await RefreshAsync(detail.Id, "Manual status cleared.");
-    });
+    }, "status", true);
 
     private Task SaveProfileAsync() => RunAsync(async () =>
     {
         if (_node?.Details is not { } detail || _profile is null ||
             !Check(await Api.UpdateProfileAsync(detail.Id, detail.RowVersion, _profile))) return;
         await RefreshAsync(detail.Id, "Profile saved.");
-    });
+    }, "profile", true);
 
     private Task CreateVendorAsync() => RunAsync(async () =>
     {
@@ -370,20 +493,32 @@ public partial class Inventory
         _vendors = vendors.Value!;
         _vendorName = _vendorContactName = _vendorContactEmail = _vendorNotes = "";
         _message = "Vendor created.";
-    });
+    }, "vendor-create");
 
-    private Task LoadVendorAsync() => RunAsync(async () =>
+    private async Task LoadVendorAsync()
     {
-        _vendorDetails = null;
-        if (_selectedVendor is not Guid id) return;
-        var result = await Api.GetVendorDetailsAsync(id);
-        if (id != _selectedVendor || !Check(result) || result.Value is null) return;
-        _vendorDetails = result.Value;
-        _editVendorName = _vendorDetails.Name;
-        _editVendorContactName = _vendorDetails.ContactName ?? "";
-        _editVendorContactEmail = _vendorDetails.ContactEmail ?? "";
-        _editVendorNotes = _vendorDetails.Notes ?? "";
-    });
+        if (_dirtySections.Contains("vendor-edit"))
+        {
+            if (!await ConfirmAsync("Discard the unsaved vendor changes?"))
+            {
+                _selectedVendor = _vendorDetails?.Id;
+                return;
+            }
+            _dirtySections.Remove("vendor-edit");
+        }
+        await RunAsync(async () =>
+        {
+            _vendorDetails = null;
+            if (_selectedVendor is not Guid id) return;
+            var result = await Api.GetVendorDetailsAsync(id);
+            if (id != _selectedVendor || !Check(result) || result.Value is null) return;
+            _vendorDetails = result.Value;
+            _editVendorName = _vendorDetails.Name;
+            _editVendorContactName = _vendorDetails.ContactName ?? "";
+            _editVendorContactEmail = _vendorDetails.ContactEmail ?? "";
+            _editVendorNotes = _vendorDetails.Notes ?? "";
+        });
+    }
 
     private Task SaveVendorAsync() => RunAsync(async () =>
     {
@@ -397,7 +532,7 @@ public partial class Inventory
         if (!Check(updated)) return;
         _vendorDetails = updated.Value;
         _message = "Vendor saved.";
-    });
+    }, "vendor-edit");
 
     private async Task RefreshTaxonomyAsync()
     {
@@ -413,7 +548,7 @@ public partial class Inventory
         await RefreshTaxonomyAsync();
         _presetCode = _presetName = _presetVersion = "";
         if (_error is null) _message = "Taxonomy preset created.";
-    });
+    }, "preset-create");
 
     private Task CreateOptionAsync() => RunAsync(async () =>
     {
@@ -422,7 +557,7 @@ public partial class Inventory
         await RefreshTaxonomyAsync();
         _optionCode = _optionName = "";
         if (_error is null) _message = "Framework option created.";
-    });
+    }, "option-create");
 
     private Task ActivatePresetAsync() => RunAsync(async () =>
     {
@@ -431,14 +566,14 @@ public partial class Inventory
         await RefreshTaxonomyAsync();
         if (_node?.Details is { } detail) await LoadNodeAsync(detail.Id, _loadVersion);
         if (_error is null) _message = "Taxonomy preset activated.";
-    });
+    }, reloadsDetails: true);
 
     private Task SaveTagsAsync() => RunAsync(async () =>
     {
         if (_node?.Details is not { } detail ||
             !Check(await Api.SetTagsAsync(detail.Id, detail.RowVersion, _selectedTags.ToArray()))) return;
         await RefreshAsync(detail.Id, "Framework tags saved.");
-    });
+    }, "tags", true);
 
     private async Task RefreshAsync(Guid id, string message)
     {
@@ -446,6 +581,10 @@ public partial class Inventory
         if (!Check(list)) return;
         _nodes = list.Value!;
         await LoadNodeAsync(id, _loadVersion);
-        if (_error is null) _message = message;
+        if (_error is null)
+        {
+            _dirtySections.Clear();
+            _message = message;
+        }
     }
 }

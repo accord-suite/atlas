@@ -19,6 +19,9 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<List<NodeReferenceResponse>>> ListAsync() =>
         SendAsync<List<NodeReferenceResponse>>(HttpMethod.Get, "api/v1/nodes", null);
 
+    public virtual Task<InventoryApiResponse<List<InventoryListItemResponse>>> ListInventoryAsync() =>
+        SendAsync<List<InventoryListItemResponse>>(HttpMethod.Get, "api/v1/nodes/inventory", null);
+
     public virtual Task<InventoryApiResponse<List<NodeReferenceResponse>>> ListOwnedAsync() =>
         SendAsync<List<NodeReferenceResponse>>(HttpMethod.Get, "api/v1/nodes/mine", null);
 

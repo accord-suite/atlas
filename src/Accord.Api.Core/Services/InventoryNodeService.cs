@@ -57,6 +57,43 @@ public class InventoryNodeService(
         return visibleNodes?.Where(node => ownedNodeIds.Contains(node.Id)).ToArray();
     }
 
+    public virtual async Task<IReadOnlyList<InventoryListItemResponse>?> ListInventoryAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (userId is null) return null;
+        var visible = await authorization.VisibleNodes(principal, userId.Value)
+            .OrderBy(node => node.Name).ThenBy(node => node.Id).ToListAsync(cancellationToken);
+        var ids = visible.Select(node => node.Id).ToArray();
+        var readableIds = visible.Where(node => node.CanRead).Select(node => node.Id).ToArray();
+        var statuses = await db.NodeStatuses.AsNoTracking()
+            .Where(status => status.IsEffective && status.EffectiveTo == null && ids.Contains(status.NodeId))
+            .ToDictionaryAsync(status => status.NodeId, status => status.Status, cancellationToken);
+        var details = await (from node in db.Nodes.AsNoTracking()
+                             join org in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals org.Id
+                             where readableIds.Contains(node.Id)
+                             select new { node.Id, Organization = org.Name, node.Environment, node.LifecycleStage })
+            .ToDictionaryAsync(node => node.Id, cancellationToken);
+        var ownerRows = await (from owner in db.NodeOwners.AsNoTracking()
+                               join user in db.Users.AsNoTracking() on owner.UserId equals user.Id
+                               where readableIds.Contains(owner.NodeId)
+                               orderby user.DisplayName
+                               select new { owner.NodeId, user.DisplayName }).ToListAsync(cancellationToken);
+        var owners = ownerRows.GroupBy(row => row.NodeId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)group.Select(row => row.DisplayName).ToArray());
+        var result = visible.Select(node =>
+        {
+            details.TryGetValue(node.Id, out var detail);
+            return new InventoryListItemResponse(node.Id, node.Name, node.NodeKind.ToString(),
+                statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString(),
+                detail?.Organization, detail?.Environment.ToString(), detail?.LifecycleStage.ToString(),
+                detail is null ? null : owners.GetValueOrDefault(node.Id, []));
+        }).ToArray();
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
     public virtual async Task<IReadOnlyList<OperationalNodeResponse>?> ListOperationalAsync(
         ClaimsPrincipal principal, CancellationToken cancellationToken)
     {

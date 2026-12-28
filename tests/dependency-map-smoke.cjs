@@ -274,7 +274,7 @@ async function main() {
         await page.getByRole("alert").waitFor();
         assert.equal(await nodeTable.count(), 0, "expired access must clear the current page");
         await page.goto("http://127.0.0.1:5187/inventory");
-        await page.getByRole("heading", { name: "Quick register" }).waitFor();
+        await page.getByRole("heading", { name: "Inventory items" }).waitFor();
         assert.deepEqual(pageErrors, []);
         console.log("Dependency map browser smoke checks passed.");
     } finally {
