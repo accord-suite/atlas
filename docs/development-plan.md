@@ -505,6 +505,13 @@ navigation, retry, access expiry and accessibility. The solution build passed.
 An initial test-container commit stalled on a PostgreSQL WAL write; all four
 tests passed on a separate memory-backed disposable database.
 
+Service-desk details now show already-authorized related-incident updates,
+directly affected visible records, and incident impact snapshots separately
+from current status, without presenting affected records as confirmed root
+causes. The solution build and focused browser checks passed, including
+chronological updates, empty states and automated accessibility. Health-check
+responses remain restricted to the existing incident-management roles.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
 metadata is not modeled. Complete
