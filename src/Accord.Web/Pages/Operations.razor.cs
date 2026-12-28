@@ -26,6 +26,7 @@ public partial class Operations
     private readonly HashSet<Guid> _muteBusy = [];
     private readonly HashSet<string> _expandedGraphLayers = [];
     private const int GraphLaneLimit = 6;
+    private string _graphLens = "dependency";
     private OperationalNodeResponse? _selectedService;
     private NodeDetailsResponse? _selectedDetails;
     private string _search = "";
@@ -441,6 +442,23 @@ public partial class Operations
     }
 
     private static string ShortGraphLabel(string value) => value.Length <= 28 ? value : value[..25] + "...";
+
+    private static string RequestFlow(DependencyResponse edge) => edge.RequestDirection switch
+    {
+        0 => "Not recorded",
+        1 => $"{edge.ProviderName} → {edge.ConsumerName}",
+        2 => $"{edge.ConsumerName} → {edge.ProviderName}",
+        3 => $"{edge.ProviderName} ↔ {edge.ConsumerName}",
+        _ => "Not available at your access level"
+    };
+
+    private static string NetworkField(DependencyResponse edge, string? value) =>
+        edge.RequestDirection is null ? "Not available at your access level" : value ?? "Not recorded";
+
+    private static string NetworkPortText(DependencyResponse edge) =>
+        edge.NetworkPort is int port && edge.RequestDirection is 0 or 3
+            ? $"{port} (destination not specified)"
+            : NetworkField(edge, edge.NetworkPort?.ToString());
 
     private static string LayerName(string kind) => kind switch
     {

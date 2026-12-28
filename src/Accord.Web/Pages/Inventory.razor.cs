@@ -263,11 +263,16 @@ public partial class Inventory
 
     private void BeginEditDependency(DependencyResponse dependency)
     {
+        if (dependency.RequestDirection is not short direction)
+        {
+            _error = "Read access to both endpoints is required to edit this dependency.";
+            return;
+        }
         _editingDependency = dependency;
         _editDependencyProvider = dependency.ProviderNodeId;
         _editDependencySeverity = dependency.Severity;
         _editDependencyRelationship = dependency.RelationshipType;
-        _editDependencyDirection = dependency.RequestDirection;
+        _editDependencyDirection = direction;
         _editDependencyNotes = dependency.Notes ?? "";
         _editDependencyProtocol = dependency.NetworkProtocol ?? "";
         _editDependencyPort = dependency.NetworkPort;

@@ -71,7 +71,11 @@ The focused diagram groups direct visible dependencies into business
 capability, business service, application, process, and unclassified
 technology lanes. It limits each lane to six records until expanded and
 provides a text alternative. Dependency-list requests require Read access to
-the selected node and exclude endpoints the caller cannot see.
+the selected node and exclude endpoints the caller cannot see. A Network /
+Request table shows recorded direction, protocol and port only when both
+endpoints are readable; encryption is not currently recorded. Relationship
+editing is unavailable when either endpoint is Reference-only, so hidden
+metadata cannot be overwritten from an incomplete form.
 Operational refresh runs every 30 seconds while visible and resynchronizes
 when the browser tab becomes visible.
 
@@ -97,7 +101,7 @@ academic-calendar conflict source is connected.
 
 This is a development baseline, not completion of every target in the screen
 inventory above. The full campus-wide Cytoscape/Dagre map, six-lane layered
-flow and network/request lens, and governance-attestation links remain
+flow and visual network/request lens, and governance-attestation links remain
 unimplemented. The browser smoke workflow passed against an isolated fresh
 API/Web host with a disposable fictional database. It covers the operational
 route, automated accessibility scan, mobile reflow, demo-triage preservation,

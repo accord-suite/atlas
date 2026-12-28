@@ -90,7 +90,12 @@ public sealed class InventoryAuthorizationTests
         db.AddRange(org, user, group, readable, reference, hidden,
             new GroupMember { GroupId = group.Id, UserId = user.Id },
             new NodeGroupPermission { NodeId = reference.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
-            new DependencyEdge { SourceNodeId = reference.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id },
+            new DependencyEdge
+            {
+                SourceNodeId = reference.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id,
+                RequestDirection = DependencyRequestDirection.TargetToSource,
+                Notes = "Private relationship notes", NetworkProtocol = "HTTPS", NetworkPort = 443
+            },
             new DependencyEdge { SourceNodeId = hidden.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -100,7 +105,21 @@ public sealed class InventoryAuthorizationTests
         Assert.Null(await graph.ListForNodeAsync(principal, reference.Id, default));
         var visible = await graph.ListForNodeAsync(principal, readable.Id, default);
         Assert.NotNull(visible);
-        Assert.Equal(reference.Id, Assert.Single(visible).ProviderNodeId);
+        var sanitized = Assert.Single(visible);
+        Assert.Equal(reference.Id, sanitized.ProviderNodeId);
+        Assert.Null(sanitized.RequestDirection);
+        Assert.Null(sanitized.Notes);
+        Assert.Null(sanitized.NetworkProtocol);
+        Assert.Null(sanitized.NetworkPort);
+        var permission = await db.NodeGroupPermissions.SingleAsync(item => item.NodeId == reference.Id);
+        permission.AccessLevel = NodeAccessLevel.Read;
+        await db.SaveChangesAsync();
+        var readableEdges = await graph.ListForNodeAsync(principal, readable.Id, default);
+        var full = Assert.Single(readableEdges!);
+        Assert.Equal((short)DependencyRequestDirection.TargetToSource, full.RequestDirection);
+        Assert.Equal("Private relationship notes", full.Notes);
+        Assert.Equal("HTTPS", full.NetworkProtocol);
+        Assert.Equal(443, full.NetworkPort);
     }
 
     [Fact]

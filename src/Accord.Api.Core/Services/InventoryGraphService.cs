@@ -30,13 +30,14 @@ public class InventoryGraphService(
         var visible = new List<DependencyResponse>(edges.Count);
         foreach (var edge in edges)
         {
-            if (edge.ProviderNodeId == nodeId ||
-                await authorization.GetAccessAsync(principal, edge.ProviderNodeId, cancellationToken) is not null)
-            {
-                if (edge.ConsumerNodeId == nodeId ||
-                    await authorization.GetAccessAsync(principal, edge.ConsumerNodeId, cancellationToken) is not null)
-                    visible.Add(edge);
-            }
+            var providerAccess = edge.ProviderNodeId == nodeId ? access :
+                await authorization.GetAccessAsync(principal, edge.ProviderNodeId, cancellationToken);
+            var consumerAccess = edge.ConsumerNodeId == nodeId ? access :
+                await authorization.GetAccessAsync(principal, edge.ConsumerNodeId, cancellationToken);
+            if (providerAccess is null || consumerAccess is null) continue;
+            visible.Add(providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read
+                ? edge
+                : edge with { RequestDirection = null, Notes = null, NetworkProtocol = null, NetworkPort = null });
         }
         return visible;
     }

@@ -236,10 +236,10 @@ async function main() {
             severity: 1,
             approvalStatus: index === 0 ? 2 : 1,
             relationshipType: 1,
-            requestDirection: 0,
+            requestDirection: index === 3 ? null : index < 3 ? index + 1 : 0,
             notes: null,
-            networkProtocol: null,
-            networkPort: null,
+            networkProtocol: index === 0 ? "HTTPS" : index === 3 ? "Hidden protocol" : null,
+            networkPort: index === 0 ? 443 : index === 3 ? 1234 : null,
             rowVersion: 1
         }));
         await page.route(`**/api/v1/nodes/${selectedGraphNode}/dependencies`, route => route.fulfill({
@@ -259,6 +259,21 @@ async function main() {
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(graphAccessibility.violations.map(item => item.id), [],
             "layered graph must not have automatically detectable WCAG A/AA violations");
+        await page.getByLabel("Graph lens").selectOption("network");
+        const network = page.getByRole("region", { name: "Network and request flows" });
+        await network.getByText("Visible service 1 → Demo restricted application", { exact: true }).waitFor();
+        await network.getByText("Demo restricted application → Visible service 2", { exact: true }).waitFor();
+        await network.getByText("Visible service 3 ↔ Demo restricted application", { exact: true }).waitFor();
+        await network.getByText("HTTPS", { exact: true }).waitFor();
+        await network.getByText("443", { exact: true }).waitFor();
+        assert.ok(await network.getByText("Not recorded", { exact: true }).count() > 0);
+        assert.ok(await network.getByText("Not available at your access level", { exact: true }).count() > 0);
+        assert.equal(await network.getByText("Hidden protocol", { exact: true }).count(), 0);
+        const networkAccessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(networkAccessibility.violations.map(item => item.id), [],
+            "network/request table must not have automatically detectable WCAG A/AA violations");
+        await page.getByLabel("Graph lens").selectOption("dependency");
         await page.unroute(`**/api/v1/nodes/${selectedGraphNode}/dependencies`);
         await page.route("**/api/v1/nodes/operational", async route => {
             const response = await route.fetch();

@@ -368,6 +368,37 @@ else
             }
             else
             {
+                <label for="graph-lens">Graph lens</label>
+                <select id="graph-lens" @bind="_graphLens">
+                    <option value="dependency">Dependency</option>
+                    <option value="network">Network / Request</option>
+                </select>
+                @if (_graphLens == "network")
+                {
+                    <h3>Visible network and request flows</h3>
+                    <p>Request direction describes traffic, not a reciprocal dependency. Network details require Read access to both endpoints.</p>
+                    <div class="table-container" role="region" aria-label="Network and request flows" tabindex="0">
+                        <table>
+                            <thead><tr><th scope="col">Request direction</th><th scope="col">Protocol</th>
+                                <th scope="col">Destination port</th><th scope="col">Encryption</th>
+                                <th scope="col">Approval</th></tr></thead>
+                            <tbody>
+                                @foreach (var dependency in _dependencies)
+                                {
+                                    <tr>
+                                        <td>@RequestFlow(dependency)</td>
+                                        <td>@NetworkField(dependency, dependency.NetworkProtocol)</td>
+                                        <td>@NetworkPortText(dependency)</td>
+                                        <td>@NetworkField(dependency, null)</td>
+                                        <td>@ApprovalText(dependency.ApprovalStatus)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else
+                {
                 <h3>Dependency flow</h3>
                 <p>Showing direct visible dependencies. Arrows run from provider to consumer; dashed lines indicate soft dependencies or edges awaiting approval.</p>
                 <div class="graph-visual-container" role="region" aria-label="Dependency flow diagram" tabindex="0">
@@ -437,6 +468,7 @@ else
                             (@SeverityText(dependency.Severity); @ApprovalText(dependency.ApprovalStatus))</li>
                     }
                 </ul>
+                }
             }
         }
         else

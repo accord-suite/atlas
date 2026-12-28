@@ -151,7 +151,14 @@
                                 { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
                                 @if (CanWrite(detail) && dependency.ConsumerNodeId == detail.Id)
                                 {
-                                    <button class="secondary" @onclick="() => BeginEditDependency(dependency)" disabled="@_busy">Edit dependency</button>
+                                    @if (dependency.RequestDirection is not null)
+                                    {
+                                        <button class="secondary" @onclick="() => BeginEditDependency(dependency)" disabled="@_busy">Edit dependency</button>
+                                    }
+                                    else
+                                    {
+                                        <span>Editing requires Read access to both endpoints.</span>
+                                    }
                                     <button class="secondary" @onclick="() => RemoveDependencyAsync(dependency)" disabled="@_busy">Remove dependency</button>
                                 }
                                 @if (_editingDependency?.Id == dependency.Id)
