@@ -1,0 +1,109 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+root=$PWD
+
+if [ "${1:-}" = "--inside" ]; then
+    socket_dir=$2
+    api_log=$3
+    ip link set lo up
+    export ASPNETCORE_ENVIRONMENT=Development
+    export ConnectionStrings__Demo="Host=$socket_dir;Port=5432;Database=accord_ui_spec;Username=accord_test"
+    export ConnectionStrings__Inventory="$ConnectionStrings__Demo"
+
+    dotnet src/Accord.Api/bin/Debug/net10.0/Accord.Api.dll > "$api_log" 2>&1 &
+    api_pid=$!
+    cleanup_api() {
+        if kill -0 "$api_pid" 2>/dev/null; then
+            kill "$api_pid"
+        fi
+        wait "$api_pid" 2>/dev/null || true
+    }
+    trap cleanup_api EXIT
+
+    ready=false
+    for attempt in $(seq 1 60); do
+        if curl -fsS http://127.0.0.1:5187/health/ready >/dev/null 2>&1 &&
+           curl -fsS http://127.0.0.1:5187/operationsUtils.js >/dev/null 2>&1; then
+            ready=true
+            break
+        fi
+        if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+        sleep 1
+    done
+    if [ "$ready" != true ]; then
+        echo "Isolated API did not become ready:" >&2
+        cat "$api_log" >&2
+        exit 1
+    fi
+    node tests/inventory-ui-smoke.cjs
+    exit
+fi
+
+if [ "$#" -ne 0 ]; then
+    echo "Usage: $0" >&2
+    exit 2
+fi
+if ! docker image inspect postgres:16 >/dev/null; then
+    echo "Cannot inspect postgres:16; ensure Docker is available and the image is present locally." >&2
+    exit 1
+fi
+
+temp_dir=$(mktemp -d /tmp/accord-ui-smoke.XXXXXX)
+socket_dir="$temp_dir/socket"
+container_id=
+cleanup() {
+    result=$?
+    trap - EXIT
+    if [ -n "$container_id" ]; then
+        if ! docker stop --time 10 "$container_id" >/dev/null ||
+           ! docker rm --volumes "$container_id" >/dev/null; then
+            echo "Could not remove test container $container_id; temporary files remain at $temp_dir." >&2
+            exit 1
+        fi
+    fi
+    if ! rm -f "$socket_dir/.s.PGSQL.5432" "$socket_dir/.s.PGSQL.5432.lock"; then
+        echo "Cleaning up test-owned PostgreSQL socket files using Docker." >&2
+        docker run --rm --network none --pull never --user 0:0 \
+            --mount "type=bind,src=$socket_dir,dst=/socket" --entrypoint rm postgres:16 \
+            -f /socket/.s.PGSQL.5432 /socket/.s.PGSQL.5432.lock
+    fi
+    rm -f "$temp_dir/api.log"
+    rmdir "$socket_dir" "$temp_dir"
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$socket_dir"
+# The container user needs socket access; the enclosing mktemp directory is private.
+chmod 777 "$socket_dir"
+
+container_id=$(docker run -d --network none --pull never \
+    --mount "type=bind,src=$socket_dir,dst=/var/run/postgresql" \
+    -e POSTGRES_USER=accord_test -e POSTGRES_DB=accord_ui_spec \
+    -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16 \
+    -c listen_addresses= -c unix_socket_directories=/var/run/postgresql)
+
+ready=false
+for attempt in $(seq 1 60); do
+    if docker exec "$container_id" pg_isready -U accord_test -d accord_ui_spec >/dev/null 2>&1; then
+        ready=true
+        break
+    fi
+    sleep 1
+done
+if [ "$ready" != true ]; then
+    echo "Test PostgreSQL container did not become ready:" >&2
+    docker logs "$container_id" >&2
+    exit 1
+fi
+docker exec --user 0:0 "$container_id" chmod 777 /var/run/postgresql
+
+for file in db-init/0*.sql tests/fixtures/inventory-personas.sql tests/fixtures/inventory-display.sql; do
+    docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 < "$file"
+done
+
+dotnet build Accord.sln --no-restore -p:EnableSourceControlManagerQueries=false
+unshare --user --map-root-user --net sh "$root/tests/run-inventory-container-smoke.sh" --inside "$socket_dir" "$temp_dir/api.log"

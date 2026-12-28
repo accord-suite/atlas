@@ -121,6 +121,16 @@ which adds fictional taxonomy examples rather than official framework values,
 then run `node tests\inventory-ui-smoke.cjs` with the application running and
 the browser dependencies described above.
 
+On Linux, `tests/run-inventory-container-smoke.sh` runs this workflow against
+a disposable PostgreSQL 16 Docker container and an API in a separate network
+namespace. It requires the local `postgres:16` image, Docker, `unshare`, `ip`,
+`curl`, restored .NET dependencies, and the browser dependencies above. The
+container has no network access or published port; its test data and anonymous
+volume are removed afterward. User namespaces must be enabled. Set
+`ACCORD_BROWSER_PATH` or `ACCORD_BROWSER_CHANNEL` as needed for the browser;
+some Chromium installations require a wrapper configured for the isolated
+namespace. Use fictional data only.
+
 The authenticated `api/v1/nodes` endpoints return sanitized reference stubs
 or authorized details, create and edit nodes, retire nodes, change visibility,
 manage group grants, dependency relationships, and manual status sources.
