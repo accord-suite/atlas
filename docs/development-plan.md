@@ -384,12 +384,26 @@ against an isolated fresh API/Web host and disposable fictional database,
 including accessibility automation, mobile reflow, API error recovery,
 visibility resynchronization, polling, and CSV initiation.
 
-**Remaining gates:** Task 8 is not complete. Dedicated `/catalogue`,
-`/integrations`, and `/outages/calendar` routes; governance-attestation links;
-the full campus-wide Cytoscape/Dagre map; and the complete six-lane flow and
-network/request lens remain outstanding. Complete manual accessibility review
-and the remaining representative-persona workflow verification before closing
-this task.
+A subsequent UI slice added a responsive Fluent header and shared navigation,
+non-color status badges, and initial `/catalogue` and `/integrations` views.
+The directories use authorized operational records, search, selected
+permitted profiles, visible-tab polling, and clear retained details on
+authorization expiry. Operational freshness now records the last fully
+successful refresh. The navigation takes visual direction from the supplied
+dark workspace reference; the full dark theme remains subject to contrast and
+forced-colors review. The isolated browser workflow passed with additional
+status-label, directory authorization, navigation-focus, and automated
+accessibility checks. The solution build passed with zero warnings and errors
+using `-p:EnableSourceControlManagerQueries=false`: the SDK's SourceLink task
+rejects this checkout's SHA-256 Git revision when that option is omitted.
+
+**Remaining gates:** Task 8 is not complete. The dedicated directories still
+need their full specified columns, filters, sorting, and profile presentation;
+the dedicated `/outages/calendar` route, governance-attestation links, full
+campus-wide Cytoscape/Dagre map, complete six-lane flow, and network/request
+lens remain outstanding. Complete manual accessibility review and the
+remaining representative-persona workflow verification before closing this
+task.
 
 ### 9. Production identity and integration boundary
 
