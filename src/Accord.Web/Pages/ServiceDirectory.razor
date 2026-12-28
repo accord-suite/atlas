@@ -27,9 +27,27 @@ else if (_lastUpdated is not null)
         <h2 id="directory-heading">Visible @Title</h2>
         <label for="directory-search">Search by name, status, or authorized alias</label>
         <input id="directory-search" type="search" @bind="_search" @bind:event="oninput" />
+        <label for="directory-status">Filter by effective status</label>
+        <select id="directory-status" @bind="_statusFilter">
+            <option value="">All statuses</option>
+            <option value="Operational">Operational</option>
+            <option value="Degraded">Degraded</option>
+            <option value="Outage">Outage</option>
+            <option value="Unknown">Unknown</option>
+        </select>
+        <label for="directory-sort">Sort by</label>
+        <select id="directory-sort" @bind="_sort">
+            <option value="name">Name</option>
+            <option value="status">Effective status</option>
+        </select>
+        <label for="directory-order">Sort order</label>
+        <select id="directory-order" @bind="_sortOrder">
+            <option value="ascending">Ascending</option>
+            <option value="descending">Descending</option>
+        </select>
         @if (FilteredItems.Count == 0)
         {
-            <p>@(_search.Length == 0 ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the search.")</p>
+            <p>@(_search.Length == 0 && _statusFilter.Length == 0 ? $"No visible {Title.ToLowerInvariant()} records were found." : "No visible records match the current filters.")</p>
         }
         else
         {
@@ -102,6 +120,9 @@ else if (_lastUpdated is not null)
     private OperationalNodeResponse? _selected;
     private NodeDetailsResponse? _details;
     private string _search = "";
+    private string _statusFilter = "";
+    private string _sort = "name";
+    private string _sortOrder = "ascending";
     private string? _error, _detailError;
     private bool _loading, _detailLoading, _hidden, _disposed;
     private long _selectionVersion;
@@ -114,12 +135,24 @@ else if (_lastUpdated is not null)
     private bool IsCatalogue => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/')
         .Equals("catalogue", StringComparison.OrdinalIgnoreCase);
     private string Title => IsCatalogue ? "Application catalogue" : "Integrations";
-    private List<OperationalNodeResponse> FilteredItems => _items
-        .Where(item => item.NodeKind == (IsCatalogue ? "UserApplication" : "AutomatedProcess") &&
+    private List<OperationalNodeResponse> FilteredItems
+    {
+        get
+        {
+            var filtered = _items.Where(item => item.NodeKind == (IsCatalogue ? "UserApplication" : "AutomatedProcess") &&
+            (_statusFilter.Length == 0 || AccordStatus.LabelForStatus(item.EffectiveStatus) == _statusFilter) &&
             (item.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
              (item.EffectiveStatus?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
-             (item.Aliases?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)))
-        .OrderBy(item => item.Name).ToList();
+             AccordStatus.LabelForStatus(item.EffectiveStatus).Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             (item.Aliases?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)));
+            return (_sort == "status"
+                ? (_sortOrder == "descending"
+                    ? filtered.OrderByDescending(item => AccordStatus.LabelForStatus(item.EffectiveStatus)).ThenBy(item => item.Name)
+                    : filtered.OrderBy(item => AccordStatus.LabelForStatus(item.EffectiveStatus)).ThenBy(item => item.Name))
+                : (_sortOrder == "descending" ? filtered.OrderByDescending(item => item.Name) : filtered.OrderBy(item => item.Name)))
+                .ThenBy(item => item.Id).ToList();
+        }
+    }
 
     protected override Task OnInitializedAsync() => RefreshAsync();
 
@@ -131,6 +164,9 @@ else if (_lastUpdated is not null)
         _detailError = null;
         _detailLoading = false;
         _search = "";
+        _statusFilter = "";
+        _sort = "name";
+        _sortOrder = "ascending";
     }
 
     protected override Task OnAfterRenderAsync(bool firstRender)

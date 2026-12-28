@@ -76,10 +76,11 @@ direction from the supplied example; the full dark theme and layered explorer
 remain future work, subject to the theme and accessibility checks in the
 technical specifications. Dedicated `/catalogue` and
 `/integrations` views list visible records, support name/status/authorized
-alias search and display permitted profiles on selection. They refresh every
-30 seconds while visible and on visibility restoration. These are initial
-views: the full specified columns, filters, sorting, and profile presentation
-remain to be completed.
+alias search, effective-status filtering, name/status sorting, and display
+permitted profiles on selection. They refresh every 30 seconds while visible
+and on visibility restoration. These are initial views: the full specified
+columns, profile-specific filters, and profile presentation remain to be
+completed.
 
 The dedicated `/outages/calendar` view shows authorized events in a monthly
 grid and chronological list, with local time-zone information and visible-tab

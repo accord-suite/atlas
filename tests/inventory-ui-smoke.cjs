@@ -98,6 +98,22 @@ async function main() {
             await row.waitFor();
             assert.match(await row.innerText(), new RegExp(`\\b${label}\\b`));
         }
+        await page.getByLabel("Search by name, status, or authorized alias").fill("operational");
+        assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1,
+            "search should match the displayed Operational label");
+        await page.getByLabel("Filter by effective status").selectOption("Outage");
+        await page.getByText("No visible records match the current filters.").waitFor();
+        await page.getByLabel("Filter by effective status").selectOption("");
+        await page.getByLabel("Search by name, status, or authorized alias").fill("");
+        await page.getByLabel("Filter by effective status").selectOption("Unknown");
+        assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1);
+        await page.getByRole("row").filter({ hasText: "Status example 4" }).waitFor();
+        await page.getByLabel("Filter by effective status").selectOption("");
+        await page.getByLabel("Sort by").selectOption("status");
+        await page.getByLabel("Sort order").selectOption("descending");
+        await page.waitForFunction(() =>
+            document.querySelector('[aria-label="Application catalogue results"] tbody tr')?.textContent.includes("Status example 4"),
+            null, { timeout: 5000 });
         await page.unroute("**/api/v1/nodes/operational");
         await page.goto("http://127.0.0.1:5187/integrations");
         await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();

@@ -13,7 +13,9 @@
         _ => "unknown"
     };
 
-    private string Label => Status switch
+    private string Label => LabelForStatus(Status);
+
+    public static string LabelForStatus(string? status) => status switch
     {
         "Healthy" => "Operational",
         "Degraded" => "Degraded",
