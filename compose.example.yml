@@ -7,24 +7,6 @@ services:
       POSTGRES_PASSWORD: accord_demo_only
     volumes:
       - accord_db:/var/lib/postgresql/data
-      - type: bind
-        source: ./db-init
-        target: /opt/accord/db-init
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./tests/fixtures/inventory-personas.sql
-        target: /opt/accord/inventory-personas.sql
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./containers/init-demo.sh
-        target: /docker-entrypoint-initdb.d/001-accord-demo.sh
-        read_only: true
-        bind:
-          create_host_path: false
     healthcheck:
       # The PostgreSQL image's temporary initialization server accepts only Unix sockets.
       test:
@@ -38,8 +20,20 @@ services:
     networks:
       - demo
 
+  initialize:
+    image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-feature-initial}
+    environment:
+      ConnectionStrings__Demo: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
+      ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
+      DemoBootstrap__Run: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - demo
+
   api:
-    image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-main}
+    image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-feature-initial}
     environment:
       ConnectionStrings__Demo: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
       ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
@@ -50,14 +44,14 @@ services:
     volumes:
       - accord_public_status:/var/lib/accord/public-status
     depends_on:
-      db:
-        condition: service_healthy
+      initialize:
+        condition: service_completed_successfully
     networks:
       - demo
       - access
 
   web:
-    image: ${ACCORD_WEB_IMAGE:-thestamp/accord-web:latest-main}
+    image: ${ACCORD_WEB_IMAGE:-thestamp/accord-web:latest-feature-initial}
     network_mode: service:api
     depends_on:
       api:
@@ -78,7 +72,7 @@ services:
       - access
 
   worker:
-    image: ${ACCORD_WORKER_IMAGE:-thestamp/accord-worker:latest-main}
+    image: ${ACCORD_WORKER_IMAGE:-thestamp/accord-worker:latest-feature-initial}
     network_mode: service:mailpit
     environment:
       ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
@@ -91,8 +85,8 @@ services:
     volumes:
       - accord_public_status:/var/lib/accord/public-status
     depends_on:
-      db:
-        condition: service_healthy
+      initialize:
+        condition: service_completed_successfully
       mailpit:
         condition: service_healthy
 

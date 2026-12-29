@@ -1,3 +1,4 @@
+using Accord.Infrastructure;
 using Accord.Infrastructure.Inventory;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -43,8 +44,15 @@ public class InventoryMigrationService(
                 var status = await InventorySchemaCoordinator.ReadStatusAsync(connection, cancellationToken);
                 if (status.State == InventorySchemaState.Incompatible) return InventoryUpdateResult.Incompatible;
                 if (status.State == InventorySchemaState.Current) return InventoryUpdateResult.Success;
-                logger.LogWarning("Demo administrator {Actor} started {Count} inventory migrations after attesting to a backup.",
+                logger.LogWarning("Demo administrator {Actor} started {Count} database migrations after attesting to a backup.",
                     actor, status.PendingMigrations.Count);
+                if (await InventorySchemaCoordinator.HasDemoMigrationHistoryAsync(connection, cancellationToken))
+                {
+                    var demoOptions = new DbContextOptionsBuilder<DemoDbContext>()
+                        .UseNpgsql(connection, builder => builder.MigrationsHistoryTable("__EFDemoMigrationsHistory")).Options;
+                    await using var demo = new DemoDbContext(demoOptions);
+                    await demo.Database.MigrateAsync(cancellationToken);
+                }
                 var options = new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(connection).Options;
                 await using var db = new InventoryDbContext(options);
                 await db.Database.MigrateAsync(cancellationToken);

@@ -41,6 +41,7 @@ builder.Services.AddScoped<DemoStatusService>();
 builder.Services.AddScoped<DemoGraphService>();
 builder.Services.AddScoped<DemoIncidentService>();
 builder.Services.AddScoped<DemoSessionService>();
+builder.Services.AddScoped<DemoDatabaseInitializer>();
 builder.Services.AddScoped<NodeAuthorizationService>();
 builder.Services.AddScoped<InventoryAuditService>();
 builder.Services.AddScoped<InventoryProfileService>();
@@ -82,6 +83,16 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+if (builder.Configuration.GetValue<bool>("DemoBootstrap:Run"))
+{
+    if (!string.Equals(connectionString, inventoryConnectionString, StringComparison.Ordinal))
+        throw new InvalidOperationException("Demo initialization requires the same demo and inventory database connection.");
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<DemoDatabaseInitializer>()
+        .InitializeEmptyDatabaseAsync(connectionString, CancellationToken.None);
+    return;
+}
 
 // Reject DNS rebinding and non-loopback clients even if hosting configuration changes.
 app.Use(async (context, next) =>

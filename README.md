@@ -10,9 +10,8 @@ of remaining work and release prerequisites.
 
 ## Run the Docker demo
 
-With Docker Compose installed, run the [example stack](compose.example.yml)
-from a complete repository checkout, not a standalone copy of the Compose
-file. The database initialization scripts and persona fixture are required:
+With Docker Compose installed, download the [example stack](compose.example.yml)
+and run it from its directory. No repository checkout or local .NET SDK is required:
 
 ```bash
 docker compose -f compose.example.yml up -d
@@ -20,9 +19,10 @@ docker compose -f compose.example.yml up -d
 
 Open [Accord](http://127.0.0.1:5187) and [Mailpit](http://127.0.0.1:8025).
 The stack uses `thestamp/accord-api`, `thestamp/accord-web`, and
-`thestamp/accord-worker` with the `latest-main` tag, plus PostgreSQL and
+`thestamp/accord-worker` with the `latest-feature-initial` tag, plus PostgreSQL and
 Mailpit. Those application images must first have been published to Docker Hub.
-On the first start, it initializes the database with fictional demo personas;
+On the first start, an initialization container applies EF migrations and
+initializes an empty database with fictional demo personas;
 the demo administrator owns the internal example application and has an
 `@example.test` address for notification testing. Mailpit captures mail rather
 than delivering it externally.
@@ -30,16 +30,15 @@ than delivering it externally.
 **Use fictional data only.** This example has a publicly known database
 password, demo persona impersonation, and a privileged demo migration
 connection. It is not production-ready. Database and public-status data use
-named volumes; initialization scripts run only when the database volume is
-first created. Back up existing data and follow the
+named volumes. Automatic initialization only runs when the database schema is
+empty; existing databases are never automatically migrated or reseeded.
+Back up existing data and follow the
 [upgrade instructions](docs/inventory-database-operations.md) when updating
-images. The Compose file uses initialization scripts from this checkout.
-If database initialization fails, inspect the first error in
-`docker compose -f compose.example.yml logs db`. PostgreSQL runs initialization
-scripts only for an empty volume; restarting will not finish an interrupted initialization.
-Restore a verified backup, or recreate the database volume only after
-confirming its contents are disposable. The database health check indicates
-PostgreSQL availability; check `/health/ready` for application schema readiness.
+images. If initialization fails, inspect
+`docker compose -f compose.example.yml logs initialize db`. Restore a verified
+backup, or recreate the database volume only after confirming its contents are
+disposable. The database health check indicates PostgreSQL availability;
+check `/health/ready` for application schema readiness.
 
 ## Run
 

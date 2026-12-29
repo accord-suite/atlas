@@ -83,8 +83,8 @@ history table may exist even when the migration itself was rolled back.
 
 ### Development-only update page
 
-The loopback-only demo checks the inventory EF migration history before
-serving normal API operations. If an update is needed, the browser shows an
+The loopback-only demo checks the inventory EF migration history, and the demo
+EF history when present, before serving normal API operations. If an update is needed, the browser shows an
 update screen and the worker pauses. A user can select the demo SystemAdmin
 persona, attest that a backup was performed, and run pending migrations from
 that screen. The checkbox records an attestation; it does not create or verify
@@ -100,8 +100,13 @@ Keep the migration credential in an approved secret store, not source control.
 It must connect to the same database, server and effective search path as
 `ConnectionStrings__Inventory`. Prefer a separately privileged migration role;
 the normal API and worker accounts should not have DDL privileges but must
-be able to read `__EFMigrationsHistory`. The demo host does not start
-migrations automatically. The maintenance lock requires
+be able to read `__EFMigrationsHistory` and, when present,
+`__EFDemoMigrationsHistory`. The demo host does not start migrations
+automatically. The standalone Compose initialization job applies both sets of
+migrations only to an empty schema. Legacy databases created with the demo SQL
+scripts have no demo EF history and continue to use their existing demo-schema
+upgrade procedure; the update page does not automatically baseline them.
+The maintenance lock requires
 direct PostgreSQL connections or session-mode pooling; transaction-mode
 connection proxies do not preserve the required session locks.
 
