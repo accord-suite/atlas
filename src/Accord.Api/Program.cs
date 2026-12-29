@@ -7,6 +7,7 @@ using Accord.Infrastructure.Inventory;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 if (!string.IsNullOrWhiteSpace(builder.Configuration["PublicStatus:OutputDirectory"]))
@@ -25,10 +26,15 @@ if (!builder.Environment.IsDevelopment())
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 5187));
 var connectionString = builder.Configuration.GetConnectionString("Demo")
     ?? throw new InvalidOperationException("Set ConnectionStrings__Demo to a dedicated PostgreSQL demo database.");
+var inventoryConnectionString = builder.Configuration.GetConnectionString("Inventory")
+    ?? throw new InvalidOperationException("Set ConnectionStrings__Inventory to an initialized inventory database.");
 builder.Services.AddDbContext<DemoDbContext>(options => options.UseNpgsql(connectionString));
-builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(
-    builder.Configuration.GetConnectionString("Inventory")
-    ?? throw new InvalidOperationException("Set ConnectionStrings__Inventory to an initialized inventory database.")));
+builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(inventoryConnectionString));
+builder.Services.AddSingleton(new InventorySchemaCoordinator(inventoryConnectionString));
+builder.Services.AddSingleton(sp => new InventoryMigrationService(inventoryConnectionString,
+    builder.Configuration.GetConnectionString("InventoryMigration"),
+    builder.Configuration.GetValue<bool>("DatabaseUpdates:Enabled"),
+    sp.GetRequiredService<ILogger<InventoryMigrationService>>()));
 builder.Services.AddScoped<DemoAuthorization>();
 builder.Services.AddScoped<DemoMutationLock>();
 builder.Services.AddScoped<DemoStatusService>();
@@ -52,7 +58,9 @@ builder.Services.AddControllers(options =>
     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
     options.ModelBinderProviders.Insert(0, new DemoJsonBodyBinderProvider());
 });
-builder.Services.AddHealthChecks().AddCheck<DemoReadinessCheck>("demo-database", tags: ["ready"]);
+builder.Services.AddHealthChecks()
+    .AddCheck<DemoReadinessCheck>("demo-database", tags: ["ready"])
+    .AddCheck<InventorySchemaReadinessCheck>("inventory-schema", tags: ["ready"]);
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -99,6 +107,45 @@ app.UseBlazorFrameworkFiles();
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path;
+    if (!path.StartsWithSegments("/api") ||
+        path.Equals("/api/demo/personas") || path.Equals("/api/demo/session") ||
+        path.Equals("/api/demo/sign-out") || path.StartsWithSegments("/api/system/update"))
+    {
+        await next();
+        return;
+    }
+
+    InventorySchemaLease? lease;
+    try
+    {
+        var schemas = context.RequestServices.GetRequiredService<InventorySchemaCoordinator>();
+        (_, lease) = await schemas.TryEnterAsync(context.RequestAborted);
+    }
+    catch (NpgsqlException exception)
+    {
+        app.Logger.LogError(exception, "Inventory schema check failed.");
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new { detail = "Inventory database is unavailable." });
+        return;
+    }
+    catch (TimeoutException exception)
+    {
+        app.Logger.LogError(exception, "Inventory schema check timed out.");
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new { detail = "Inventory database is unavailable." });
+        return;
+    }
+    if (lease is null)
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new { detail = "Accord is being updated. Contact your administrator." });
+        return;
+    }
+    await using (lease) await next();
+});
 app.UseAuthorization();
 app.MapStaticAssets();
 

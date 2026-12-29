@@ -9,13 +9,20 @@ if [ "${1:-}" = "--inside" ]; then
     api_log=$3
     test_script=$4
     case "$test_script" in
-        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs|tests/ui-smoke.cjs) ;;
+        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs|tests/ui-smoke.cjs|tests/inventory-update-smoke.cjs) ;;
         *) echo "Invalid browser test script." >&2; exit 2 ;;
     esac
     ip link set lo up
     export ASPNETCORE_ENVIRONMENT=Development
     export ConnectionStrings__Demo="Host=$socket_dir;Port=5432;Database=accord_ui_spec;Username=accord_test"
     export ConnectionStrings__Inventory="$ConnectionStrings__Demo"
+    readiness_path=/health/ready
+    if [ "$test_script" = tests/inventory-update-smoke.cjs ]; then
+        export ConnectionStrings__InventoryMigration="$ConnectionStrings__Inventory"
+        export DatabaseUpdates__Enabled=true
+        export ACCORD_TEST_SOCKET="$socket_dir"
+        readiness_path=/health/live
+    fi
 
     dotnet src/Accord.Api/bin/Debug/net10.0/Accord.Api.dll > "$api_log" 2>&1 &
     api_pid=$!
@@ -29,7 +36,7 @@ if [ "${1:-}" = "--inside" ]; then
 
     ready=false
     for attempt in $(seq 1 60); do
-        if curl -fsS http://127.0.0.1:5187/health/ready >/dev/null 2>&1 &&
+        if curl -fsS "http://127.0.0.1:5187$readiness_path" >/dev/null 2>&1 &&
            curl -fsS http://127.0.0.1:5187/operationsUtils.js >/dev/null 2>&1; then
             ready=true
             break
@@ -49,9 +56,10 @@ fi
 case "${1:-}" in
     "") test_script=tests/inventory-ui-smoke.cjs ;;
     --dependency-map) test_script=tests/dependency-map-smoke.cjs ;;
-    *) echo "Usage: $0 [--dependency-map]" >&2; exit 2 ;;
+    --update) test_script=tests/inventory-update-smoke.cjs ;;
+    *) echo "Usage: $0 [--dependency-map|--update]" >&2; exit 2 ;;
 esac
-if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map]" >&2; exit 2; fi
+if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map|--update]" >&2; exit 2; fi
 if ! docker image inspect postgres:16 >/dev/null; then
     echo "Cannot inspect postgres:16; ensure Docker is available and the image is present locally." >&2
     exit 1
@@ -118,9 +126,15 @@ if [ "$ready" != true ]; then
 fi
 docker exec --user 0:0 "$container_id" chmod 777 /var/run/postgresql
 
-for file in db-init/0*.sql tests/fixtures/inventory-personas.sql tests/fixtures/inventory-display.sql; do
-    docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 < "$file"
-done
+if [ "$test_script" = tests/inventory-update-smoke.cjs ]; then
+    for file in db-init/00[1-9]-*.sql db-init/01[0-7]-*.sql tests/fixtures/inventory-personas.sql; do
+        docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 < "$file"
+    done
+else
+    for file in db-init/0*.sql tests/fixtures/inventory-personas.sql tests/fixtures/inventory-display.sql; do
+        docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 < "$file"
+    done
+fi
 
 dotnet build Accord.sln --no-restore -p:EnableSourceControlManagerQueries=false
 unshare --user --map-root-user --net sh "$root/tests/run-inventory-container-smoke.sh" --inside "$socket_dir" "$temp_dir/api.log" "$test_script"

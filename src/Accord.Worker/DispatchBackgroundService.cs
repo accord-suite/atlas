@@ -1,3 +1,4 @@
+using Accord.Api.Core.Services;
 using Accord.Worker.PublicStatus;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -8,6 +9,7 @@ namespace Accord.Worker;
 
 public sealed class DispatchBackgroundService(
     IServiceScopeFactory scopeFactory,
+    InventorySchemaCoordinator schemas,
     IOptions<DispatchWorkerOptions> options,
     ILogger<DispatchBackgroundService> logger) : BackgroundService
 {
@@ -18,37 +20,48 @@ public sealed class DispatchBackgroundService(
         {
             try
             {
-                using var scope = scopeFactory.CreateScope();
-                var queue = scope.ServiceProvider.GetRequiredService<DispatchQueue>();
-                if (!initialStatusRefreshQueued)
+                var (status, lease) = await schemas.TryEnterAsync(stoppingToken);
+                if (lease is null)
                 {
-                    await queue.QueuePublicStatusRefreshAsync(stoppingToken);
-                    initialStatusRefreshQueued = true;
+                    logger.LogWarning("Dispatch is paused because inventory schema state is {State}.", status.State);
+                    await Task.Delay(TimeSpan.FromSeconds(options.Value.PollIntervalSeconds), stoppingToken);
+                    continue;
                 }
-                var records = await queue.ClaimBatchAsync(
-                    options.Value.BatchSize, stoppingToken, options.Value.MaxAttempts);
-                foreach (var record in records)
+                var count = 0;
+                await using (lease)
                 {
-                    try
+                    using var scope = scopeFactory.CreateScope();
+                    var queue = scope.ServiceProvider.GetRequiredService<DispatchQueue>();
+                    if (!initialStatusRefreshQueued)
                     {
-                        using var recordScope = scopeFactory.CreateScope();
-                        var processor = recordScope.ServiceProvider.GetRequiredService<DispatchRecordProcessor>();
-                        await processor.ProcessAsync(record, stoppingToken);
-                        await queue.CompleteAsync(record.Id, stoppingToken);
+                        await queue.QueuePublicStatusRefreshAsync(stoppingToken);
+                        initialStatusRefreshQueued = true;
                     }
-                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    var records = await queue.ClaimBatchAsync(
+                        options.Value.BatchSize, stoppingToken, options.Value.MaxAttempts);
+                    count = records.Count;
+                    foreach (var record in records)
                     {
-                        throw;
-                    }
-                    catch (Exception exception)
-                    {
-                        logger.LogError(exception, "Dispatch record {DispatchRecordId} failed on attempt {AttemptCount}.",
-                            record.Id, record.AttemptCount);
-                        await queue.FailAsync(record, exception, options.Value, stoppingToken);
+                        try
+                        {
+                            using var recordScope = scopeFactory.CreateScope();
+                            var processor = recordScope.ServiceProvider.GetRequiredService<DispatchRecordProcessor>();
+                            await processor.ProcessAsync(record, stoppingToken);
+                            await queue.CompleteAsync(record.Id, stoppingToken);
+                        }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                        {
+                            throw;
+                        }
+                        catch (Exception exception)
+                        {
+                            logger.LogError(exception, "Dispatch record {DispatchRecordId} failed on attempt {AttemptCount}.",
+                                record.Id, record.AttemptCount);
+                            await queue.FailAsync(record, exception, options.Value, stoppingToken);
+                        }
                     }
                 }
-
-                if (records.Count == 0)
+                if (count == 0)
                     await Task.Delay(TimeSpan.FromSeconds(options.Value.PollIntervalSeconds), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

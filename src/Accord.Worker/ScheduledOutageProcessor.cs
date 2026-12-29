@@ -8,6 +8,7 @@ namespace Accord.Worker;
 
 public sealed class ScheduledOutageBackgroundService(
     IServiceScopeFactory scopeFactory,
+    InventorySchemaCoordinator schemas,
     IOptions<ScheduledOutageOptions> options,
     ILogger<ScheduledOutageBackgroundService> logger) : BackgroundService
 {
@@ -17,10 +18,19 @@ public sealed class ScheduledOutageBackgroundService(
         {
             try
             {
-                using var scope = scopeFactory.CreateScope();
-                var incidents = scope.ServiceProvider.GetRequiredService<InventoryIncidentService>();
-                await incidents.ProcessScheduledOutagesAsync(
-                    options.Value.WorkerActorUserId, stoppingToken);
+                var (status, lease) = await schemas.TryEnterAsync(stoppingToken);
+                if (lease is null)
+                    logger.LogWarning("Scheduled outages are paused because inventory schema state is {State}.", status.State);
+                else
+                {
+                    await using (lease)
+                    {
+                        using var scope = scopeFactory.CreateScope();
+                        var incidents = scope.ServiceProvider.GetRequiredService<InventoryIncidentService>();
+                        await incidents.ProcessScheduledOutagesAsync(
+                            options.Value.WorkerActorUserId, stoppingToken);
+                    }
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

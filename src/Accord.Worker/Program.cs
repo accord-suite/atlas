@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 var builder = Host.CreateApplicationBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Inventory")
     ?? throw new InvalidOperationException("Set ConnectionStrings__Inventory to an initialized inventory database.");
+builder.Services.AddSingleton(new InventorySchemaCoordinator(connectionString));
 var publicStatusOutputDirectory = PublicStatusOutputOptions.ResolveOutputDirectory(
     builder.Configuration["PublicStatus:OutputDirectory"], builder.Environment.ContentRootPath);
 builder.Services.AddDbContextFactory<InventoryDbContext>(options => options.UseNpgsql(connectionString));

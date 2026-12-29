@@ -30,8 +30,8 @@ constraints. The runtime account must not run schema changes.
    approved connection and credential handling. For an existing inventory
    database, apply the missing scripts after `006`; take a backup first.
 4. Confirm the migration history and application readiness before allowing
-   writes. The demo readiness endpoint checks only the demo schema and does
-   not validate this separate inventory schema.
+   writes. The readiness endpoint checks the demo schema and the inventory
+   migration history; it does not verify every inventory table or record.
 
    Before applying `018`, resolve duplicate names among all non-deleted nodes,
    including retired records. Name comparison uses PostgreSQL `lower(btrim(name))`
@@ -80,6 +80,46 @@ constraints. The runtime account must not run schema changes.
 The schema creation statements run transactionally. If an upgrade fails,
 investigate the error and correct the cause before retrying; the migration
 history table may exist even when the migration itself was rolled back.
+
+### Development-only update page
+
+The loopback-only demo checks the inventory EF migration history before
+serving normal API operations. If an update is needed, the browser shows an
+update screen and the worker pauses. A user can select the demo SystemAdmin
+persona, attest that a backup was performed, and run pending migrations from
+that screen. The checkbox records an attestation; it does not create or verify
+a backup. The update feature is disabled unless both of these settings are
+provided to the API:
+
+```text
+DatabaseUpdates__Enabled=true
+ConnectionStrings__InventoryMigration=<privileged PostgreSQL connection string>
+```
+
+Keep the migration credential in an approved secret store, not source control.
+It must connect to the same database, server and effective search path as
+`ConnectionStrings__Inventory`. Prefer a separately privileged migration role;
+the normal API and worker accounts should not have DDL privileges but must
+be able to read `__EFMigrationsHistory`. The demo host does not start
+migrations automatically. The maintenance lock requires
+direct PostgreSQL connections or session-mode pooling; transaction-mode
+connection proxies do not preserve the required session locks.
+
+**Demo personas are not authentication.** Anyone with local access can select
+SystemAdmin and trigger the update while it is enabled. Enable it only in an
+isolated development environment containing fictional data; disable it after
+the update. It is not a production feature or a replacement for real identity
+and authorization.
+
+Before upgrading, take and verify a backup and perform the `018` and `019`
+preflight checks above. Stop older Accord instances and any external database
+writers: only the updated API and worker participate in the maintenance lock.
+The update waits for no active operations; if they are still running, it
+reports that the database is busy and can be retried. EF can commit earlier
+migrations before a later one fails, so a failed update can leave some
+migrations applied. Review the server logs and database state before retrying
+or restoring the backup. Incompatible or newer migration histories are blocked
+and require operator intervention.
 
 To regenerate the idempotent script after an EF migration, restore the pinned
 tool and run from the repository root:
@@ -162,7 +202,7 @@ on PostgreSQL 16.13 with 10,000 synthetic nodes, 90,000 approved edges in a
 10-layer DAG, and one active outage source; three query-only `EXPLAIN ANALYZE`
 runs took 14.6–19.7 ms. This is a synthetic query benchmark, not production
 capacity evidence. For HTTP tests, initialize a separate disposable database
-with scripts `001`–`015`
+with scripts `001`–`020`
 and apply `tests\fixtures\inventory-personas.sql` once. Set both
 `ConnectionStrings__Demo` and `ConnectionStrings__Inventory` for the
 development API, start it, and run `tests\inventory-api-smoke.ps1`. The API

@@ -354,6 +354,7 @@ public sealed class WorkerWorkflowTests
                 .BuildServiceProvider();
             var service = new DispatchBackgroundService(
                 services.GetRequiredService<IServiceScopeFactory>(),
+                new InventorySchemaCoordinator(ConnectionString),
                 Options.Create(new DispatchWorkerOptions { BatchSize = 20, PollIntervalSeconds = 1 }),
                 services.GetRequiredService<ILogger<DispatchBackgroundService>>());
             await service.StartAsync(CancellationToken.None);

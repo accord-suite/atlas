@@ -27,11 +27,13 @@ the remaining scripts once in order; they preserve existing demo data. The
 RBAC upgrade cannot infer ownership for services created before it: a demo
 SystemAdmin must explicitly grant the partner group access to those services.
 
-Set the connection string in your environment, using the credentials and port
-for that database. Do not commit credentials. Then start the API:
+Initialize the inventory schema as described below, then set both connection
+strings in your environment using the appropriate credentials and port. Do
+not commit credentials. Then start the API:
 
 ```powershell
 $env:ConnectionStrings__Demo = 'Host=127.0.0.1;Database=accord_demo;Username=accord_demo;Password=<password>'
+$env:ConnectionStrings__Inventory = 'Host=127.0.0.1;Database=accord_demo;Username=accord_demo;Password=<password>'
 dotnet run --project src\Accord.Api
 ```
 
@@ -93,12 +95,16 @@ dashboard and triage continue to use separate demo data; existing `demo_*`
 data is not automatically imported into inventory.
 
 An authorized DBA can apply `db-init\006-inventory.sql` through
-`db-init\016-public-status-publication.sql` in order to an empty dedicated
+`db-init\020-component-catalog.sql` in order to an empty dedicated
 database or a database containing the version-5 demo schema. The inventory
 scripts are idempotent and do not require the demo scripts. Take and verify a
 backup first; see [inventory database operations](docs/inventory-database-operations.md)
 for upgrade, recovery, and dedicated PostgreSQL test instructions. The API
-does not apply inventory migrations at startup.
+does not apply inventory migrations at startup. An explicitly enabled,
+development-only update page can apply them after a demo SystemAdmin attests
+to a backup; see [inventory database operations](docs/inventory-database-operations.md#development-only-update-page).
+Demo personas are not authentication: use this feature only with fictional
+data in an isolated environment.
 
 The worker writes the generated public-status HTML to the private
 `src/Accord.Api/App_Data/PublicStatus` folder by default. The app review page
@@ -131,7 +137,8 @@ volume are removed afterward. User namespaces must be enabled. Set
 some Chromium installations require a wrapper configured for the isolated
 namespace. Use fictional data only.
 Pass `--dependency-map` to run the focused map browser checks instead of the
-full inventory workflow.
+full inventory workflow, or `--update` to exercise the update page and EF
+migrations against an older disposable schema.
 
 The dependency map uses a committed Cytoscape/Dagre browser bundle, so normal
 .NET builds do not need npm. To update that bundle, run `npm ci` and then

@@ -1,0 +1,245 @@
+@using Accord.Shared
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@implements IAsyncDisposable
+@inject InventoryUpdateApiService Updates
+@inject DemoApiService Sessions
+
+@if (_status?.State == "Current")
+{
+    @ChildContent
+}
+else
+{
+    <main class="container" id="main-content">
+        <PageTitle>Accord update</PageTitle>
+        <h1>Accord is being updated</h1>
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        @if (_loading)
+        {
+            <p role="status">Checking the database update status...</p>
+        }
+        else if (_status is null)
+        {
+            <p>The database status could not be checked. Contact your administrator.</p>
+            <button @onclick="RefreshAsync">Retry</button>
+        }
+        else
+        {
+            <p>Contact your administrator. Accord is unavailable while the database is being updated.</p>
+            <p class="demo-banner"><strong>Development demo:</strong> personas are not authentication. Use fictional data only.</p>
+            @if (_session is null)
+            {
+                <label for="update-persona">Demo persona</label>
+                <select id="update-persona" @bind="_persona">
+                    @foreach (var persona in _personas)
+                    {
+                        <option value="@persona.Id">@persona.Name (@persona.Role)</option>
+                    }
+                </select>
+                <button @onclick="SignInAsync" disabled="@(_busy || _personas.Count == 0)">Sign in as persona</button>
+            }
+            else
+            {
+                <p>Signed in as @_session.Name (@_session.Role).</p>
+                <button class="secondary" @onclick="SignOutAsync" disabled="@_busy">Sign out</button>
+                @if (_session.Role == "SystemAdmin" && _details is not null)
+                {
+                    <section aria-labelledby="database-update-heading">
+                        <h2 id="database-update-heading">Database update</h2>
+                        @if (_details.State == "UpdateRequired")
+                        {
+                            <p>@_details.PendingMigrations.Count pending migration(s).</p>
+                            <ul>
+                                @foreach (var migration in _details.PendingMigrations)
+                                {
+                                    <li>@migration</li>
+                                }
+                            </ul>
+                            @if (!_details.Enabled)
+                            {
+                                <p>Database updates are not configured on this server. Contact the deployment administrator.</p>
+                            }
+                            <label>
+                                <input type="checkbox" @bind="_backupConfirmed" disabled="@_busy" />
+                                I confirm that a database backup has been performed.
+                            </label>
+                            <button @onclick="UpdateAsync" disabled="@(_busy || !_backupConfirmed || !_details.Enabled)">Update database</button>
+                        }
+                        else if (_details.State == "Incompatible")
+                        {
+                            <p>The database history is incompatible with this version of Accord. Contact the deployment administrator.</p>
+                        }
+                        else if (_details.State == "Updating")
+                        {
+                            <p>Another update is in progress.</p>
+                        }
+                    </section>
+                }
+            }
+            <button class="secondary" @onclick="RefreshAsync" disabled="@_busy">Check status</button>
+        }
+    </main>
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private InventoryUpdateStatus? _status;
+    private InventoryUpdateDetails? _details;
+    private DemoSession? _session;
+    private List<DemoPersona> _personas = [];
+    private string _persona = "admin";
+    private string? _error;
+    private bool _loading = true, _busy, _refreshing, _backupConfirmed;
+    private readonly CancellationTokenSource _stopping = new();
+    private Task? _pollTask;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        if (!_stopping.IsCancellationRequested) _pollTask = PollStatusAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        _error = null;
+        try
+        {
+            var status = await Updates.GetStatusAsync();
+            if (!status.IsSuccess || status.Value is null)
+            {
+                _status = null;
+                _error = status.Detail ?? "Could not check the database update status.";
+                return;
+            }
+            if (_status?.State != status.Value.State) _backupConfirmed = false;
+            _status = status.Value;
+            if (_status.State == "Current") return;
+            var session = await Sessions.GetSessionAsync();
+            if (session.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                _session = null;
+                var personas = await Sessions.GetPersonasAsync();
+                if (!personas.IsSuccess || personas.Value is null)
+                    _error = personas.Detail ?? "Could not load demo personas.";
+                else _personas = personas.Value;
+                return;
+            }
+            if (!session.IsSuccess || session.Value is null)
+            {
+                _session = null;
+                _details = null;
+                _error = session.Detail ?? "Could not check the demo session.";
+                return;
+            }
+            _session = session.Value;
+            _details = null;
+            if (_session.Role == "SystemAdmin")
+            {
+                var details = await Updates.GetDetailsAsync();
+                if (!details.IsSuccess || details.Value is null)
+                    _error = details.Detail ?? "Could not load database update details.";
+                else _details = details.Value;
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        {
+            _status = null;
+            _error = "Could not connect to Accord. Check the server and try again.";
+        }
+        finally { _loading = false; _refreshing = false; }
+    }
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        try
+        {
+            var response = await Sessions.SignInAsync(_persona);
+            if (!response.IsSuccess) _error = response.Detail ?? "Could not sign in.";
+            else await RefreshAsync();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        { _error = "Could not connect to Accord. Try again."; }
+        finally { _busy = false; }
+    }
+
+    private async Task SignOutAsync()
+    {
+        _busy = true;
+        try
+        {
+            var response = await Sessions.SignOutAsync();
+            if (!response.IsSuccess) _error = response.Detail ?? "Could not sign out.";
+            else { _backupConfirmed = false; await RefreshAsync(); }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        { _error = "Could not connect to Accord. Try again."; }
+        finally { _busy = false; }
+    }
+
+    private async Task UpdateAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var response = await Updates.UpdateAsync(_backupConfirmed);
+            if (!response.IsSuccess)
+            {
+                var error = response.Detail ?? "The database update failed.";
+                await RefreshAsync();
+                _error = error;
+            }
+            else { _backupConfirmed = false; await RefreshAsync(); }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        { _error = "The update request failed. Check the database status before retrying."; }
+        finally { _busy = false; }
+    }
+
+    private async Task PollStatusAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stopping.Token))
+            {
+                if (_busy || _refreshing) continue;
+                try
+                {
+                    var response = await Updates.GetStatusAsync(_stopping.Token);
+                    if (_busy || _refreshing) continue;
+                    if (!response.IsSuccess || response.Value is null)
+                    {
+                        _status = null;
+                        _error = response.Detail ?? "Could not check the database update status.";
+                    }
+                    else if (_status?.State != response.Value.State)
+                        await RefreshAsync();
+                    StateHasChanged();
+                }
+                catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException ||
+                    exception is TaskCanceledException && !_stopping.IsCancellationRequested)
+                {
+                    _status = null;
+                    _error = "Could not connect to Accord. Check the server and try again.";
+                    StateHasChanged();
+                }
+            }
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stopping.Cancel();
+        if (_pollTask is not null) await _pollTask;
+        _stopping.Dispose();
+    }
+}
