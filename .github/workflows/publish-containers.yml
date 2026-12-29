@@ -68,7 +68,7 @@ jobs:
             echo "${component}_branch=$image:$BRANCH_TAG" >> "$GITHUB_OUTPUT"
           done
       - name: Check out source commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ matrix.sha }}
           persist-credentials: false
