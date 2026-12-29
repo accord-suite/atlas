@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Accord.Infrastructure.Inventory.Migrations
 {
     [DbContext(typeof(InventoryDbContext))]
-    [Migration("20261228191737_ComponentCatalog")]
-    partial class ComponentCatalog
+    [Migration("20261229210749_InitialAccord")]
+    partial class InitialAccord
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -344,6 +344,8 @@ namespace Accord.Infrastructure.Inventory.Migrations
 
                     b.ToTable("dependency_edges", null, t =>
                         {
+                            t.HasCheckConstraint("ck_dependency_edges_active_relationship", "ended_at IS NOT NULL OR relationship_type = 1");
+
                             t.HasCheckConstraint("ck_dependency_edges_approval", "approval_status BETWEEN 0 AND 2");
 
                             t.HasCheckConstraint("ck_dependency_edges_direction", "request_direction BETWEEN 0 AND 3");
@@ -353,8 +355,6 @@ namespace Accord.Infrastructure.Inventory.Migrations
                             t.HasCheckConstraint("ck_dependency_edges_port", "network_port IS NULL OR network_port BETWEEN 1 AND 65535");
 
                             t.HasCheckConstraint("ck_dependency_edges_relationship", "relationship_type BETWEEN 1 AND 2");
-
-                            t.HasCheckConstraint("ck_dependency_edges_active_relationship", "ended_at IS NOT NULL OR relationship_type = 1");
 
                             t.HasCheckConstraint("ck_dependency_edges_severity", "edge_severity BETWEEN 1 AND 2");
                         });

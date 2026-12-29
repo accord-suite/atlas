@@ -20,28 +20,20 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["PublicStatus:OutputDirecto
 
 if (!builder.Environment.IsDevelopment())
 {
-    throw new InvalidOperationException("The demo host only runs in Development. Production authentication and authorization have not been implemented.");
+    throw new InvalidOperationException("Persona impersonation only runs in Development. Production authentication and authorization have not been implemented.");
 }
 
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 5187));
-var connectionString = builder.Configuration.GetConnectionString("Demo")
-    ?? throw new InvalidOperationException("Set ConnectionStrings__Demo to a dedicated PostgreSQL demo database.");
 var inventoryConnectionString = builder.Configuration.GetConnectionString("Inventory")
     ?? throw new InvalidOperationException("Set ConnectionStrings__Inventory to an initialized inventory database.");
-builder.Services.AddDbContext<DemoDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(inventoryConnectionString));
 builder.Services.AddSingleton(new InventorySchemaCoordinator(inventoryConnectionString));
 builder.Services.AddSingleton(sp => new InventoryMigrationService(inventoryConnectionString,
     builder.Configuration.GetConnectionString("InventoryMigration"),
     builder.Configuration.GetValue<bool>("DatabaseUpdates:Enabled"),
     sp.GetRequiredService<ILogger<InventoryMigrationService>>()));
-builder.Services.AddScoped<DemoAuthorization>();
-builder.Services.AddScoped<DemoMutationLock>();
-builder.Services.AddScoped<DemoStatusService>();
-builder.Services.AddScoped<DemoGraphService>();
-builder.Services.AddScoped<DemoIncidentService>();
 builder.Services.AddScoped<DemoSessionService>();
-builder.Services.AddScoped<DemoDatabaseInitializer>();
+builder.Services.AddScoped<DatabaseInitializer>();
 builder.Services.AddScoped<NodeAuthorizationService>();
 builder.Services.AddScoped<InventoryAuditService>();
 builder.Services.AddScoped<InventoryProfileService>();
@@ -57,10 +49,9 @@ builder.Services.AddScoped<GroupMembershipService>();
 builder.Services.AddControllers(options =>
 {
     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
-    options.ModelBinderProviders.Insert(0, new DemoJsonBodyBinderProvider());
+    options.ModelBinderProviders.Insert(0, new JsonBodyBinderProvider());
 });
 builder.Services.AddHealthChecks()
-    .AddCheck<DemoReadinessCheck>("demo-database", tags: ["ready"])
     .AddCheck<InventorySchemaReadinessCheck>("inventory-schema", tags: ["ready"]);
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -84,13 +75,12 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
-if (builder.Configuration.GetValue<bool>("DemoBootstrap:Run"))
+if (builder.Configuration.GetValue<bool>("DatabaseBootstrap:Run"))
 {
-    if (!string.Equals(connectionString, inventoryConnectionString, StringComparison.Ordinal))
-        throw new InvalidOperationException("Demo initialization requires the same demo and inventory database connection.");
     await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<DemoDatabaseInitializer>()
-        .InitializeEmptyDatabaseAsync(connectionString, CancellationToken.None);
+    await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>()
+        .InitializeEmptyDatabaseAsync(inventoryConnectionString,
+            builder.Configuration["DatabaseBootstrap:OrganizationName"] ?? "Organization", CancellationToken.None);
     return;
 }
 

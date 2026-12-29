@@ -23,9 +23,9 @@ services:
   initialize:
     image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-feature-initial}
     environment:
-      ConnectionStrings__Demo: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
       ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
-      DemoBootstrap__Run: "true"
+      DatabaseBootstrap__Run: "true"
+      DatabaseBootstrap__OrganizationName: "${ACCORD_ORGANIZATION_NAME:-Organization}"
     depends_on:
       db:
         condition: service_healthy
@@ -35,7 +35,6 @@ services:
   api:
     image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-feature-initial}
     environment:
-      ConnectionStrings__Demo: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
       ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
       ConnectionStrings__InventoryMigration: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
       DatabaseUpdates__Enabled: "true"

@@ -1,14 +1,16 @@
-# Accord development demo
+# Accord
 
-This repository contains an initial .NET 10 Blazor WebAssembly and ASP.NET Core
-demo. It is not the completed Accord product. It demonstrates local persona
-impersonation, a PostgreSQL-backed demo dependency graph, and role-gated
-incidents. Demo data is shared by local sessions and persists between restarts.
+Accord is a .NET 10 Blazor WebAssembly and ASP.NET Core application for inventory,
+dependencies, incidents and service status. Development is ongoing; see the
+[development plan](docs/development-plan.md).
+
+**Impersonation is not authentication.** Until real identity is implemented,
+run only in an isolated environment with fictional data.
 
 See the [development plan](docs/development-plan.md) for the proposed order
 of remaining work and release prerequisites.
 
-## Run the Docker demo
+## Run with Docker Compose
 
 With Docker Compose installed, download the [example stack](compose.example.yml)
 and run it from its directory. No repository checkout or local .NET SDK is required:
@@ -21,14 +23,14 @@ Open [Accord](http://127.0.0.1:5187) and [Mailpit](http://127.0.0.1:8025).
 The stack uses `thestamp/accord-api`, `thestamp/accord-web`, and
 `thestamp/accord-worker` with the `latest-feature-initial` tag, plus PostgreSQL and
 Mailpit. Those application images must first have been published to Docker Hub.
-On the first start, an initialization container applies EF migrations and
-initializes an empty database with fictional demo personas;
-the demo administrator owns the internal example application and has an
-`@example.test` address for notification testing. Mailpit captures mail rather
-than delivering it externally.
+On the first start, an initialization container applies the inventory EF
+baseline to an empty database. It creates an organization named `Organization`
+and four impersonation identities, but no example services or incidents. Set
+`ACCORD_ORGANIZATION_NAME` before the first start to choose another name.
+Mailpit captures mail rather than delivering it externally.
 
 **Use fictional data only.** This example has a publicly known database
-password, demo persona impersonation, and a privileged demo migration
+password, persona impersonation, and a privileged migration
 connection. It is not production-ready. Database and public-status data use
 named volumes. Automatic initialization only runs when the database schema is
 empty; existing databases are never automatically migrated or reseeded.
@@ -40,103 +42,24 @@ backup, or recreate the database volume only after confirming its contents are
 disposable. The database health check indicates PostgreSQL availability;
 check `/health/ready` for application schema readiness.
 
-## Run
+## Run from source
 
-Install the .NET 10 SDK (or a newer SDK able to target .NET 10) and PostgreSQL
-16 or later. Create a dedicated empty demo database and user. Run the schema
-script once using an account authorized to create tables:
+Install the .NET 10 SDK and PostgreSQL 16 or later. Set
+`ConnectionStrings__Inventory` to an empty dedicated database, set
+`DatabaseBootstrap__Run=true` and run the API once to apply migrations and
+create the organization and impersonation identities. Optionally set
+`DatabaseBootstrap__OrganizationName`. Then unset `DatabaseBootstrap__Run`
+and start the API normally. Alternatively, a DBA can apply
+`db-init/accord-baseline.sql`; identity mappings and an organization must then
+be provisioned separately.
 
-```powershell
-psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\001-demo.sql
-psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\002-demo-outages.sql
-psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\003-demo-version.sql
-psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\004-demo-rbac.sql
-psql -h 127.0.0.1 -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -f db-init\005-demo-incident-updates.sql
-```
+Open [http://127.0.0.1:5187](http://127.0.0.1:5187), select a persona, and
+use the inventory and operational views. Local `/health/live` and
+`/health/ready` endpoints report process and schema readiness.
 
-If the database was already initialized with `001-demo.sql`, apply only
-the remaining scripts once in order; they preserve existing demo data. The
-RBAC upgrade cannot infer ownership for services created before it: a demo
-SystemAdmin must explicitly grant the partner group access to those services.
-
-Initialize the inventory schema as described below, then set both connection
-strings in your environment using the appropriate credentials and port. Do
-not commit credentials. Then start the API:
-
-```powershell
-$env:ConnectionStrings__Demo = 'Host=127.0.0.1;Database=accord_demo;Username=accord_demo;Password=<password>'
-$env:ConnectionStrings__Inventory = 'Host=127.0.0.1;Database=accord_demo;Username=accord_demo;Password=<password>'
-dotnet run --project src\Accord.Api
-```
-
-Open [http://127.0.0.1:5187](http://127.0.0.1:5187), choose a demo persona, and
-sign in. SystemAdmin and IncidentAdmin can declare or resolve the example
-outage; the ServiceDesk persona has read-only access. Sign out to switch personas.
-SystemAdmin and FederatedPartner personas can register demo services and add
-hard or soft provider-to-consumer dependencies. The server rejects duplicate,
-cyclic, and backwards-layer dependencies. A simulated database outage propagates
-through the graph, capped at degraded across soft edges. Incident administrators
-can also declare and resolve overlapping degraded or outage incidents on any
-demo service. The dashboard shows all active and the 20 most recently resolved
-incidents.
-Incident administrators can add timestamped updates to active incidents;
-readers can view updates only for incidents on services they can read.
-All demo services are restricted by default. The seeded services give the demo
-partner group reference access; the partner group owns services it registers.
-Owners can manage that group's Reference, Read, Write, or Owner access. A
-reference-only response contains only the ID, name, kind, and effective status;
-creating a dependency requires reference access to its provider and write
-access to its consumer.
-The dashboard refreshes every 30 seconds while visible and immediately when
-the browser tab regains focus.
-The demo service-desk triage view at `/triage` supports searching service
-names, kinds, and statuses; owner/contact and ticket-routing fields are not
-implemented.
-Local `/health/live` and `/health/ready` endpoints report process liveness and
-database/schema readiness respectively.
-To exercise the API checks while the application is running:
-
-```powershell
-.\tests\demo-smoke.ps1
-```
-
-For the restart/persistence check, stop the application first and run
-`.\tests\persistence-smoke.ps1` with `ConnectionStrings__Demo` set. Both
-scripts create synthetic records in the dedicated demo database.
-
-For the browser regression checks, install Node.js 20+ and a Chromium-based
-browser, start the demo against a dedicated test database, then run:
-
-```powershell
-Push-Location tests
-npm ci
-npm run ui-smoke
-Pop-Location
-```
-
-The browser check uses Microsoft Edge by default. Set `ACCORD_BROWSER_CHANNEL`
-to another installed Playwright-supported channel, or `ACCORD_BROWSER_PATH`
-to a browser executable. The check creates a synthetic service and incident
-and resolves the incident.
-
-## Inventory workflows
-
-The inventory foundation introduces a separate domain model and PostgreSQL
-schema, authorized inventory API, and an inventory UI at `/inventory`. The
-dashboard and triage continue to use separate demo data; existing `demo_*`
-data is not automatically imported into inventory.
-
-An authorized DBA can apply `db-init\006-inventory.sql` through
-`db-init\020-component-catalog.sql` in order to an empty dedicated
-database or a database containing the version-5 demo schema. The inventory
-scripts are idempotent and do not require the demo scripts. Take and verify a
-backup first; see [inventory database operations](docs/inventory-database-operations.md)
-for upgrade, recovery, and dedicated PostgreSQL test instructions. The API
-does not apply inventory migrations at startup. An explicitly enabled,
-development-only update page can apply them after a demo SystemAdmin attests
-to a backup; see [inventory database operations](docs/inventory-database-operations.md#development-only-update-page).
-Demo personas are not authentication: use this feature only with fictional
-data in an isolated environment.
+The migration history was reset before release. Earlier development databases
+are incompatible with this baseline; back up anything important and use a new
+empty database. No existing database is automatically overwritten.
 
 The worker writes the generated public-status HTML to the private
 `src/Accord.Api/App_Data/PublicStatus` folder by default. The app review page
@@ -145,8 +68,6 @@ HTML artifact is not served from the web root. External static-site publishing
 is a deferred follow-up. A separately deployed worker must set
 `PublicStatus__OutputDirectory` to an absolute writable private folder.
 
-To exercise inventory endpoints locally, set `ConnectionStrings__Inventory`
-to an initialized inventory database in addition to `ConnectionStrings__Demo`.
 For a **disposable fictional-data database only**, apply
 `tests\fixtures\inventory-personas.sql` once after the inventory script. The
 fixture maps the existing demo personas to inventory users and assigns the
@@ -170,7 +91,7 @@ some Chromium installations require a wrapper configured for the isolated
 namespace. Use fictional data only.
 Pass `--dependency-map` to run the focused map browser checks instead of the
 full inventory workflow, or `--update` to exercise the update page and EF
-migrations against an older disposable schema.
+migrations against an empty disposable schema.
 
 ## Container publishing
 
@@ -204,10 +125,10 @@ are reserved.
 same commit replaces its commit tag. To pin the exact image, use the digest
 shown in the workflow run summary (`namespace/accord-api@sha256:...`).
 
-These are **development-demo images**, not production releases: the API still
+These are **development images**, not production releases: the API still
 requires Development mode and uses local persona impersonation. The web image
 proxies `/api` to the loopback-only API, so it must share the API container's
-network namespace. For the existing demo host and origin checks, expose the
+network namespace. For the existing host and origin checks, expose the
 web server's container port 8080 as `127.0.0.1:5187` on the API container and
 browse to `http://127.0.0.1:5187`. The worker requires its own inventory, SMTP,
 and scheduled-outage settings; keep credentials outside the images. Mount a
@@ -261,12 +182,9 @@ This is **not real authentication**. Anyone who can access the local machine
 can assume any persona. The host refuses to run outside `Development`, listens
 only on IPv4 loopback, checks the host and POST origin, and uses a same-site
 HTTP-only cookie. Do not expose it through a proxy or use real or sensitive
-data. HTTP is used only for the loopback demo.
+data. HTTP is used only for the loopback development host.
 
-The demo graph and incident workflow do not implement the full inventory
-and outage requirements. The script creates separate demo tables; it is not the
-production schema, and the API never creates or migrates tables at runtime.
 Entra ID, production deployment, and the remaining requirements in `docs` are
-not implemented. Inventory authorization currently relies on demo identity.
+not implemented. Inventory authorization currently relies on impersonation.
 Production authentication and server-side authorization must be implemented
 before this application can be deployed or used with institutional data.

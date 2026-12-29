@@ -1,283 +1,34 @@
 @page "/"
-@page "/demo-triage"
-@implements IAsyncDisposable
 @using Accord.Shared
 
-<PageTitle>Accord demo</PageTitle>
-<NavigationLock ConfirmExternalNavigation="@(_dirty.Count > 0)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+<PageTitle>Accord</PageTitle>
+<h1>Accord</h1>
 
-    @if (_session is not null)
-    {
-        <div class="session-bar">@_session.Name (@_session.Role) <button class="secondary" @onclick="SignOutAsync" disabled="@_signingOut">Sign out</button></div>
-    }
-    <div class="notice">Demo data persists in the configured database.</div>
-    @if (_error is not null)
-    {
-        <div class="error" role="alert">@_error</div>
-    }
-    @if (_loading)
-    {
-        <p>Loading...</p>
-    }
-    else if (_session is null)
-    {
-        <h1>Choose a test persona</h1>
-        <p>Sign in locally without Azure to explore the demo. This does not grant access to real institutional data.</p>
-        <label for="persona">Persona</label>
-        <select id="persona" @bind="_selectedPersona">
-            @foreach (var persona in _personas)
-            {
-                <option value="@persona.Id">@persona.Name (@persona.Role)</option>
-            }
-        </select>
-        <button @onclick="SignInAsync" disabled="@(_personas.Count == 0 || _signingIn || _signingOut)">Sign in as persona</button>
-    }
-    else if (_status is not null)
-    {
-        @if (IsTriage)
+@if (_error is not null)
+{
+    <p class="error" role="alert">@_error</p>
+}
+@if (_loading)
+{
+    <p role="status">Loading session...</p>
+}
+else if (_session is null)
+{
+    <h2>Choose an impersonation persona</h2>
+    <p>Persona impersonation is not authentication. Use this application only in an isolated environment with fictional data.</p>
+    <label for="persona">Persona</label>
+    <select id="persona" @bind="_selectedPersona">
+        @foreach (var persona in _personas)
         {
-            var filteredServices = FilterServices(_status).ToList();
-            <h1>Service desk triage</h1>
-            <p>Search demo services and compare their direct and effective statuses.</p>
-            <section aria-labelledby="triage-heading">
-                <h2 id="triage-heading">Service status</h2>
-                <label for="triage-search">Search by name, kind, or status</label>
-                <input id="triage-search" type="search" @bind="_triageSearch" @bind:event="oninput" />
-                <div class="table-container" role="region" aria-label="Demo triage results" tabindex="0">
-                    <table>
-                        <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
-                        <tbody>
-                            @foreach (var service in filteredServices)
-                            {
-                                <tr><td>@service.Name</td><td>@service.Kind</td><td>@(service.DirectStatus ?? "Reference only")</td><td>@service.EffectiveStatus</td></tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-                @if (filteredServices.Count == 0)
-                {
-                    <p>No services match the search.</p>
-                }
-                else { <p role="status">@filteredServices.Count matching demo services.</p> }
-                <button class="secondary" @onclick="RefreshStatusAsync" disabled="@_refreshing">Refresh status</button>
-            </section>
+            <option value="@persona.Id">@persona.Name (@persona.Role)</option>
         }
-        else
-        {
-        <h1>Service status</h1>
-        <p>Incidents propagate along dependencies. Soft dependencies cap propagation at degraded.</p>
-        <nav class="section-navigation" aria-label="Demo workflows">
-            <a href="#incidents-heading">Incidents</a><a href="#services-heading">Demo services</a>
-            <a href="#dependencies-heading">Dependencies</a><a href="/operations">Open operational workspace</a>
-        </nav>
-        @if (_status.OutageActive is bool exampleOutage)
-        {
-        <section aria-labelledby="outage-heading">
-            <h2 id="outage-heading">Demo outage</h2>
-            <p>Database outage: <strong>@(exampleOutage ? "Active" : "Resolved")</strong></p>
-            @if (_session.Role is "SystemAdmin" or "IncidentAdmin")
-            {
-                <button @onclick="ToggleOutageAsync" disabled="@_changingOutage">@(exampleOutage ? "Resolve outage" : "Declare outage")</button>
-            }
-            else
-            {
-                <p>Switch to an administrator persona to change the demo outage.</p>
-            }
-        </section>
-        }
-        <section aria-labelledby="incidents-heading">
-            <h2 id="incidents-heading">Incidents</h2>
-            @if (_session.Role is "SystemAdmin" or "IncidentAdmin")
-            {
-                <div class="inventory-form" @oninput='() => MarkDirty("incident")' @onchange='() => MarkDirty("incident")'>
-                <label for="incident-title">Title</label>
-                <input id="incident-title" @bind="_incidentTitle" maxlength="160" />
-                <label for="incident-service">Affected service</label>
-                <select id="incident-service" @bind="_incidentNodeId">
-                    <option value="">Select service</option>
-                    @foreach (var service in _status.Services)
-                    {
-                        <option value="@service.Id">@service.Name</option>
-                    }
-                </select>
-                <label for="incident-severity">Severity</label>
-                <select id="incident-severity" @bind="_incidentSeverity">
-                    <option value="Degraded">Degraded</option>
-                    <option value="Outage">Outage</option>
-                </select>
-                <button @onclick="AddIncidentAsync" disabled="@_addingIncident">Declare incident</button>
-                </div>
-            }
-            @if (_status.Incidents.Count == 0)
-            {
-                <p>No incidents available to this persona.</p>
-            }
-            else
-            {
-                <p>All active incidents and the 20 most recently resolved incidents are shown.</p>
-                <div class="table-container">
-                    <table>
-                        <thead><tr><th scope="col">Incident</th><th scope="col">Service</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">State</th><th scope="col">Action</th></tr></thead>
-                        <tbody>
-                            @foreach (var incident in _status.Incidents)
-                            {
-                                <tr>
-                                    <td>@incident.Title</td>
-                                    <td>@ServiceName(incident.NodeId)</td>
-                                    <td>@incident.Severity</td>
-                                    <td>@incident.CreatedAt.ToLocalTime().ToString("g")</td>
-                                    <td>@(incident.ResolvedAt is null ? "Active" : "Resolved")</td>
-                                    <td>
-                                        @if (incident.ResolvedAt is null && (_session.Role is "SystemAdmin" or "IncidentAdmin"))
-                                        {
-                                            <button @onclick="() => ResolveIncidentAsync(incident.Id)" disabled="@(_resolvingIncidentIds.Contains(incident.Id) || (_addingTimelineUpdate && _timelineIncidentId == incident.Id))" aria-label="@($"Resolve {incident.Title}")">Resolve</button>
-                                        }
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-                <h3>Incident timeline</h3>
-                <label for="timeline-incident">Incident</label>
-                <select id="timeline-incident" @bind="_timelineIncidentId" @bind:after="ClearTimeline" disabled="@_dirty.Contains("timeline")">
-                    <option value="">Select incident</option>
-                    @foreach (var incident in _status.Incidents)
-                    {
-                        <option value="@incident.Id">@incident.Title (@(incident.ResolvedAt is null ? "Active" : "Resolved"))</option>
-                    }
-                </select>
-                <button class="secondary" @onclick="LoadTimelineAsync" disabled="@(_loadingTimeline || _addingTimelineUpdate)">Load timeline</button>
-                @if (_timeline is not null)
-                {
-                    @if (_timeline.Count == 0)
-                    {
-                        <p>No updates recorded.</p>
-                    }
-                    else
-                    {
-                        <ol>
-                            @foreach (var update in _timeline)
-                            {
-                                <li><time datetime="@update.CreatedAt.ToString("O")">@update.CreatedAt.ToLocalTime().ToString("g")</time> — @update.CreatedBy: @update.Message</li>
-                            }
-                        </ol>
-                    }
-                    @if ((_session.Role is "SystemAdmin" or "IncidentAdmin") &&
-                         _status.Incidents.Any(incident => incident.Id == _timelineIncidentId && incident.ResolvedAt is null))
-                    {
-                        <label for="timeline-message">Update</label>
-                        <textarea id="timeline-message" @bind="_timelineMessage" @oninput='() => MarkDirty("timeline")' maxlength="2000"></textarea>
-                        <button @onclick="AddTimelineUpdateAsync" disabled="@(_addingTimelineUpdate || _loadingTimeline || (_timelineIncidentId is Guid id && _resolvingIncidentIds.Contains(id)))">Add update</button>
-                        @if (_dirty.Contains("timeline"))
-                        { <button class="secondary" @onclick="DiscardTimelineDraft">Discard update</button> }
-                    }
-                }
-            }
-        </section>
-        <section aria-labelledby="services-heading">
-            <h2 id="services-heading">Demo services</h2>
-            <div class="table-container">
-                <table>
-                    <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
-                    <tbody>
-                        @foreach (var service in _status.Services)
-                        {
-                            <tr><td>@service.Name</td><td>@service.Kind</td><td>@(service.DirectStatus ?? "Reference only")</td><td>@service.EffectiveStatus</td></tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-            <button class="secondary" @onclick="RefreshStatusAsync" disabled="@_refreshing">Refresh status</button>
-        </section>
-        <section aria-labelledby="dependencies-heading">
-            <h2 id="dependencies-heading">Dependencies</h2>
-            <p>A downstream consumer relies on an upstream provider. Status can propagate from the upstream provider to the downstream consumer.</p>
-            <ul>
-                @foreach (var edge in _status.Edges)
-                {
-                    <li>@ServiceName(edge.SourceId) → @ServiceName(edge.TargetId) (@edge.Severity)</li>
-                }
-            </ul>
-        </section>
-        @if (_session.Role is "SystemAdmin" or "FederatedPartner")
-        {
-            <section aria-labelledby="register-heading">
-                <details id="demo-register" class="inventory-detail-section">
-                <summary><h2 id="register-heading">Register demo service</h2></summary>
-                <div class="inventory-form" @oninput='() => MarkDirty("service")' @onchange='() => MarkDirty("service")'>
-                <label for="service-name">Name</label>
-                <input id="service-name" @bind="_newName" maxlength="200" />
-                <label for="service-kind">Kind</label>
-                <select id="service-kind" @bind="_newKind">
-                    <option value="TechComponent">Technology component</option>
-                    <option value="UserApplication">User application</option>
-                    <option value="AutomatedProcess">Automated process</option>
-                    <option value="ManualProcess">Manual process</option>
-                    @if (_session.Role == "SystemAdmin")
-                    {
-                        <option value="BusinessService">Business service</option>
-                        <option value="BusinessCapability">Business capability</option>
-                    }
-                </select>
-                <button @onclick="AddServiceAsync" disabled="@_addingService">Register service</button>
-                </div>
-                </details>
-            </section>
-            <section aria-labelledby="link-heading">
-                <details id="demo-link" class="inventory-detail-section">
-                <summary><h2 id="link-heading">Add dependency</h2></summary>
-                <div class="inventory-form" @oninput='() => MarkDirty("edge")' @onchange='() => MarkDirty("edge")'>
-                <label for="provider">Upstream provider</label>
-                <select id="provider" @bind="_sourceId">
-                    <option value="">Select an upstream provider</option>
-                    @foreach (var service in _status.Services)
-                    {
-                        <option value="@service.Id">@service.Name</option>
-                    }
-                </select>
-                <label for="consumer">Downstream consumer</label>
-                <select id="consumer" @bind="_targetId">
-                    <option value="">Select a downstream consumer</option>
-                    @foreach (var service in _status.Services.Where(service => service.AccessLevel is "Write" or "Owner"))
-                    {
-                        <option value="@service.Id">@service.Name</option>
-                    }
-                </select>
-                <label for="severity">Dependency strength</label>
-                <select id="severity" @bind="_severity">
-                    <option value="Hard">Hard</option>
-                    <option value="Soft">Soft</option>
-                </select>
-                <button @onclick="AddEdgeAsync" disabled="@_addingEdge">Add dependency</button>
-                </div>
-                </details>
-            </section>
-            <section aria-labelledby="permissions-heading">
-                <details id="demo-permissions" class="inventory-detail-section">
-                <summary><h2 id="permissions-heading">Partner group access</h2></summary>
-                <p>Only service owners can change the demo partner group's access. Removing your group's owner access may hide the service from you.</p>
-                <div class="inventory-form" @oninput='() => MarkDirty("permission")' @onchange='() => MarkDirty("permission")'>
-                <label for="permission-service">Owned service</label>
-                <select id="permission-service" @bind="_permissionNodeId">
-                    <option value="">Select service</option>
-                    @foreach (var service in _status.Services.Where(service => service.AccessLevel == "Owner"))
-                    {
-                        <option value="@service.Id">@service.Name</option>
-                    }
-                </select>
-                <label for="permission-level">Access level</label>
-                <select id="permission-level" @bind="_permissionLevel">
-                    <option value="0">No access</option>
-                    <option value="1">Reference</option>
-                    <option value="2">Read</option>
-                    <option value="3">Write</option>
-                    <option value="4">Owner</option>
-                </select>
-                <button @onclick="SetPermissionAsync" disabled="@_settingPermission">Set partner access</button>
-                </div>
-                </details>
-            </section>
-        }
-        }
-    }
+    </select>
+    <button @onclick="SignInAsync" disabled="@(_busy || _personas.Count == 0)">Sign in as persona</button>
+}
+else
+{
+    <p>Signed in as @_session.Name (@_session.Role).</p>
+    <button class="secondary" @onclick="SignOutAsync" disabled="@_busy">Sign out</button>
+    <p><a href="/operations">Open operational dashboard</a></p>
+    <p><a href="/inventory">Open inventory</a></p>
+}

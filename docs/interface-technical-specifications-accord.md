@@ -144,7 +144,7 @@ persona switcher to development.
 
 | View | Proposed target route | Current baseline / migration requirement |
 | --- | --- | --- |
-| My Services | `/` | Root currently uses demo data; `/operations` has a partial inventory dashboard. Switch root only when equivalent real workflows exist; preserve demo access until an explicit retirement decision. |
+| My Services | `/operations` | The inventory-backed operational dashboard replaces the retired simulated dashboard. Root provides persona sign-in and links to the operational views. |
 | Service desk | `/triage` | Present as an operations alias. Preserve existing links. |
 | Inventory / detail | `/inventory`, `/inventory/{id}` | Present with searchable, filterable, sortable, client-paged results and progressive-disclosure detail sections. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
 | Quick Register | `/nodes/quick-register` | Current form is at `/inventory/new`, with authorized `?upstreamNodeId=` context and a fixed return link for owner health checks; legacy `/inventory?upstreamNodeId=` links still open registration. |
@@ -291,8 +291,8 @@ Operational pages use stateless HTTP polling every 30–60 seconds while
 visible; current default is 30 seconds. Refresh immediately when visibility
 returns. Reuse an in-flight request or cancel obsolete work, prevent stale
 responses overwriting newer selections, and dispose timers/JS subscriptions
-on navigation. Do not assume the demo `/api/status/summary` is the production
-inventory endpoint.
+on navigation. Use the inventory endpoints rather than the retired simulated
+status endpoint.
 
 Display the time of the **last successful** refresh and a manual Refresh
 action. On failure keep permitted previous data only if labeled stale, with

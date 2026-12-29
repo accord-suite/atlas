@@ -51,10 +51,13 @@ if ! compose up -d --wait --wait-timeout 180; then
     exit 1
 fi
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
-    "SELECT EXISTS (SELECT 1 FROM node_owners WHERE node_id = '40000000-0000-0000-0000-000000000002' AND user_id = '20000000-0000-0000-0000-000000000001' AND owner_type = 1)" |
-    grep -qx t
+    'SELECT count(*) FROM nodes' | grep -qx 0
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
-    'SELECT count(*) FROM "__EFDemoMigrationsHistory"' | grep -qx 1
+    'SELECT count(*) FROM "__EFMigrationsHistory"' | grep -qx 1
+compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
+    "SELECT count(*) FROM users WHERE external_subject_id IN ('admin', 'incident', 'desk', 'partner')" | grep -qx 4
+compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
+    "SELECT to_regclass('public.demo_nodes') IS NULL" | grep -qx t
 ready=false
 for attempt in $(seq 1 60); do
     if compose exec -T web wget -qO- http://127.0.0.1:8080/health/ready 2>/dev/null | grep -qx Healthy &&
@@ -71,18 +74,31 @@ if [ "$ready" != true ]; then
 fi
 
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -c \
-    "DELETE FROM node_owners WHERE node_id = '40000000-0000-0000-0000-000000000002' AND user_id = '20000000-0000-0000-0000-000000000001' AND owner_type = 1"
+    "UPDATE org_units SET name = 'Changed organization'"
 compose run --rm --no-deps initialize
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
-    "SELECT count(*) FROM node_owners" | grep -qx 0
+    "SELECT name FROM org_units" | grep -qx 'Changed organization'
+
+port=$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "$(compose ps -q api)")
+curl -fsS -c "$temp_dir/cookies" -H 'Origin: http://127.0.0.1:5187' -H 'Content-Type: application/json' \
+    --data '{"personaId":"admin"}' "http://127.0.0.1:$port/api/demo/session" | grep -q SystemAdmin
+curl -fsS -b "$temp_dir/cookies" "http://127.0.0.1:$port/api/v1/nodes/options" | grep -q 'Changed organization'
+org_id=$(compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc 'SELECT id FROM org_units')
+curl -fsS -b "$temp_dir/cookies" -H 'Origin: http://127.0.0.1:5187' -H 'Content-Type: application/json' \
+    --data "{\"name\":\"Test application\",\"nodeKind\":2,\"orgUnitId\":\"$org_id\",\"environment\":1,\"lifecycleStage\":1,\"criticalityTier\":1}" \
+    "http://127.0.0.1:$port/api/v1/nodes" | grep -q '"id"'
+curl -fsS -b "$temp_dir/cookies" "http://127.0.0.1:$port/api/v1/nodes/inventory" | grep -q 'Test application'
+legacy_status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$temp_dir/cookies" \
+    "http://127.0.0.1:$port/api/status/summary")
+if [ "$legacy_status" != 404 ]; then
+    echo "The retired demo status endpoint returned HTTP $legacy_status." >&2
+    exit 1
+fi
 
 compose stop worker
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -c \
-    'DROP TABLE demo_incident_updates, demo_node_group_permissions, demo_dependencies, demo_outages, demo_nodes, demo_settings, demo_schema_version; DELETE FROM "__EFDemoMigrationsHistory";'
-port=$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "$(compose ps -q api)")
+    'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
 curl -fsS "http://127.0.0.1:$port/api/system/update/status" | grep -q '"UpdateRequired"'
-curl -fsS -c "$temp_dir/cookies" -H 'Origin: http://127.0.0.1:5187' -H 'Content-Type: application/json' \
-    --data '{"personaId":"admin"}' "http://127.0.0.1:$port/api/demo/session" | grep -q SystemAdmin
 unconfirmed=$(curl -sS -o /dev/null -w '%{http_code}' -b "$temp_dir/cookies" \
     -H 'Origin: http://127.0.0.1:5187' -H 'Content-Type: application/json' \
     --data '{"backupConfirmed":false}' "http://127.0.0.1:$port/api/system/update")

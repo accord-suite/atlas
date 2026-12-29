@@ -57,9 +57,10 @@ case "${1:-}" in
     "") test_script=tests/inventory-ui-smoke.cjs ;;
     --dependency-map) test_script=tests/dependency-map-smoke.cjs ;;
     --update) test_script=tests/inventory-update-smoke.cjs ;;
-    *) echo "Usage: $0 [--dependency-map|--update]" >&2; exit 2 ;;
+    --session) test_script=tests/ui-smoke.cjs ;;
+    *) echo "Usage: $0 [--dependency-map|--update|--session]" >&2; exit 2 ;;
 esac
-if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map|--update]" >&2; exit 2; fi
+if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map|--update|--session]" >&2; exit 2; fi
 if ! docker image inspect postgres:16 >/dev/null; then
     echo "Cannot inspect postgres:16; ensure Docker is available and the image is present locally." >&2
     exit 1
@@ -127,11 +128,10 @@ fi
 docker exec --user 0:0 "$container_id" chmod 777 /var/run/postgresql
 
 if [ "$test_script" = tests/inventory-update-smoke.cjs ]; then
-    for file in db-init/00[1-9]-*.sql db-init/01[0-7]-*.sql tests/fixtures/inventory-personas.sql; do
-        docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 < "$file"
-    done
+    docker exec "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 \
+        -c 'CREATE TABLE "__EFMigrationsHistory" ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL)'
 else
-    for file in db-init/0*.sql tests/fixtures/inventory-personas.sql tests/fixtures/inventory-display.sql; do
+    for file in db-init/accord-baseline.sql tests/fixtures/inventory-personas.sql tests/fixtures/inventory-display.sql; do
         docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 < "$file"
     done
 fi

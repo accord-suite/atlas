@@ -151,7 +151,7 @@ The task 6 PostgreSQL integration suite measures a single local worker deliverin
 
 * **Thin Minimal APIs / Controllers + Application Services:** Business logic lives in stateless, testable DDD services with `virtual` methods.
 * **Centralized `NodeAuthorizationService`:** Registered directly in DI; evaluates Entra ID privileged `roles` claims, `node_group_permissions`, and `visibility_tier`.
-* **Lightweight Status Polling (`GET /api/status/summary`):** Polled every 30–60s and on tab focus (no SignalR/WebSockets).
+* **Lightweight Status Polling:** Inventory endpoints are polled every 30–60s and on tab focus (no SignalR/WebSockets).
 * **CSV Export Engine (U-17):** Streams UTF-8 CSV directly from recursive CTE results with optional contact columns and dynamic custom fields.
 * **Node Integration REST API & API-Managed Mode (INT-05 / SEC-05):** Versioned `/api/v1/nodes` endpoints protected by `[Authorize(Roles = "api.node.write")]` for machine-to-machine syncs.
 

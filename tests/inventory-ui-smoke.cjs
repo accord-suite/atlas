@@ -344,11 +344,6 @@ async function verifyDependencyTerminology(page) {
     await page.getByText("A downstream consumer relies on an upstream provider.", { exact: false }).waitFor();
     await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).waitFor();
     await page.locator("#graph").getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).waitFor();
-    await page.goto("http://127.0.0.1:5187/");
-    await page.locator("#demo-link > summary").click();
-    assert.equal(await page.locator('label[for="provider"]').innerText(), "Upstream provider");
-    assert.equal(await page.locator('label[for="consumer"]').innerText(), "Downstream consumer");
-    assert.equal(await page.locator('label[for="severity"]').innerText(), "Dependency strength");
     await page.unroute(`**/api/v1/nodes/${consumerId}/dependencies`);
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
@@ -360,38 +355,17 @@ async function verifyNotFound(page) {
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
     await page.getByRole("link", { name: "Go to the Accord dashboard" }).click();
-    await page.getByRole("heading", { name: "Service status" }).waitFor();
+    await page.getByRole("heading", { name: "Accord", exact: true }).waitFor();
 }
 
-async function verifyDemoRedesign(page) {
+async function verifyLanding(page) {
     await page.goto("http://127.0.0.1:5187/");
-    await page.getByRole("navigation", { name: "Demo workflows" }).getByRole("link", { name: "Open operational workspace" }).waitFor();
-    await page.locator("#demo-permissions > summary").click();
-    const permissionService = await page.locator("#permission-service option").nth(1).getAttribute("value");
-    let permissionRequests = 0;
-    await page.route("**/api/demo/services/*/partner-access", route => {
-        permissionRequests++;
-        return route.fulfill({ status: 204 });
-    });
-    await page.locator("#permission-service").selectOption(permissionService);
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.getByRole("button", { name: "Set partner access" }).click();
-    assert.equal(permissionRequests, 0);
-    await page.locator("#demo-register > summary").click();
-    await page.locator("#service-name").fill("Unsaved demo service");
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.getByRole("navigation", { name: "Demo workflows" }).getByRole("link", { name: "Open operational workspace" }).click();
-    assert.equal(await page.locator("#service-name").inputValue(), "Unsaved demo service");
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.getByRole("button", { name: "Sign out" }).click();
-    assert.equal(await page.locator("#service-name").inputValue(), "Unsaved demo service");
+    await page.getByText("Signed in as Demo System Administrator (SystemAdmin).").waitFor();
     const accessibility = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
-    page.once("dialog", dialog => dialog.accept());
-    await page.getByRole("navigation", { name: "Demo workflows" }).getByRole("link", { name: "Open operational workspace" }).click();
+    await page.getByRole("link", { name: "Open operational dashboard" }).click();
     await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
-    await page.unroute("**/api/demo/services/*/partner-access");
 }
 
 async function verifyCalendarRedesign(page) {
@@ -1024,9 +998,9 @@ async function main() {
             console.log("Not-found navigation browser checks passed.");
             return;
         }
-        if (process.env.ACCORD_DEMO_REDESIGN_ONLY === "1") {
-            await verifyDemoRedesign(page);
-            console.log("Demo redesign browser checks passed.");
+        if (process.env.ACCORD_LANDING_ONLY === "1") {
+            await verifyLanding(page);
+            console.log("Landing browser checks passed.");
             return;
         }
         if (process.env.ACCORD_CALENDAR_REDESIGN_ONLY === "1") {
@@ -1479,8 +1453,6 @@ async function main() {
         await page.setViewportSize({ width: 1280, height: 720 });
         await page.goto("http://127.0.0.1:5187/triage");
         await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
-        await page.goto("http://127.0.0.1:5187/demo-triage");
-        await page.locator("#triage-search").waitFor();
         await page.goto("http://127.0.0.1:5187/inventory");
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
         const accessibility = await new AxeBuilder({ page })

@@ -24,33 +24,6 @@ public class DemoApiService(HttpClient http)
     public virtual Task<DemoApiResponse<bool>> SignOutAsync(CancellationToken cancellationToken = default) =>
         SendWithoutContentAsync(HttpMethod.Post, "api/demo/sign-out", null, cancellationToken);
 
-    public virtual Task<DemoApiResponse<DemoStatus>> GetStatusAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<DemoStatus>(HttpMethod.Get, "api/status/summary", null, cancellationToken);
-
-    public virtual Task<DemoApiResponse<DemoStatus>> SetOutageAsync(bool active, CancellationToken cancellationToken = default) =>
-        SendAsync<DemoStatus>(HttpMethod.Post, active ? "api/demo/outage" : "api/demo/resolve", null, cancellationToken);
-
-    public virtual Task<DemoApiResponse<DemoStatus>> AddServiceAsync(CreateDemoServiceRequest request, CancellationToken cancellationToken = default) =>
-        SendAsync<DemoStatus>(HttpMethod.Post, "api/demo/services", request, cancellationToken);
-
-    public virtual Task<DemoApiResponse<DemoStatus>> AddEdgeAsync(CreateDemoEdgeRequest request, CancellationToken cancellationToken = default) =>
-        SendAsync<DemoStatus>(HttpMethod.Post, "api/demo/dependencies", request, cancellationToken);
-
-    public virtual Task<DemoApiResponse<DemoStatus>> SetPermissionAsync(Guid nodeId, SetDemoGroupPermissionRequest request, CancellationToken cancellationToken = default) =>
-        SendAsync<DemoStatus>(HttpMethod.Post, $"api/demo/services/{nodeId}/partner-access", request, cancellationToken);
-
-    public virtual Task<DemoApiResponse<DemoStatus>> AddIncidentAsync(CreateDemoIncidentRequest request, CancellationToken cancellationToken = default) =>
-        SendAsync<DemoStatus>(HttpMethod.Post, "api/demo/incidents", request, cancellationToken);
-
-    public virtual Task<DemoApiResponse<DemoStatus>> ResolveIncidentAsync(Guid id, CancellationToken cancellationToken = default) =>
-        SendAsync<DemoStatus>(HttpMethod.Post, $"api/demo/incidents/{id}/resolve", new { }, cancellationToken);
-
-    public virtual Task<DemoApiResponse<List<DemoIncidentUpdateResponse>>> GetTimelineAsync(Guid id, CancellationToken cancellationToken = default) =>
-        SendAsync<List<DemoIncidentUpdateResponse>>(HttpMethod.Get, $"api/demo/incidents/{id}/updates", null, cancellationToken);
-
-    public virtual Task<DemoApiResponse<bool>> AddTimelineUpdateAsync(Guid id, CreateDemoIncidentUpdateRequest request, CancellationToken cancellationToken = default) =>
-        SendWithoutContentAsync(HttpMethod.Post, $"api/demo/incidents/{id}/updates", request, cancellationToken);
-
     private async Task<DemoApiResponse<T>> SendAsync<T>(
         HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
@@ -61,7 +34,7 @@ public class DemoApiService(HttpClient http)
             return new(response.StatusCode, default, await ReadProblemAsync(response, cancellationToken));
 
         var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken: cancellationToken)
-            ?? throw new JsonException("The demo server returned an empty response.");
+            ?? throw new JsonException("The server returned an empty response.");
         return new(response.StatusCode, value, null);
     }
 

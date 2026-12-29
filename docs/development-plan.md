@@ -33,7 +33,7 @@ their stated foundation, not every later feature that builds on it.
 Task 3's manual accessibility review is tracked separately under
 [Requires manual review](#requires-manual-review) and remains a release gate.
 
-This is the proposed development order from the current demo to an initial
+This is the proposed development order from the current application to an initial
 deployable release. The requirements do not define a formal Phase 1 feature
 list, so the sequence and release scope below are a planning proposal, not an
 approved reclassification of their priorities.
@@ -47,21 +47,16 @@ declaring a requirement complete.
 
 ## Starting point and constraints
 
-The current .NET 10 Blazor WebAssembly demo has local personas, a PostgreSQL
-demo graph, status propagation, incidents and updates, polling, health checks,
-and smoke tests. Tasks 1-2 also provide a separate inventory schema and
-authorized inventory API with database-backed groups and grants. Task 3 has an
-initial inventory UI, profiles, and custom taxonomy, with automated API,
-PostgreSQL, browser, and accessibility smoke checks. Manual accessibility
-review remains open. The dashboard still uses demo data; inventory now has a
-persisted dependency graph and effective status, verified in PostgreSQL and
-browser/API smoke checks. These are foundations, not a production-ready
-identity or complete inventory and authorization system.
+The current .NET 10 application uses the inventory schema and authorized
+inventory API for operational views, dependencies, status and incidents. Its
+old simulated dashboard and data model have been retired. The pre-release EF
+migration chain has been replaced by a single inventory baseline; existing
+development databases are not automatically converted.
 
-The demo is complete; its impersonation remains available only for local
-development. It is not authentication: the demo remains development-only,
-loopback-only, and limited to fictional data. Implementing Entra ID is a tracked
-task and a release prerequisite, not an optional production alternative.
+Local persona impersonation remains development-only and loopback-only. It is
+not authentication; use fictional data only in an isolated environment.
+Implementing Entra ID is a tracked task and a release prerequisite, not an
+optional production alternative. Manual accessibility review remains open.
 
 Follow the [coding standards](./coding-standards-accord.md): controllers
 validate transport input, call `Accord.Api.Core` services, and map results;
@@ -73,10 +68,14 @@ states, required audit records, documentation, and DBA-run migrations as
 appropriate; do not defer these basics until release hardening. New
 authorization-sensitive mutations and provisioning paths must coordinate with
 the existing inventory mutation lock, including soft-deletion and revocation.
-Maintain demo regression checks until the corresponding demo path is retired.
-Replace `Demo` services and endpoints only as their real counterparts become
-usable; keep impersonation explicitly development-only until task 9 replaces
-or isolates it.
+Keep impersonation explicitly development-only until task 9 replaces or
+isolates it.
+
+The fresh baseline passed standalone Compose startup, rollback and
+data-preservation checks, the administrator update-page browser check, and the
+inventory browser workflow. The PostgreSQL suite passed 47 tests, skipped one
+Mailpit test, and failed the scheduled-outage transition count test; that test
+passes when run separately.
 
 ## Development order
 
@@ -88,9 +87,8 @@ node schema, PostgreSQL mappings and migrations, UUIDv7 IDs, concurrency and
 soft-delete rules, and DBA-run deployment scripts without runtime DDL.
 
 Model organizations, people, groups, owners, and node grants sufficiently to
-support authorization and inventory. The foundation schema is additive and
-leaves fictional demo data in its existing tables; decide separately whether
-to import that data before replacing or removing the demo tables. See
+support authorization and inventory. The simulated model has been retired and
+its data is not automatically imported into inventory. See
 [inventory database operations](./inventory-database-operations.md).
 
 **Exit:** A fresh database and an upgrade from the supported previous schema
@@ -202,9 +200,8 @@ Build the production graph against inventory nodes in small vertical slices:
    creation. Do not expose hidden node or relationship details in errors.
 5. Add audit records, focused API and browser tests, PostgreSQL concurrency
    and migration tests, and operator documentation. Keep the existing demo
-   graph and incidents functioning until their production replacements are
-   wired into the corresponding views; decide separately whether fictional
-   demo data needs migration.
+   graph and incidents functioning until their inventory-backed replacements
+   are wired into the corresponding views. The simulated paths are now retired.
 
 Use graph-level fixtures or test drivers for simultaneous status sources;
 task 5 owns the incident lifecycle and its integration with those sources.
@@ -366,8 +363,8 @@ Representative personas can complete the documented workflows; accessibility,
 polling, tab-focus refresh, and browser error states are tested.
 
 **Implemented baseline:** `/operations`, `/service-desk`, and `/triage` provide
-an API-backed operations workspace while preserving the fictional demo at
-`/demo-triage`. It includes visible owned services, health-check summaries,
+an API-backed operations workspace. The fictional demo triage was retired.
+The workspace includes visible owned services, health-check summaries,
 searchable visible inventory, catalogue and integration summaries, outage and
 maintenance details, authorized contact hand-off, opt-in owner-contact impact
 exports, per-outage notification mute controls, and a selected-service

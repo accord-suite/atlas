@@ -22,7 +22,7 @@
 ### Data Synchronization & Networking Protocol
 
 * **Stateless HTTP Polling Architecture:** Eliminates long-lived WebSocket or SignalR connections to minimize state synchronization overhead on load-balanced campus infrastructure.
-* **Polling Cadence:** Global dashboards and service health monitors automatically synchronize via lightweight REST calls (`GET /api/status/summary`) every 30 to 60 seconds (configurable per deployment).
+* **Polling Cadence:** Global dashboards and service health monitors automatically synchronize via lightweight inventory REST calls every 30 to 60 seconds (configurable per deployment).
 * **Tab Visibility Re-Sync:** Implements the Page Visibility API via JS Interop to pause timers during background operation and trigger an immediate data fetch when the browser tab regains user focus.
 
 ### Accessibility, Terminology & Security Baselines
@@ -66,9 +66,9 @@ representative-persona testing.
 
 The development-only operational workspace is available at `/operations`,
 `/service-desk`, and `/triage`. `/triage` is now the API-backed service-desk
-view; the earlier fictional demo triage remains available at `/demo-triage`.
-The root route remains the local development demo and does not yet provide
-production identity or an institutional dashboard.
+view; the earlier fictional demo triage has been retired. The root route
+provides persona sign-in and links to the inventory-backed dashboard. It does
+not yet provide production identity.
 The workspace includes owned-service and health-check summaries, searchable
 visible inventory, catalogue and integration sections, a scheduled/active
 maintenance calendar, outage impact details, opt-in authorized owner-email
@@ -150,7 +150,7 @@ inventory above. An unbounded single-view campus-wide map, remaining
 layered-flow interactions, and governance-attestation links remain
 unimplemented. The browser smoke workflow passed against an isolated fresh
 API/Web host with a disposable fictional database. It covers the operational
-route, automated accessibility scan, mobile reflow, demo-triage preservation,
+route, automated accessibility scan, mobile reflow, impersonation landing,
 API error recovery, visibility resynchronization, 30-second polling, CSV
 initiation, directory access restrictions, and mobile navigation focus.
 Manual accessibility review remains necessary.

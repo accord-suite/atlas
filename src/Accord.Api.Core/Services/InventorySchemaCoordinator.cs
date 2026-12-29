@@ -1,4 +1,3 @@
-using Accord.Infrastructure;
 using Accord.Infrastructure.Inventory;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -81,29 +80,7 @@ public class InventorySchemaCoordinator(string connectionString)
         if (applied.Length > known.Length || !applied.SequenceEqual(known.Take(applied.Length)))
             return new(InventorySchemaState.Incompatible, []);
         var pending = known.Skip(applied.Length).ToList();
-        if (await HasDemoMigrationHistoryAsync(connection, cancellationToken))
-        {
-            var demoOptions = new DbContextOptionsBuilder<DemoDbContext>()
-                .UseNpgsql(connection, builder => builder.MigrationsHistoryTable("__EFDemoMigrationsHistory")).Options;
-            await using var demo = new DemoDbContext(demoOptions);
-            var demoKnown = demo.Database.GetMigrations().ToArray();
-            var demoApplied = (await demo.Database.GetAppliedMigrationsAsync(cancellationToken)).ToArray();
-            if (demoApplied.Length > demoKnown.Length || !demoApplied.SequenceEqual(demoKnown.Take(demoApplied.Length)))
-                return new(InventorySchemaState.Incompatible, []);
-            pending.AddRange(demoKnown.Skip(demoApplied.Length));
-        }
         return new(pending.Count == 0 ? InventorySchemaState.Current : InventorySchemaState.UpdateRequired, pending);
-    }
-
-    internal static async Task<bool> HasDemoMigrationHistoryAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand("""
-            SELECT EXISTS (
-                SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = current_schema() AND c.relname = '__EFDemoMigrationsHistory' AND c.relkind IN ('r', 'p')
-            )
-            """, connection);
-        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
     private static string CoordinationConnectionString(string value)

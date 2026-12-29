@@ -4,7 +4,7 @@
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
 <FluentHeader Class="app-header">
-    <a class="app-brand" href="/">Accord <span>Development demo</span></a>
+    <a class="app-brand" href="/">Accord</a>
     <button class="nav-toggle secondary" aria-expanded="@_navigationOpen.ToString().ToLowerInvariant()"
             aria-controls="app-navigation" @onclick="ToggleNavigation" @ref="_navigationButton">
         Menu
@@ -13,7 +13,7 @@
 <div class="app-layout">
     <nav id="app-navigation" class="@(_navigationOpen ? "app-navigation open" : "app-navigation")"
          aria-label="Primary navigation" tabindex="-1" @onkeydown="HandleNavigationKeyAsync" @ref="_navigation">
-        <NavLink href="/" Match="NavLinkMatch.All">Demo dashboard</NavLink>
+        <NavLink href="/" Match="NavLinkMatch.All">Sign in</NavLink>
         <NavLink href="/operations">My services</NavLink>
         <NavLink href="/triage">Service desk triage</NavLink>
         <NavLink href="/inventory">Inventory</NavLink>
@@ -24,10 +24,9 @@
         <NavLink href="/outages/calendar">Outage calendar</NavLink>
         <NavLink href="/outages/health-checks">Owner health checks</NavLink>
         <NavLink href="/public-status-preview">Public status preview</NavLink>
-        <NavLink href="/demo-triage">Demo triage</NavLink>
     </nav>
     <main id="main-content" tabindex="-1">
-        <p class="demo-banner"><strong>Development demo.</strong> Impersonation is not authentication. Use fictional data only.</p>
+        <p class="demo-banner"><strong>Impersonation is not authentication.</strong> Use fictional data only in an isolated environment.</p>
         @Body
     </main>
 </div>
