@@ -11,7 +11,8 @@ of remaining work and release prerequisites.
 ## Run the Docker demo
 
 With Docker Compose installed, run the [example stack](compose.example.yml)
-from the repository root:
+from a complete repository checkout, not a standalone copy of the Compose
+file. The database initialization scripts and persona fixture are required:
 
 ```bash
 docker compose -f compose.example.yml up -d
@@ -33,6 +34,12 @@ named volumes; initialization scripts run only when the database volume is
 first created. Back up existing data and follow the
 [upgrade instructions](docs/inventory-database-operations.md) when updating
 images. The Compose file uses initialization scripts from this checkout.
+If database initialization fails, inspect the first error in
+`docker compose -f compose.example.yml logs db`. PostgreSQL runs initialization
+scripts only for an empty volume; restarting will not finish an interrupted initialization.
+Restore a verified backup, or recreate the database volume only after
+confirming its contents are disposable. The database health check indicates
+PostgreSQL availability; check `/health/ready` for application schema readiness.
 
 ## Run
 

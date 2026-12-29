@@ -7,17 +7,30 @@ services:
       POSTGRES_PASSWORD: accord_demo_only
     volumes:
       - accord_db:/var/lib/postgresql/data
-      - ./db-init:/opt/accord/db-init:ro
-      - ./tests/fixtures/inventory-personas.sql:/opt/accord/inventory-personas.sql:ro
-      - ./containers/init-demo.sh:/docker-entrypoint-initdb.d/001-accord-demo.sh:ro
+      - type: bind
+        source: ./db-init
+        target: /opt/accord/db-init
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./tests/fixtures/inventory-personas.sql
+        target: /opt/accord/inventory-personas.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./containers/init-demo.sh
+        target: /docker-entrypoint-initdb.d/001-accord-demo.sh
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
+      # The PostgreSQL image's temporary initialization server accepts only Unix sockets.
       test:
         - CMD-SHELL
         - >-
-          pg_isready -h 127.0.0.1 -U accord_demo -d accord_demo &&
-          PGPASSWORD="$${POSTGRES_PASSWORD}" psql -h 127.0.0.1 -U accord_demo -d accord_demo -Atqc
-          "SELECT EXISTS (SELECT 1 FROM node_owners WHERE node_id = '40000000-0000-0000-0000-000000000002' AND user_id = '20000000-0000-0000-0000-000000000001' AND owner_type = 1)"
-          | grep -qx t
+          pg_isready -h 127.0.0.1 -U accord_demo -d accord_demo
       interval: 5s
       timeout: 5s
       retries: 30
