@@ -173,14 +173,18 @@ else if (_lastUpdated is not null)
         else if (IsCatalogue && _details.Profile?.Application is { } application)
         {
             <dl class="operations-details">
+                <dt>Component type</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.ComponentTypeId)</dd>
+                <dt>Ownership and management</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.ManagementId)</dd>
+                <dt>Solution type</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.SolutionTypeId)</dd>
+                <dt>Fit</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.FitId)</dd>
                 <dt>Target state</dt><dd>@(application.TargetState ?? "Not recorded")</dd>
                 <dt>Vendor</dt><dd>@(_selected.Application?.Vendor ?? "Not recorded")</dd>
                 <dt>Support contract</dt><dd>@(application.HasSupportContract ? "In place" : "Not recorded")</dd>
                 <dt>Deployment method</dt><dd>@(application.DeploymentMethod ?? "Not recorded")</dd>
                 <dt>Assessment score</dt><dd>@(application.AssessmentScore?.ToString() ?? "Not recorded")</dd>
-                <dt>Technical fit</dt><dd>@(application.TechnicalFit ?? "Not recorded")</dd>
+                <dt>Legacy application technical fit</dt><dd>@(application.TechnicalFit ?? "Not recorded")</dd>
                 <dt>Standards status</dt><dd>@(application.StandardsStatus ?? "Not recorded")</dd>
-                <dt>Centrally managed</dt><dd>@BoolText(application.IsCentrallyManaged)</dd>
+                <dt>Legacy centrally managed flag</dt><dd>@BoolText(application.IsCentrallyManaged)</dd>
                 <dt>WAF enabled</dt><dd>@BoolText(application.WafEnabled)</dd>
                 <dt>Internet-facing</dt><dd>@BoolText(application.InternetFacing)</dd>
                 <dt>Data residency</dt><dd>@(application.DataResidency ?? "Not recorded")</dd>
@@ -215,6 +219,7 @@ else if (_lastUpdated is not null)
     private List<DirectoryNodeResponse> _items = [];
     private DirectoryNodeResponse? _selected;
     private NodeDetailsResponse? _details;
+    private TaxonomyResponse? _taxonomy;
     private string _search = "";
     private string _statusFilter = "";
     private string _wafFilter = "";
@@ -426,7 +431,14 @@ else if (_lastUpdated is not null)
             if (_disposed || version != _selectionVersion) return;
             if (!result.IsSuccess || result.Value is null)
                 _detailError = result.Detail ?? $"Unable to load details (HTTP {(int)result.StatusCode}).";
-            else _details = result.Value.Details;
+            else
+            {
+                var taxonomy = await Api.GetTaxonomyAsync();
+                if (_disposed || version != _selectionVersion) return;
+                if (!taxonomy.IsSuccess || taxonomy.Value is null)
+                    _detailError = taxonomy.Detail ?? $"Unable to load component values (HTTP {(int)taxonomy.StatusCode}).";
+                else { _taxonomy = taxonomy.Value; _details = result.Value.Details; }
+            }
         }
 
         catch (HttpRequestException) { if (version == _selectionVersion) _detailError = "Unable to connect to the Accord API."; }
@@ -441,6 +453,8 @@ else if (_lastUpdated is not null)
     }
 
     private static string BoolText(bool? value) => value switch { true => "Yes", false => "No", null => "Not recorded" };
+    private string ComponentOptionText(Guid? id) =>
+        _taxonomy?.ComponentOptions.FirstOrDefault(option => option.Id == id)?.Name ?? "Not recorded";
     private static string FieldText(DirectoryNodeResponse item, string? value) =>
         item.CanRead is true ? value ?? "Not recorded" : "Not available at your access level";
 

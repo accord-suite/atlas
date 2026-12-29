@@ -8,7 +8,7 @@ namespace Accord.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/nodes")]
-public class InventoryNodesController(InventoryNodeService nodes, InventoryGraphService graph) : ControllerBase
+public class InventoryNodesController(InventoryNodeService nodes, InventoryGraphService graph, InventoryImportService imports) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
@@ -138,6 +138,22 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
         if (result.Code == InventoryResultCode.Success && result.Id is Guid id)
             return CreatedAtAction(nameof(Get), new { id }, new CreateNodeResponse(id));
         return Map(result);
+    }
+
+    [HttpPost("import/validate")]
+    [RequestSizeLimit(8_000_000)]
+    public async Task<IActionResult> ValidateImport([FromBody] InventoryImportRequest request, CancellationToken cancellationToken)
+    {
+        var result = await imports.ValidateAsync(User, request, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
+    [HttpPost("import")]
+    [RequestSizeLimit(8_000_000)]
+    public async Task<IActionResult> Import([FromBody] InventoryImportRequest request, CancellationToken cancellationToken)
+    {
+        var result = await imports.ImportAsync(User, request, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
     }
 
     [HttpPost("{id:guid}/name")]

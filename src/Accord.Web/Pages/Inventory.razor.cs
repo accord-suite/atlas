@@ -51,6 +51,16 @@ public partial class Inventory
     private string _editVendorName = "", _editVendorContactName = "", _editVendorContactEmail = "", _editVendorNotes = "";
     private string _editDependencyNotes = "", _editDependencyProtocol = "";
     private string _presetCode = "", _presetName = "", _presetVersion = "", _optionCode = "", _optionName = "";
+    private string _componentOptionGroup = "component_type", _componentOptionName = "";
+    private string _newEnvironmentName = "", _newContact = "", _newDescription = "", _newServiceUrl = "", _newDocumentationUrl = "", _newCodeRepoUrl = "";
+    private string _editEnvironmentName = "", _editContact = "";
+    private Guid? _newComponentType, _newManagement, _newSolutionType, _newLifecycleOption, _newFit;
+    private Guid? _editComponentType, _editManagement, _editSolutionType, _editLifecycleOption, _editFit;
+    private Guid? _componentOptionId;
+    private short? _componentOptionBehavior;
+    private int _componentOptionSort;
+    private int _componentOptionSelectionVersion;
+    private bool _componentOptionActive = true;
     private Guid? _selectedPreset;
     private Guid? _newUpstreamProvider, _selectedProvider;
     private Guid? _editDependencyProvider;
@@ -85,7 +95,7 @@ public partial class Inventory
                 (_kindFilter == "" || node.NodeKind == _kindFilter) &&
                 (_statusFilter == "" || node.EffectiveStatus == _statusFilter) &&
                 (_environmentFilter == "" || node.Environment == _environmentFilter) &&
-                (_lifecycleFilter == "" || node.LifecycleStage == _lifecycleFilter));
+                (_lifecycleFilter == "" || node.LifecycleOptionId?.ToString() == _lifecycleFilter));
             return _sort switch
             {
                 "name-desc" => filtered.OrderByDescending(node => node.Name, StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Id).ToList(),
@@ -105,6 +115,82 @@ public partial class Inventory
     private void PreviousPage() { if (_page > 0) _page--; }
     private void NextPage() { if ((_page + 1) * PageSize < FilteredNodes.Count) _page++; }
     private void MarkDirty(string section) => _dirtySections.Add(section);
+
+    private IEnumerable<ComponentOptionResponse> ComponentOptions(string group, bool includeInactive = false) =>
+        _taxonomy?.ComponentOptions.Where(option => option.Group == group && (includeInactive || option.IsActive)) ?? [];
+
+    private IEnumerable<ComponentOptionResponse> AvailableComponentOptions(string group, Guid? selected) =>
+        ComponentOptions(group, true).Where(option => option.IsActive || option.Id == selected);
+
+    private short? ComponentOptionBehavior(Guid? id) =>
+        _taxonomy?.ComponentOptions.FirstOrDefault(option => option.Id == id)?.Behavior;
+
+    private void SetEditLifecycle()
+    {
+        if (ComponentOptionBehavior(_editLifecycleOption) is short behavior) _editLifecycle = behavior;
+    }
+
+    private void ResetComponentOption()
+    {
+        _componentOptionId = null;
+        LoadComponentOption();
+    }
+
+    private async Task ChangeComponentOptionGroupAsync(ChangeEventArgs args)
+    {
+        if (_dirtySections.Contains("component-option") &&
+            !await ConfirmAsync("Discard the unsaved component value changes?"))
+        {
+            _componentOptionSelectionVersion++;
+            return;
+        }
+        _dirtySections.Remove("component-option");
+        _componentOptionGroup = args.Value?.ToString() ?? "";
+        ResetComponentOption();
+    }
+
+    private async Task ChangeComponentOptionAsync(ChangeEventArgs args)
+    {
+        if (_dirtySections.Contains("component-option") &&
+            !await ConfirmAsync("Discard the unsaved component value changes?"))
+        {
+            _componentOptionSelectionVersion++;
+            return;
+        }
+        _dirtySections.Remove("component-option");
+        _componentOptionId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        LoadComponentOption();
+    }
+
+    private void LoadComponentOption()
+    {
+        var option = ComponentOptions(_componentOptionGroup, true).FirstOrDefault(item => item.Id == _componentOptionId);
+        _componentOptionName = option?.Name ?? "";
+        _componentOptionBehavior = option?.Behavior;
+        _componentOptionSort = option?.SortOrder ?? 0;
+        _componentOptionActive = option?.IsActive ?? true;
+    }
+
+    private Task SaveComponentOptionAsync() => RunAsync(async () =>
+    {
+        var request = new SaveComponentOptionRequest(_componentOptionGroup, _componentOptionName,
+            _componentOptionBehavior, _componentOptionSort, _componentOptionActive);
+        if (_componentOptionId is Guid id)
+        {
+            if (!Check(await Api.UpdateComponentOptionAsync(id, request))) return;
+        }
+        else
+        {
+            var result = await Api.CreateComponentOptionAsync(request);
+            if (!Check(result) || result.Value is null) return;
+            _componentOptionId = result.Value.Id;
+        }
+        var taxonomy = await Api.GetTaxonomyAsync();
+        if (!Check(taxonomy)) return;
+        _taxonomy = taxonomy.Value;
+        LoadComponentOption();
+        _message = "Component value saved.";
+    }, "component-option");
 
     private async Task ConfirmNavigationAsync(LocationChangingContext context)
     {
@@ -181,6 +267,17 @@ public partial class Inventory
             var taxonomy = await Api.GetTaxonomyAsync();
             if (version != _loadVersion || !Check(taxonomy)) return;
             _taxonomy = taxonomy.Value;
+            if (IsCreate)
+            {
+                var kinds = ComponentOptions("kind").Where(option => _isAdmin || option.Behavior <= 4).ToArray();
+                if (!kinds.Any(option => option.Behavior == _newKind) && kinds.FirstOrDefault()?.Behavior is short kindBehavior)
+                    _newKind = kindBehavior;
+                var environments = ComponentOptions("environment").ToArray();
+                if (!environments.Any(option => option.Behavior == _newEnvironment) &&
+                    environments.FirstOrDefault()?.Behavior is short environmentBehavior)
+                    _newEnvironment = environmentBehavior;
+                ValidateNewProvider();
+            }
             if (NodeId is Guid id) await LoadNodeAsync(id, version);
         }
         catch (HttpRequestException) { if (version == _loadVersion) _error = "Unable to connect to the inventory server."; }
@@ -217,6 +314,14 @@ public partial class Inventory
         _editDocumentationUrl = details.DocumentationUrl ?? "";
         _editKnowledgebaseUrl = details.KnowledgebaseUrl ?? "";
         _editCodeRepoUrl = details.CodeRepoUrl ?? "";
+        var metadata = details.ComponentMetadata;
+        _editComponentType = metadata?.ComponentTypeId;
+        _editManagement = metadata?.ManagementId;
+        _editSolutionType = metadata?.SolutionTypeId;
+        _editLifecycleOption = metadata?.LifecycleOptionId;
+        _editFit = metadata?.FitId;
+        _editEnvironmentName = metadata?.EnvironmentName ?? "";
+        _editContact = metadata?.TechnicalContact ?? "";
         _editEnvironment = ValueFor(Environments, details.Environment);
         _editLifecycle = ValueFor(Lifecycles, details.LifecycleStage);
         _editCriticality = ValueFor(Criticalities, details.CriticalityTier);
@@ -272,9 +377,28 @@ public partial class Inventory
     private string KindLabel(string kind)
     {
         var key = kind switch { "TechComponent" => "Component", "UserApplication" => "BusinessApplication", _ => kind };
+        var value = Kinds.FirstOrDefault(choice => choice.Key == kind)?.Value;
         return _taxonomy?.Labels.FirstOrDefault(label => label.EntityKey == key)?.SingularLabel
+            ?? ComponentOptions("kind", true).FirstOrDefault(option => option.Behavior == value)?.Name
             ?? Kinds.FirstOrDefault(choice => choice.Key == kind)?.Label ?? kind;
     }
+
+    private string ComponentOptionLabel(Guid? id) =>
+        _taxonomy?.ComponentOptions.FirstOrDefault(option => option.Id == id)?.Name ?? "Not specified";
+
+    private static string? SafeExternalUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri.ToString() : null;
+
+    private string EnvironmentLabel(string? environment)
+    {
+        if (environment is null) return "Not available";
+        var value = Environments.FirstOrDefault(option => option.Key == environment)?.Value;
+        return ComponentOptions("environment", true).FirstOrDefault(option => option.Behavior == value)?.Name ?? environment;
+    }
+
+    private string LifecycleLabel(Guid? id, string? lifecycle) =>
+        id is null ? lifecycle ?? "Not available" : ComponentOptionLabel(id);
 
     private IEnumerable<CustomFieldResponse> CustomFields(NodeDetailsResponse detail) =>
         _taxonomy?.CustomFields.Where(field => field.TargetNodeKind == ValueFor(Kinds, detail.NodeKind)) ?? [];
@@ -326,8 +450,11 @@ public partial class Inventory
         var group = _options?.Groups.FirstOrDefault(group => group.Id == _newGroup);
         if (org is null || (!_isAdmin && group is null) || (group is not null && group.OrgUnitId != org.Id))
         { _error = "Select an authorized organization and owning group."; return; }
-        var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment, 1, _newCriticality, group?.Id,
-            _newUpstreamProvider, _newUpstreamSeverity, _newUpstreamRelationship));
+        var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment,
+            ComponentOptionBehavior(_newLifecycleOption) ?? 1, _newCriticality, group?.Id,
+            _newUpstreamProvider, _newUpstreamSeverity, _newUpstreamRelationship,
+            new(_newComponentType, _newManagement, _newSolutionType, _newLifecycleOption, _newFit, _newEnvironmentName, _newContact),
+            _newDescription, _newServiceUrl, _newDocumentationUrl, _newCodeRepoUrl));
         if (Check(response) && response.Value is not null)
         {
             _dirtySections.Remove("create");
@@ -352,7 +479,8 @@ public partial class Inventory
         var owners = _technicalOwners.Select(id => new OwnerAssignment(id, 1))
             .Concat(_businessOwners.Select(id => new OwnerAssignment(id, 2))).ToList();
         var request = new UpdateNodeRequest(detail.RowVersion, _editName, _editEnvironment, _editLifecycle,
-            _editCriticality, _editDisplay, _editDescription, _editServiceUrl, _editDocumentationUrl, _editKnowledgebaseUrl, _editCodeRepoUrl, owners);
+            _editCriticality, _editDisplay, _editDescription, _editServiceUrl, _editDocumentationUrl, _editKnowledgebaseUrl, _editCodeRepoUrl, owners,
+            new(_editComponentType, _editManagement, _editSolutionType, _editLifecycleOption, _editFit, _editEnvironmentName, _editContact));
         if (!Check(await Api.UpdateAsync(detail.Id, request))) return;
         await RefreshAsync(detail.Id, "Node saved.");
     }, "edit", true);

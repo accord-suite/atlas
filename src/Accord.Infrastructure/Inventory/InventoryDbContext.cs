@@ -10,6 +10,7 @@ namespace Accord.Infrastructure.Inventory;
 public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)
 {
     public DbSet<Node> Nodes => Set<Node>();
+    public DbSet<ComponentOption> ComponentOptions => Set<ComponentOption>();
     public DbSet<DependencyEdge> DependencyEdges => Set<DependencyEdge>();
     public DbSet<NodeStatus> NodeStatuses => Set<NodeStatus>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
@@ -124,6 +125,18 @@ internal sealed class NodeConfiguration : IEntityTypeConfiguration<Node>
         entity.Property(node => node.DocumentationUrl).HasColumnName("documentation_url").HasMaxLength(300);
         entity.Property(node => node.KnowledgebaseUrl).HasColumnName("knowledgebase_url").HasMaxLength(300);
         entity.Property(node => node.CodeRepoUrl).HasColumnName("code_repo_url").HasMaxLength(300);
+        entity.Property(node => node.ComponentTypeId).HasColumnName("component_type_id");
+        entity.Property(node => node.ManagementId).HasColumnName("management_id");
+        entity.Property(node => node.SolutionTypeId).HasColumnName("solution_type_id");
+        entity.Property(node => node.LifecycleOptionId).HasColumnName("lifecycle_option_id");
+        entity.Property(node => node.FitId).HasColumnName("fit_id");
+        entity.Property(node => node.EnvironmentName).HasColumnName("environment_name").HasMaxLength(50);
+        entity.Property(node => node.TechnicalContact).HasColumnName("technical_contact").HasMaxLength(256);
+        entity.HasOne<ComponentOption>().WithMany().HasForeignKey(node => node.ComponentTypeId);
+        entity.HasOne<ComponentOption>().WithMany().HasForeignKey(node => node.ManagementId);
+        entity.HasOne<ComponentOption>().WithMany().HasForeignKey(node => node.SolutionTypeId);
+        entity.HasOne<ComponentOption>().WithMany().HasForeignKey(node => node.LifecycleOptionId);
+        entity.HasOne<ComponentOption>().WithMany().HasForeignKey(node => node.FitId);
         entity.Property(node => node.CustomAttributes).HasColumnName("custom_attributes").HasColumnType("jsonb").IsRequired();
         entity.Property(node => node.LastVerifiedAt).HasColumnName("last_verified_at");
         entity.Property(node => node.CreatedAt).HasColumnName("created_at");
@@ -131,6 +144,27 @@ internal sealed class NodeConfiguration : IEntityTypeConfiguration<Node>
         entity.Property(node => node.RowVersion).HasColumnName("xmin").IsRowVersion();
         entity.HasOne<OrgUnit>().WithMany().HasForeignKey(node => node.OrgUnitId);
         entity.HasIndex(node => node.CustomAttributes).HasMethod("gin");
+    }
+}
+
+internal sealed class ComponentOptionConfiguration : IEntityTypeConfiguration<ComponentOption>
+{
+    public void Configure(EntityTypeBuilder<ComponentOption> entity)
+    {
+        entity.ToTable("component_options", table =>
+        {
+            table.HasCheckConstraint("ck_component_options_group", "\"group\" IN ('kind', 'environment', 'component_type', 'management', 'solution_type', 'lifecycle', 'fit')");
+            table.HasCheckConstraint("ck_component_options_name", "length(trim(name)) > 0");
+            table.HasCheckConstraint("ck_component_options_behavior", "COALESCE((\"group\" = 'kind' AND behavior BETWEEN 1 AND 6) OR (\"group\" = 'environment' AND behavior BETWEEN 1 AND 4) OR (\"group\" = 'lifecycle' AND behavior BETWEEN 0 AND 3) OR (\"group\" IN ('component_type', 'management', 'solution_type', 'fit') AND behavior IS NULL), false)");
+        });
+        entity.HasKey(option => option.Id);
+        entity.Property(option => option.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(option => option.Group).HasColumnName("group").HasMaxLength(30).IsRequired();
+        entity.Property(option => option.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+        entity.Property(option => option.Behavior).HasColumnName("behavior");
+        entity.Property(option => option.SortOrder).HasColumnName("sort_order");
+        entity.Property(option => option.IsActive).HasColumnName("is_active");
+        entity.HasIndex(option => new { option.Group, option.Name }).IsUnique();
     }
 }
 
@@ -162,6 +196,7 @@ internal sealed class DependencyEdgeConfiguration : IEntityTypeConfiguration<Dep
                 table.HasCheckConstraint("ck_dependency_edges_severity", "edge_severity BETWEEN 1 AND 2");
                 table.HasCheckConstraint("ck_dependency_edges_approval", "approval_status BETWEEN 0 AND 2");
                 table.HasCheckConstraint("ck_dependency_edges_relationship", "relationship_type BETWEEN 1 AND 2");
+                table.HasCheckConstraint("ck_dependency_edges_active_relationship", "ended_at IS NOT NULL OR relationship_type = 1");
                 table.HasCheckConstraint("ck_dependency_edges_direction", "request_direction BETWEEN 0 AND 3");
                 table.HasCheckConstraint("ck_dependency_edges_port", "network_port IS NULL OR network_port BETWEEN 1 AND 65535");
             });

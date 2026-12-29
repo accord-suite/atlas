@@ -22,6 +22,13 @@ public class Node : SoftDeletableEntity
     public string? DocumentationUrl { get; set; }
     public string? KnowledgebaseUrl { get; set; }
     public string? CodeRepoUrl { get; set; }
+    public Guid? ComponentTypeId { get; set; }
+    public Guid? ManagementId { get; set; }
+    public Guid? SolutionTypeId { get; set; }
+    public Guid? LifecycleOptionId { get; set; }
+    public Guid? FitId { get; set; }
+    public string? EnvironmentName { get; set; }
+    public string? TechnicalContact { get; set; }
     public JsonDocument CustomAttributes { get; set; } = JsonDocument.Parse("{}");
     public DateTimeOffset? LastVerifiedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

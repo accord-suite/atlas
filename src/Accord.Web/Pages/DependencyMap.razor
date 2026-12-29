@@ -79,7 +79,7 @@ else if (_map is not null)
         <h2 id="map-heading">Visible dependency map</h2>
         <p role="status">@VisibleNodes.Count visible nodes and @VisibleEdges.Count visible relationships match the current filters.</p>
         <p>A downstream consumer relies on an upstream provider.</p>
-        <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Dashed lines indicate unapproved relationships or approved Soft Depends on relationships; Hosted on relationships propagate fully when approved." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow; unapproved relationships are dashed.")</p>
+        <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Dashed lines indicate unapproved or approved Soft dependencies." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow; unapproved relationships are dashed.")</p>
         @if (CanRenderGraph)
         {
             <div class="map-controls">

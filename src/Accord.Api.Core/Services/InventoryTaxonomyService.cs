@@ -30,7 +30,62 @@ public class InventoryTaxonomyService(
             .OrderBy(field => field.SectionGroup).ThenBy(field => field.Label)
             .Select(field => new CustomFieldResponse((short)field.TargetNodeKind, field.Key, field.Label,
                 field.DataType, field.OptionsJson, field.SectionGroup, field.IsRequired)).ToListAsync(cancellationToken);
-        return new(presets, options, labels, fields);
+        var componentOptions = await db.ComponentOptions.AsNoTracking()
+            .OrderBy(option => option.Group).ThenBy(option => option.SortOrder).ThenBy(option => option.Name)
+            .Select(option => new ComponentOptionResponse(option.Id, option.Group, option.Name,
+                option.Behavior, option.SortOrder, option.IsActive)).ToListAsync(cancellationToken);
+        return new(presets, options, labels, fields, componentOptions);
+    }
+
+    public virtual async Task<InventoryResult> SaveComponentOptionAsync(
+        ClaimsPrincipal principal, Guid? id, SaveComponentOptionRequest request, CancellationToken cancellationToken)
+    {
+        var name = request.Name?.Trim();
+        var group = request.Group;
+        var validBehavior = group switch
+        {
+            "kind" => request.Behavior is >= 1 and <= 6,
+            "environment" => request.Behavior is >= 1 and <= 4,
+            "lifecycle" => request.Behavior is >= 0 and <= 3,
+            "component_type" or "management" or "solution_type" or "fit" => request.Behavior is null,
+            _ => false
+        };
+        if (string.IsNullOrEmpty(name) || name.Length > 200 || name.Any(char.IsControl) ||
+            !validBehavior || request.SortOrder < 0)
+            return new(InventoryResultCode.Invalid, "Provide a valid option name, group, behavior, and sort order.");
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        if (!await authorization.IsSystemAdminAsync(principal, cancellationToken))
+            return new(InventoryResultCode.Forbidden, "System administrator access is required.");
+        var option = id is Guid optionId
+            ? await db.ComponentOptions.SingleOrDefaultAsync(item => item.Id == optionId, cancellationToken)
+            : null;
+        if (id is not null && option is null) return new(InventoryResultCode.NotFound);
+        if (option is not null && (option.Group != group || option.Behavior != request.Behavior))
+            return new(InventoryResultCode.Invalid, "An existing option's group and behavior cannot be changed.");
+        var normalizedName = await db.Database.SqlQuery<string>($"""
+            SELECT lower(btrim({name})) AS "Value"
+            """).SingleAsync(cancellationToken);
+        if (await db.ComponentOptions.AnyAsync(item => item.Id != id && item.Group == group &&
+            item.Name.Trim().ToLower() == normalizedName, cancellationToken))
+            return new(InventoryResultCode.Conflict, "An option with this name already exists in this group.");
+        if (id is null && group is "kind" or "environment" &&
+            await db.ComponentOptions.AnyAsync(item => item.Group == group && item.Behavior == request.Behavior, cancellationToken))
+            return new(InventoryResultCode.Conflict, "This built-in behavior already has an option.");
+        if (option is { IsActive: true } && !request.IsActive &&
+            !await db.ComponentOptions.AnyAsync(item => item.Id != option.Id && item.Group == group && item.IsActive, cancellationToken))
+            return new(InventoryResultCode.Conflict, "At least one option in this group must remain active.");
+        if (option is null)
+        {
+            option = new ComponentOption { Group = group!, Behavior = request.Behavior };
+            db.ComponentOptions.Add(option);
+        }
+        option.Name = name;
+        option.SortOrder = request.SortOrder;
+        option.IsActive = request.IsActive;
+        await audit.RecordAsync(principal, option.Id, id is null ? "component-option.create" : "component-option.edit", cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success, Id: option.Id);
     }
 
     internal async Task<List<TaxonomyOptionResponse>> ReadTagsAsync(Guid id, CancellationToken cancellationToken) =>

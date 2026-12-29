@@ -100,6 +100,12 @@ async function verifyOperationalIncidentTimeline(page) {
     await page.unroute(`**${requestPath}`);
 }
 
+async function selectRequiredComponentValues(page) {
+    await page.locator("#new-component-type").selectOption({ label: "Web Application" });
+    await page.locator("#new-management").selectOption({ label: "Managed" });
+    await page.locator("#new-lifecycle").selectOption({ label: "Mature" });
+}
+
 async function verifyTechnologyProfile(page) {
     const name = `Technology UI ${Date.now()}`;
     await page.goto("http://127.0.0.1:5187/inventory/new?kind=1");
@@ -107,6 +113,7 @@ async function verifyTechnologyProfile(page) {
     await page.locator("#new-name").fill(name);
     await page.locator("#new-kind").selectOption("1");
     await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
+    await selectRequiredComponentValues(page);
     await page.getByRole("button", { name: "Register item" }).click();
     await page.getByRole("heading", { name, exact: true }).waitFor();
     await page.locator("#inventory-profile > summary").click();
@@ -146,6 +153,7 @@ async function verifyMissedSystemRegistration(page) {
     const name = `Missed system ${Date.now()}`;
     await page.locator("#new-name").fill(name);
     await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
+    await selectRequiredComponentValues(page);
     await page.getByRole("button", { name: "Register item" }).click();
     await page.getByRole("heading", { name, exact: true }).waitFor();
     await page.getByRole("link", { name: "Return to owner health checks" }).waitFor();
@@ -307,20 +315,20 @@ async function verifyDependencyTerminology(page) {
     await page.locator("#inventory-dependencies > summary").click();
     assert.equal(await page.locator('label[for="upstream-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="dependency-severity"]').innerText(), "Dependency strength");
-    assert.equal(await page.locator('label[for="dependency-relationship"]').innerText(), "Dependency relationship");
+    assert.equal(await page.locator("#dependency-relationship").count(), 0);
     await page.getByText(`${consumerName} depends on ${providerName}`, { exact: false }).waitFor();
     await page.getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).waitFor();
     await page.getByRole("button", { name: "Edit dependency" }).first().click();
     assert.equal(await page.locator('label[for="edit-dependency-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="edit-dependency-severity"]').innerText(), "Dependency strength");
-    assert.equal(await page.locator('label[for="edit-dependency-relationship"]').innerText(), "Dependency relationship");
+    assert.equal(await page.locator("#edit-dependency-relationship").count(), 0);
     await page.goto("http://127.0.0.1:5187/inventory/new");
     await page.getByRole("heading", { name: "Quick register" }).waitFor();
     await page.getByText("Optional dependency", { exact: true }).click();
     assert.equal(await page.locator('label[for="new-upstream"]').innerText(), "Upstream provider (optional)");
     await page.locator("#new-upstream").selectOption(providerId);
     assert.equal(await page.locator('label[for="new-upstream-severity"]').innerText(), "Dependency strength");
-    assert.equal(await page.locator('label[for="new-upstream-relationship"]').innerText(), "Dependency relationship");
+    assert.equal(await page.locator("#new-upstream-relationship").count(), 0);
     const accessibility = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
@@ -519,6 +527,284 @@ async function verifyOutageRedesign(page) {
     await page.unroute(`**/api/v1/outages/${events[0].id}/health-check-requests`);
     await page.unroute(`**/api/v1/outages/${events[0].id}/resolve`);
     await page.unroute(`**/api/v1/outages/${events[0].id}/not-actually-affected/*`);
+}
+
+async function verifyImportWizard(page) {
+    const origin = "http://127.0.0.1:5187";
+    const org = "10000000-0000-0000-0000-000000000001";
+    const header = "Name,Kind,Component Type,Organization ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
+    const stamp = Date.now();
+    const first = `Import app ${stamp}`, second = `Import business ${stamp}`;
+    const row = (name, kind = "User application", environment = "Production", dependencies = "") =>
+        `"${name.replaceAll('"', '""')}",${kind},Web Application,${org},,${environment},Prod,Tier 2,Managed,Vendor Software,Mature,Description,https://example.test/,"${dependencies}",https://example.test/docs,team@example.test,Good Fit,https://example.test/repo`;
+    const upload = csv => page.locator("#import-file").setInputFiles({
+        name: "components.csv", mimeType: "text/csv", buffer: Buffer.from(csv)
+    });
+    const post = (path, data) => page.context().request.post(`${origin}${path}`, {
+        headers: { Origin: origin }, data
+    });
+    for (const [csv, message] of [
+        ["Name,Kind\nwrong,header", "The header does not match the template."],
+        [header, "The file must contain at least one component row."],
+        [header + '"Unterminated', "Malformed CSV row."]
+    ]) {
+        const response = await post("/api/v1/nodes/import/validate", { csv });
+        assert.equal(response.status(), 200);
+        const result = await response.json();
+        assert.equal(result.canImport, false);
+        assert.ok(result.rows.some(item => item.errors.some(error => error.includes(message))));
+    }
+    const malformed = await post("/api/v1/nodes/import/validate", {
+        csv: header + [`"Unterminated`, row(`After malformed ${stamp}`), `"Another unterminated`].join("\r\n")
+    });
+    const malformedRows = (await malformed.json()).rows;
+    assert.deepEqual(malformedRows.map(item => item.line), [2, 3, 4]);
+    assert.equal(malformedRows[1].errors.length, 0, "valid rows after malformed rows must still be checked");
+    const bareQuote = await post("/api/v1/nodes/import/validate", {
+        csv: header + `Bad"quote,User application,${org},,Production,Tier 1`
+    });
+    assert.equal((await bareQuote.json()).canImport, false, "unescaped quotes must be rejected");
+    const bom = await post("/api/v1/nodes/import/validate", {
+        csv: `\ufeff"Name",${header.slice(5)}${row(`BOM ${stamp}`)}`
+    });
+    assert.equal((await bom.json()).canImport, true, "UTF-8 BOM and quoted headers must be accepted");
+    const invalidOwnership = await post("/api/v1/nodes/import/validate", {
+        csv: header + [
+            row(`Bad organization ${stamp}`).replace(org, "ffffffff-ffff-ffff-ffff-ffffffffffff"),
+            row(`Bad group ${stamp}`).replace(`${org},,`, `${org},30000000-0000-0000-0000-000000000003,`)
+        ].join("\r\n")
+    });
+    const ownershipRows = (await invalidOwnership.json()).rows;
+    assert.equal(ownershipRows.length, 2);
+    assert.ok(ownershipRows.every(item => item.errors.some(error => error.includes("cannot create"))));
+    const tooMany = await post("/api/v1/nodes/import/validate", {
+        csv: header + Array(1001).fill("wrong,columns").join("\n")
+    });
+    const lastRow = (await tooMany.json()).rows.at(-1);
+    assert.equal(lastRow.line, 1002);
+    assert.match(lastRow.errors[0], /at most 1000 rows/);
+
+    await page.getByRole("link", { name: "Import", exact: true }).click();
+    await page.getByRole("heading", { name: "Step 1: Download template" }).waitFor();
+    const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("link", { name: "Download template" }).click()
+    ]);
+    assert.equal(download.suggestedFilename(), "accord-components-template.csv");
+    const contents = await require("node:fs/promises").readFile(await download.path(), "utf8");
+    assert.equal(contents, header);
+    await page.getByText("Template values and organization IDs").click();
+    await page.getByRole("region", { name: "Available organizations" }).getByText(org).waitFor();
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+        "the template instructions must reflow on a narrow screen");
+    await page.getByRole("button", { name: "Continue to upload" }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+        "the file picker must reflow on a narrow screen");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator("#import-file").setInputFiles({
+        name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from([0xff, 0xfe, 0xff])
+    });
+    await page.getByRole("alert").getByText("The file must be encoded as UTF-8.").waitFor();
+    const invalid = header + [
+        row(`Valid ${stamp}`), row(" demo restricted application ", "Technology component"),
+        row(`Duplicate ${stamp}`), row(` duplicate ${stamp} `, "Business service"),
+        row(`Invalid ${stamp}`, "Wrong kind", "Mars"), "Wrong,columns"
+    ].join("\r\n");
+    await upload(invalid);
+    await page.getByRole("button", { name: "Validate file" }).click();
+    await page.getByRole("heading", { name: "Step 3: Validation" }).waitFor();
+    const validation = page.getByRole("region", { name: "Validation results" });
+    await validation.getByRole("row").filter({ hasText: "demo restricted application" })
+        .getByText("A component with this name already exists.").waitFor();
+    assert.equal(await validation.getByText("Name is duplicated in this file.").count(), 2);
+    await validation.getByText("Kind must be an active value from the template instructions.").waitFor();
+    await validation.getByText("Environment must be an active value from the template instructions.").waitFor();
+    await validation.getByText("Expected 18 columns in the template order.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Import components" }).isDisabled(), true);
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("link", { name: "Back to inventory" }).click();
+    await page.getByRole("heading", { name: "Step 3: Validation" }).waitFor();
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    await page.getByRole("button", { name: "Choose another file" }).click();
+
+    const good = header + [row(first, "Technology component"), row(second, "Business service")].join("\r\n");
+    await upload(good);
+    await page.getByRole("button", { name: "Validate file" }).click();
+    await page.getByText("All rows are valid and ready to import.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Import components" }).isEnabled(), true);
+
+    const create = await post("/api/v1/nodes", {
+        name: first, nodeKind: 2, orgUnitId: org, environment: 1, lifecycleStage: 1,
+        criticalityTier: 2, ownerGroupId: null
+    });
+    assert.equal(create.status(), 201);
+    const createdId = (await create.json()).id;
+    await page.getByRole("button", { name: "Import components" }).click();
+    await page.getByText("The file is no longer valid.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Import components" }).isDisabled(), true);
+    let listing = await (await page.context().request.get(`${origin}/api/v1/nodes`)).json();
+    assert.equal(listing.filter(item => item.name === second).length, 0, "a stale import must create no rows");
+    const duplicateCreate = await post("/api/v1/nodes", {
+        name: ` ${first.toUpperCase()} `, nodeKind: 5, orgUnitId: org, environment: 1,
+        lifecycleStage: 1, criticalityTier: 2, ownerGroupId: null
+    });
+    assert.equal(duplicateCreate.status(), 409);
+    const rename = await post(`/api/v1/nodes/${createdId}/name`, { name: "Demo restricted application" });
+    assert.equal(rename.status(), 409);
+    const node = await (await page.context().request.get(`${origin}/api/v1/nodes/${createdId}`)).json();
+    const edit = await post(`/api/v1/nodes/${createdId}/edit`, {
+        rowVersion: node.rowVersion, name: " DEMO RESTRICTED APPLICATION ", environment: 1,
+        lifecycleStage: 1, criticalityTier: 2, owners: []
+    });
+    assert.equal(edit.status(), 409);
+
+    await page.getByRole("button", { name: "Choose another file" }).click();
+    const importedFirst = `Import technology, "quoted" ${stamp}`;
+    await upload(header + [row(importedFirst, "Technology component"), row(second, "Business service")].join("\r\n"));
+    await page.getByRole("button", { name: "Validate file" }).click();
+    await page.getByText("All rows are valid and ready to import.").waitFor();
+    const importResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/nodes/import" &&
+        response.request().method() === "POST");
+    await page.getByRole("button", { name: "Import components" }).click();
+    const importResult = await importResponse;
+    assert.equal(importResult.status(), 200, await importResult.text());
+    const importBody = await importResult.json();
+    assert.equal(importBody.imported, true, JSON.stringify(importBody));
+    await page.getByRole("heading", { name: "Step 4: Results" }).waitFor();
+    await page.getByText("Imported 2 component(s).").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Imported: view component" }).count(), 2);
+    listing = await (await page.context().request.get(`${origin}/api/v1/nodes`)).json();
+    assert.equal(listing.find(item => item.name === importedFirst).nodeKind, "TechComponent");
+    assert.equal(listing.find(item => item.name === second).nodeKind, "BusinessService");
+    const imported = await (await page.context().request.get(
+        `${origin}/api/v1/nodes/${listing.find(item => item.name === importedFirst).id}`)).json();
+    assert.equal(imported.orgUnitId, org);
+    assert.equal(imported.environment, "Prod");
+    assert.equal(imported.lifecycleStage, "Active");
+    assert.equal(imported.criticalityTier, "Tier2High");
+    assert.equal(imported.visibilityTier, "Restricted");
+    assert.equal(imported.description, "Description");
+    assert.equal(imported.componentMetadata.technicalContact, "team@example.test");
+    assert.equal(imported.componentMetadata.environmentName, "Prod");
+    assert.equal(imported.serviceUrl, "https://example.test/");
+
+    const provider = `Import provider ${stamp}`, consumer = `Import consumer ${stamp}`;
+    const graphCsv = header + [row(provider, "Technology component"), row(consumer, "User application", "Production", provider)].join("\r\n");
+    const graphResult = await (await post("/api/v1/nodes/import", { csv: graphCsv })).json();
+    assert.equal(graphResult.imported, true);
+    const consumerId = graphResult.rows.find(item => item.name === consumer).id;
+    const edges = await (await page.context().request.get(`${origin}/api/v1/nodes/${consumerId}/dependencies`)).json();
+    assert.equal(edges.length, 1);
+    assert.equal(edges[0].providerName, provider);
+    assert.equal(edges[0].relationshipType, 1);
+    assert.equal(edges[0].approvalStatus, 0);
+    const cycleCsv = header + [row(`Cycle A ${stamp}`, "User application", "Production", `Cycle B ${stamp}`),
+        row(`Cycle B ${stamp}`, "User application", "Production", `Cycle A ${stamp}`)].join("\r\n");
+    const cycle = await (await post("/api/v1/nodes/import", { csv: cycleCsv })).json();
+    assert.equal(cycle.imported, false);
+    assert.ok(cycle.rows.every(item => item.errors.some(error => error.includes("cycle"))));
+    const invalidDetails = header + row(`Invalid fields ${stamp}`, "User application", "Production", "Missing provider")
+        .replace("Vendor Software", "Unsupported solution")
+        .replace("https://example.test/", "http://example.test/")
+        .replace("team@example.test", "invalid email");
+    const invalidResult = await (await post("/api/v1/nodes/import/validate", { csv: invalidDetails })).json();
+    assert.equal(invalidResult.canImport, false);
+    for (const fragment of ["Solution Type", "Link", "Tech Contact", "does not match"])
+        assert.ok(invalidResult.rows[0].errors.some(error => error.includes(fragment)), fragment);
+    const reversed = header + [row(`Business provider ${stamp}`, "Business service"),
+        row(`Technology consumer ${stamp}`, "Technology component", "Production", `Business provider ${stamp}`)].join("\r\n");
+    const reversedResult = await (await post("/api/v1/nodes/import/validate", { csv: reversed })).json();
+    assert.ok(reversedResult.rows[1].errors.some(error => error.includes("higher architecture layer")));
+    const existingDependency = header + row(`Existing provider consumer ${stamp}`, "User application", "Production", " DEMO RESTRICTED APPLICATION ");
+    const existingResult = await (await post("/api/v1/nodes/import", { csv: existingDependency })).json();
+    assert.equal(existingResult.imported, true, JSON.stringify(existingResult));
+
+    if (process.env.ACCORD_SAMPLE_IMPORT) {
+        const csv = await require("node:fs/promises").readFile(process.env.ACCORD_SAMPLE_IMPORT, "utf8");
+        const sampleValidation = await (await post("/api/v1/nodes/import/validate", { csv })).json();
+        assert.equal(sampleValidation.canImport, true, JSON.stringify(sampleValidation.rows.filter(item => item.errors.length)));
+        const sampleImport = await (await post("/api/v1/nodes/import", { csv })).json();
+        assert.equal(sampleImport.imported, true, JSON.stringify(sampleImport.rows.filter(item => item.errors.length)));
+        assert.equal(sampleImport.rows.length, 23);
+        const sampleIds = new Set(sampleImport.rows.map(item => item.id));
+        const map = await (await page.context().request.get(`${origin}/api/v1/nodes/dependency-map`)).json();
+        assert.equal(map.edges.filter(edge => sampleIds.has(edge.providerNodeId) && sampleIds.has(edge.consumerNodeId)).length, 27);
+        const coreId = sampleImport.rows.find(item => item.name === "Core Network").id;
+        const core = await (await page.context().request.get(`${origin}/api/v1/nodes/${coreId}`)).json();
+        assert.equal(core.componentMetadata.technicalContact, "network-ops@campus.edu");
+        assert.equal(core.documentationUrl, "https://wiki.campus.edu/net/core");
+    }
+
+    const concurrentName = `Concurrent import ${stamp}`;
+    const concurrentCsv = header + row(concurrentName);
+    const concurrent = await Promise.all([
+        post("/api/v1/nodes/import", { csv: concurrentCsv }),
+        post("/api/v1/nodes/import", { csv: concurrentCsv })
+    ]);
+    assert.deepEqual(concurrent.map(response => response.status()), [200, 200]);
+    const outcomes = await Promise.all(concurrent.map(response => response.json()));
+    assert.equal(outcomes.filter(result => result.imported).length, 1);
+    assert.equal(outcomes.filter(result => !result.canImport && !result.imported).length, 1);
+    listing = await (await page.context().request.get(`${origin}/api/v1/nodes`)).json();
+    assert.equal(listing.filter(item => item.name === concurrentName).length, 1);
+
+    const partner = await page.context().browser().newContext();
+    try {
+        const signIn = await partner.request.post(`${origin}/api/demo/session`, {
+            headers: { Origin: origin }, data: { personaId: "partner" }
+        });
+        assert.equal(signIn.status(), 200);
+        for (const path of ["/api/v1/nodes/import/validate", "/api/v1/nodes/import"]) {
+            const response = await partner.request.post(`${origin}${path}`, {
+                headers: { Origin: origin }, data: { csv: good }
+            });
+            assert.equal(response.status(), 403, `${path} must require system administrator`);
+        }
+        const deniedOption = await partner.request.post(`${origin}/api/v1/taxonomy/component-options`, {
+            headers: { Origin: origin },
+            data: { group: "component_type", name: `Unauthorized ${stamp}`, behavior: null, sortOrder: 1, isActive: true }
+        });
+        assert.equal(deniedOption.status(), 403);
+        const partnerPage = await partner.newPage();
+        await partnerPage.goto(`${origin}/inventory`);
+        await partnerPage.getByRole("heading", { name: "Inventory items" }).waitFor();
+        assert.equal(await partnerPage.getByRole("link", { name: "Import", exact: true }).count(), 0);
+        await partnerPage.goto(`${origin}/inventory/import`);
+        await partnerPage.getByText("Component import is available to system administrators.").waitFor();
+    } finally { await partner.close(); }
+}
+
+async function verifyComponentValueEditor(page) {
+    const origin = "http://127.0.0.1:5187";
+    const name = `Custom component type ${Date.now()}`;
+    await page.goto(`${origin}/administration/inventory`);
+    await page.getByRole("heading", { name: "Component values" }).waitFor();
+    await page.locator("#component-option-name").fill(name);
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.locator("#component-option-group").selectOption("fit");
+    assert.equal(await page.locator("#component-option-group").inputValue(), "component_type");
+    assert.equal(await page.locator("#component-option-name").inputValue(), name);
+    await page.locator("#component-option-sort").fill("100");
+    await page.getByRole("button", { name: "Save value" }).click();
+    await page.getByRole("status").filter({ hasText: "Component value saved." }).waitFor();
+    const taxonomy = await (await page.context().request.get(`${origin}/api/v1/taxonomy`)).json();
+    const option = taxonomy.componentOptions.find(item => item.name === name);
+    assert.ok(option?.isActive);
+    await page.locator("#component-option-name").fill(`${name} updated`);
+    await page.locator("#component-option-sort").fill("101");
+    await page.getByLabel("Active", { exact: true }).uncheck();
+    await page.getByRole("button", { name: "Save value" }).click();
+    await page.getByRole("status").filter({ hasText: "Component value saved." }).waitFor();
+    const updated = (await (await page.context().request.get(`${origin}/api/v1/taxonomy`)).json())
+        .componentOptions.find(item => item.id === option.id);
+    assert.equal(updated.name, `${name} updated`);
+    assert.equal(updated.isActive, false);
+    await page.goto(`${origin}/inventory/new`);
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+    assert.equal(await page.locator("#new-component-type option").filter({ hasText: updated.name }).count(), 0);
 }
 
 async function verifyDirectoryRedesign(page) {
@@ -727,6 +1013,12 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_IMPORT_ONLY === "1") {
+            await verifyImportWizard(page);
+            await verifyComponentValueEditor(page);
+            console.log("Component import browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_NOT_FOUND_ONLY === "1") {
             await verifyNotFound(page);
             console.log("Not-found navigation browser checks passed.");
@@ -1059,9 +1351,9 @@ async function main() {
             consumerNodeId: selectedGraphNode,
             consumerName: "Demo restricted application",
             consumerKind: "UserApplication",
-            severity: index === 1 || index === 2 ? 2 : 1,
+            severity: index === 2 ? 2 : 1,
             approvalStatus: index === 0 ? 2 : index === 3 ? 0 : 1,
-            relationshipType: index === 1 ? 2 : 1,
+            relationshipType: 1,
             requestDirection: index === 3 ? null : index < 3 ? index + 1 : 0,
             notes: null,
             networkProtocol: index === 0 ? "HTTPS" : index === 3 ? "Hidden protocol" : null,
@@ -1088,17 +1380,17 @@ async function main() {
         await serviceLane.getByRole("button", { name: "Show 1 more Business services" }).click();
         assert.equal(await serviceLane.locator("li").count(), 7);
         await page.locator("#graph li").filter({ hasText: "flagged for review, not propagating" }).waitFor();
-        const hostedFlow = page.locator("#graph li").filter({ hasText: "is hosted on Visible service 2" });
-        assert.match(await hostedFlow.innerText(), /Hosted on; configured Soft; approved; full propagation/);
+        const hostedFlow = page.locator("#graph li").filter({ hasText: "depends on Visible service 2" });
+        assert.match(await hostedFlow.innerText(), /Depends on; configured Hard; approved; full propagation/);
         const softFlow = page.locator("#graph li").filter({ hasText: "depends on Visible service 3" });
         assert.match(await softFlow.innerText(), /Depends on; configured Soft; approved; outage capped at Degraded/);
         assert.equal(await page.locator("path.dependency-line.flagged").count(), 1);
         assert.equal(await page.locator("path.dependency-line.proposed").count(), 1);
         assert.equal(await page.locator("path.dependency-line.soft").count(), 1);
-        const hostedLabel = page.locator("text.dependency-label").filter({ hasText: "Hosted on; Soft; approved" });
-        assert.equal(await hostedLabel.count(), 1);
-        assert.equal(await hostedLabel.evaluate(element => element.previousElementSibling.getAttribute("class")),
-            "dependency-line", "approved HostedOn must use a full-propagation line even with Soft severity");
+        const hostedLabel = page.locator("text.dependency-label").filter({ hasText: "Depends on; Hard; approved" });
+        assert.ok(await hostedLabel.count() >= 1);
+        assert.equal(await hostedLabel.first().evaluate(element => element.previousElementSibling.getAttribute("class")),
+            "dependency-line", "approved Hard dependencies must use a full-propagation line");
         const hoveredNode = page.locator("text.graph-node-name").filter({ hasText: "Visible service 1" }).locator("..");
         const unrelatedNode = page.locator("text.graph-node-name").filter({ hasText: "Visible service 2" }).locator("..");
         await hoveredNode.hover();
@@ -1270,6 +1562,7 @@ async function main() {
         await page.locator("#new-name").fill(name);
         await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
         await page.locator("#new-group").selectOption("30000000-0000-0000-0000-000000000001");
+        await selectRequiredComponentValues(page);
         await page.getByText("Optional dependency", { exact: true }).click();
         await page.locator("#new-upstream").selectOption(providerId);
         await page.locator("#new-upstream-severity").selectOption("2");
@@ -1340,7 +1633,7 @@ async function main() {
         page.once("dialog", dialog => dialog.accept());
         await page.getByRole("button", { name: "Retire node" }).click();
         await page.getByRole("status").filter({ hasText: "Node retired." }).waitFor();
-        assert.match(await page.locator("main").innerText(), /Retired/);
+        assert.match(await page.locator("main").innerText(), /End of Life/);
         await page.getByRole("link", { name: "Back to inventory" }).click();
         await page.locator("#inventory-search").fill(name);
         await page.getByRole("link", { name: renamed, exact: true }).waitFor();

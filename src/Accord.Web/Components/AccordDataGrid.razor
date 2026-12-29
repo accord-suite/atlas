@@ -15,8 +15,8 @@
                     <td>@LabelForKind(node.NodeKind)</td>
                     <td><AccordStatus Status="@node.EffectiveStatus" /></td>
                     <td>@(node.Organization ?? "Not available")</td>
-                    <td>@(node.Environment ?? "Not available")</td>
-                    <td>@(node.LifecycleStage ?? "Not available")</td>
+                    <td>@LabelForEnvironment(node.Environment)</td>
+                    <td>@LabelForLifecycle(node.LifecycleOptionId, node.LifecycleStage)</td>
                     <td>@(node.Owners is null ? "Not available" : node.Owners.Count == 0 ? "None assigned" : string.Join(", ", node.Owners))</td>
                 </tr>
             }
@@ -27,4 +27,6 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<InventoryListItemResponse> Items { get; set; } = [];
     [Parameter, EditorRequired] public Func<string, string> LabelForKind { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<string?, string> LabelForEnvironment { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<Guid?, string?, string> LabelForLifecycle { get; set; } = default!;
 }

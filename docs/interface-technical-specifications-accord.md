@@ -148,14 +148,37 @@ persona switcher to development.
 | Service desk | `/triage` | Present as an operations alias. Preserve existing links. |
 | Inventory / detail | `/inventory`, `/inventory/{id}` | Present with searchable, filterable, sortable, client-paged results and progressive-disclosure detail sections. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
 | Quick Register | `/nodes/quick-register` | Current form is at `/inventory/new`, with authorized `?upstreamNodeId=` context and a fixed return link for owner health checks; legacy `/inventory?upstreamNodeId=` links still open registration. |
-| Inventory administration | `/administration/inventory` | Vendor and taxonomy administration is separate from inventory browsing and available to system administrators. |
+| Component import | `/inventory/import` | System administrators can download a CSV template, upload it, review line-by-line validation and import all valid rows atomically. |
+| Inventory administration | `/administration/inventory` | Component value, vendor and taxonomy administration is separate from inventory browsing and available to system administrators. |
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
 | Dependency explorer | `/dependencies` | An authorized bounded overview and paginated node/relationship browsing provide Cytoscape/Dagre and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
 | Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate and authorized pending-request views exist. Development sign-in requires returning to the link; production Entra sign-in is task 9. |
 | Status preview | `/public-status-preview` | Authenticated internal re-render, not a public static page. |
 | Governance / attestations | `/governance`, `/attestations/{campaignId}` | Planned; do not create dead navigation or invented counts. |
-| Administration / import | `/admin`, `/admin/import` | Planned and subject to scope, API and authorization. |
+| Administration | `/admin` | Planned and subject to scope, API and authorization. |
+
+The import template uses `Name`, `Kind`, `Component Type`, `Organization ID`,
+`Owning group ID`, `Environment`, `Environment Name`, `Criticality`,
+`Ownership and Visibility`, `Solution Type`, `Lifecycle Stage`, `Description`,
+`Link`, `Dependencies`, `Documentation`, `Tech Contact`, `Fit`, and `Code Repo`,
+in that order. The wizard lists active choices and organization/group IDs; the
+group is optional for administrators. Files must be UTF-8 CSV, at most 1 MB
+and 1,000 nonblank data rows, with no multiline fields. Dependency names are
+comma-separated, refer to components in the file or inventory, and cannot
+themselves contain commas. Imported dependencies are Hard and proposed for
+approval; imported nodes are restricted. Links use HTTPS and technical contacts
+are email addresses or team aliases, not user accounts. Names are globally
+unique, case-insensitively and ignoring surrounding spaces. The server checks
+every row and dependency again at import time; an invalid row prevents the
+entire transaction. Ordinary creation and renaming follow the same name rule.
+
+Administrators can rename, reorder and deactivate component choices, and add
+choices except for the fixed kind and environment behaviors.
+Existing records retain inactive choices. Kind and environment choices map to
+their existing system behaviors; lifecycle choices map to Proposed, Active,
+Retiring or Retired behavior. Criticality tiers are unchanged and are not
+configurable here. Management is separate from access visibility.
 
 Catalogue and integration filters use a responsive layout, and their
 authorized results are paged in the browser in groups of 20. Selecting a
@@ -452,11 +475,9 @@ or controls become available.
   keyboard-accessible “N more” control based only on visible authorized
   records. Draw labeled SVG Bezier connections; dimming on hover is
   supplementary, never the sole way to discover a relationship.
-* Dependency lens uses provider → consumer. Hard and HostedOn propagate full
-  status; Soft caps Outage at Degraded. Proposed and flagged edges are
-  distinguished and do not propagate. HostedOn may be drawn as placement in
-  the opposite visual direction only with explicit labels; it never reverses
-  propagation.
+* Dependency lens uses provider → consumer. Hard propagates full status; Soft
+  caps Outage at Degraded. Proposed and flagged edges are distinguished and
+  do not propagate.
 * Network / Request lens presents caller → callee, protocol, destination port
   and encryption data only when authorized and recorded. Missing data is
   “Not recorded,” not “unencrypted.” Request direction metadata does not
@@ -584,9 +605,8 @@ alone do not establish conformance.
   and proposed/approved in context. Present service impact before server
   acronyms for Linda, David, Catherine and Jordan.
 * Use **upstream provider** for the record relied on and **downstream
-  consumer** for the record that relies on it. Use **Dependency relationship**
-  for “Depends on” or “Hosted on” and **Dependency strength** for Hard or
-  Soft. In dependency diagrams, arrows show potential status propagation from
+  consumer** for the record that relies on it. Use “Depends on” for the
+  relationship and **Dependency strength** for Hard or Soft. In dependency diagrams, arrows show potential status propagation from
   upstream provider to downstream consumer; request direction is separate.
   Proposed or flagged dependencies do not propagate status.
 * Use locale-aware dates/numbers, translatable resource strings and active
@@ -637,7 +657,7 @@ error states and accessible alternatives are verified.
 | Accessibility | Automated axe checks of populated, empty, error, Reference, modal and preview states; manual keyboard, screen-reader, contrast, forced-colors, reduced-motion and graph-alternative review. |
 | Polling | Observe 30–60 second cadence, no hidden-tab refresh, immediate visibility refresh, stale-response protection, cleanup, and preserved edits/focus. |
 | Security | API and browser tests cover each access level, revocation, direct links, search, graph, exports and errors. Reference payloads expose only the four permitted fields; unauthorized actions fail on the server. |
-| Graph | Test six lanes and authorized overflow, direct Layer 1 → Layer 3, keyboard/list parity, direction, Hard/Soft/HostedOn semantics, edge approval, partial visibility, resize and disposal. |
+| Graph | Test six lanes and authorized overflow, direct Layer 1 → Layer 3, keyboard/list parity, direction, Hard/Soft semantics, edge approval, partial visibility, resize and disposal. |
 | Incidents | Test provisional matrix labeling, planned/active states, scoped conflicts, overlapping sources, corrections versus mutes, authorized health checks and timeline comments. |
 | Forms and hand-offs | Test field errors, duplicate submit, stale edit, blocked retirement, deep-link validation, dirty navigation, DST, safe external URLs, CSV quoting/formula safety and optional-contact permission changes. |
 | Public status | Independently verify Public + Prod/active filtering and exclusion of restricted/internal/non-production records, authenticated preview, no HTML artifact served by the app, and accessibility. Measure external load, publishing and resilience only after external hosting exists. |

@@ -29,12 +29,16 @@
                             <details class="inventory-add-choices">
                                 <summary>Add a specific kind</summary>
                                 <ul>
-                                    @foreach (var kind in Kinds.Where(choice => _isAdmin || choice.Value <= 4))
-                                    { <li><a href="@($"/inventory/new?kind={kind.Value}")">Add @KindLabel(kind.Key)</a></li> }
+                                    @foreach (var kind in ComponentOptions("kind").Where(choice => _isAdmin || choice.Behavior <= 4))
+                                    { <li><a href="@($"/inventory/new?kind={kind.Behavior}")">Add @kind.Name</a></li> }
                                 </ul>
                             </details>
                         }
-                        @if (_isAdmin) { <a href="/administration/inventory">Inventory administration</a> }
+                        @if (_isAdmin)
+                        {
+                            <a href="/inventory/import">Import</a>
+                            <a href="/administration/inventory">Inventory administration</a>
+                        }
                     </div>
                 </div>
                 <div class="inventory-filters">
@@ -52,11 +56,13 @@
                     </select></div>
                     <div><label for="inventory-environment">Environment</label><select id="inventory-environment" @bind="_environmentFilter" @bind:after="ResetPage">
                         <option value="">All environments</option>
-                        @foreach (var choice in Environments) { <option value="@choice.Key">@choice.Label</option> }
+                        @foreach (var choice in ComponentOptions("environment", true))
+                        { <option value="@Environments.Single(item => item.Value == choice.Behavior).Key">@choice.Name</option> }
                     </select></div>
                     <div><label for="inventory-lifecycle">Lifecycle</label><select id="inventory-lifecycle" @bind="_lifecycleFilter" @bind:after="ResetPage">
                         <option value="">All lifecycle stages</option>
-                        @foreach (var choice in Lifecycles) { <option value="@choice.Key">@choice.Label</option> }
+                        @foreach (var choice in ComponentOptions("lifecycle", true))
+                        { <option value="@choice.Id">@choice.Name</option> }
                     </select></div>
                     <div><label for="inventory-sort">Sort by</label><select id="inventory-sort" @bind="_sort" @bind:after="ResetPage">
                         <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>
@@ -67,7 +73,7 @@
                 <p role="status">@(filtered.Count == 0 ? "No visible items match the current filters." : $"Showing {_page * PageSize + 1}–{_page * PageSize + pageItems.Length} of {filtered.Count} visible items.")</p>
                 @if (filtered.Count > 0)
                 {
-                    <AccordDataGrid Items="pageItems" LabelForKind="KindLabel" />
+                    <AccordDataGrid Items="pageItems" LabelForKind="KindLabel" LabelForEnvironment="EnvironmentLabel" LabelForLifecycle="LifecycleLabel" />
                     <nav class="inventory-pagination" aria-label="Inventory pages">
                         <button class="secondary" @onclick="PreviousPage" disabled="@(_page == 0)">Previous</button>
                         <span>Page @(_page + 1) of @((filtered.Count + PageSize - 1) / PageSize)</span>
@@ -93,7 +99,13 @@
                     <input id="new-name" @bind="_newName" maxlength="200" required />
                     <label for="new-kind">Kind</label>
                     <select id="new-kind" @bind="_newKind" @bind:after="ValidateNewProvider">
-                        @foreach (var option in Kinds.Where(option => _isAdmin || option.Value <= 4)) { <option value="@option.Value">@KindLabel(option.Key)</option> }
+                        @foreach (var option in ComponentOptions("kind").Where(option => _isAdmin || option.Behavior <= 4))
+                        { <option value="@option.Behavior">@option.Name</option> }
+                    </select>
+                    <label for="new-component-type">Component type (required)</label>
+                    <select id="new-component-type" @bind="_newComponentType" required>
+                        <option value="">Select a component type</option>
+                        @foreach (var option in ComponentOptions("component_type")) { <option value="@option.Id">@option.Name</option> }
                     </select>
                     <label for="new-org">Organization (required)</label>
                     <select id="new-org" @bind="_newOrg" @bind:after="ClearNewGroup" required>
@@ -117,15 +129,34 @@
                     {
                         <label for="new-upstream-severity">Dependency strength</label>
                         <select id="new-upstream-severity" @bind="_newUpstreamSeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
-                        <label for="new-upstream-relationship">Dependency relationship</label>
-                        <select id="new-upstream-relationship" @bind="_newUpstreamRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
                         <p>The relationship is proposed and does not affect status until approved.</p>
                     }
                     </details>
                     <label for="new-environment">Environment</label>
-                    <select id="new-environment" @bind="_newEnvironment">@foreach (var option in Environments) { <option value="@option.Value">@option.Label</option> }</select>
+                    <select id="new-environment" @bind="_newEnvironment">@foreach (var option in ComponentOptions("environment")) { <option value="@option.Behavior">@option.Name</option> }</select>
+                    <label for="new-environment-name">Environment name</label><input id="new-environment-name" @bind="_newEnvironmentName" maxlength="50" />
                     <label for="new-criticality">Criticality</label>
                     <select id="new-criticality" @bind="_newCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
+                    <label for="new-management">Ownership and management (required)</label>
+                    <select id="new-management" @bind="_newManagement" required><option value="">Select a value</option>
+                        @foreach (var option in ComponentOptions("management")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <label for="new-solution">Solution type</label>
+                    <select id="new-solution" @bind="_newSolutionType"><option value="">Not specified</option>
+                        @foreach (var option in ComponentOptions("solution_type")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <label for="new-lifecycle">Lifecycle stage (required)</label>
+                    <select id="new-lifecycle" @bind="_newLifecycleOption" required><option value="">Select a lifecycle stage</option>
+                        @foreach (var option in ComponentOptions("lifecycle")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <label for="new-description">Description</label><textarea id="new-description" @bind="_newDescription"></textarea>
+                    <label for="new-service-url">Link</label><input id="new-service-url" @bind="_newServiceUrl" maxlength="300" />
+                    <label for="new-documentation-url">Documentation</label><input id="new-documentation-url" @bind="_newDocumentationUrl" maxlength="300" />
+                    <label for="new-contact">Technical contact email</label><input id="new-contact" type="email" @bind="_newContact" maxlength="256" />
+                    <label for="new-fit">Fit</label><select id="new-fit" @bind="_newFit"><option value="">Not specified</option>
+                        @foreach (var option in ComponentOptions("fit")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <label for="new-code-repo">Code repository</label><input id="new-code-repo" @bind="_newCodeRepoUrl" maxlength="300" />
                     <button type="submit" disabled="@_busy">Register item</button>
                 </form>
             </section>
@@ -143,6 +174,58 @@
         @if (IsAdministration && _isAdmin)
         {
             <p><a href="/inventory">Back to inventory</a></p>
+            <section aria-labelledby="component-options-heading">
+                <h2 id="component-options-heading">Component values</h2>
+                <p>Changes apply to component forms and imports. Deactivated values remain on existing records.
+                    Criticality is not configurable.</p>
+                <p>Kind and environment values represent existing system behaviors and can be renamed,
+                    reordered or deactivated. Other groups can also have values added.</p>
+                <label for="component-option-group">Value group</label>
+                <select id="component-option-group" @key="@($"group-{_componentOptionSelectionVersion}")" value="@_componentOptionGroup" @onchange="ChangeComponentOptionGroupAsync">
+                    <option value="component_type">Component type</option>
+                    <option value="management">Ownership and management</option>
+                    <option value="solution_type">Solution type</option>
+                    <option value="lifecycle">Lifecycle stage</option>
+                    <option value="fit">Fit</option>
+                    <option value="kind">Kind</option>
+                    <option value="environment">Environment</option>
+                </select>
+                <label for="component-option-select">Value</label>
+                <select id="component-option-select" @key="@($"option-{_componentOptionSelectionVersion}")" value="@_componentOptionId" @onchange="ChangeComponentOptionAsync">
+                    <option value="">@(_componentOptionGroup is "kind" or "environment" ? "Select a value" : "Add a value")</option>
+                    @foreach (var option in ComponentOptions(_componentOptionGroup, true))
+                    { <option value="@option.Id">@option.Name @(!option.IsActive ? "(inactive)" : "")</option> }
+                </select>
+                @if (_componentOptionId is not null || _componentOptionGroup is not ("kind" or "environment"))
+                {
+                <form class="inventory-form" @onsubmit="SaveComponentOptionAsync" @onsubmit:preventDefault
+                      @oninput='() => MarkDirty("component-option")' @onchange='() => MarkDirty("component-option")'>
+                    <label for="component-option-name">Name</label>
+                    <input id="component-option-name" @bind="_componentOptionName" maxlength="200" required />
+                    @if (_componentOptionGroup is "kind" or "environment" or "lifecycle")
+                    {
+                        <label for="component-option-behavior">System behavior</label>
+                        <select id="component-option-behavior" @bind="_componentOptionBehavior" disabled="@(_componentOptionId is not null)">
+                            <option value="">Select behavior</option>
+                            @if (_componentOptionGroup == "lifecycle")
+                            {
+                                <option value="0">Proposed</option><option value="1">Active</option>
+                                <option value="2">Retiring</option><option value="3">Retired</option>
+                            }
+                            else
+                            {
+                                @foreach (var choice in _componentOptionGroup == "kind" ? Kinds : Environments)
+                                { <option value="@choice.Value">@choice.Label</option> }
+                            }
+                        </select>
+                    }
+                    <label for="component-option-sort">Sort order</label>
+                    <input id="component-option-sort" type="number" min="0" @bind="_componentOptionSort" />
+                    <label><input type="checkbox" @bind="_componentOptionActive" /> Active</label>
+                    <button type="submit" disabled="@_busy">Save value</button>
+                </form>
+                }
+            </section>
             <section aria-labelledby="vendor-heading">
                 <h2 id="vendor-heading">Add vendor</h2>
                 <form class="inventory-form" @onsubmit="CreateVendorAsync" @onsubmit:preventDefault
@@ -215,9 +298,20 @@
             <section aria-labelledby="details-heading" class="inventory-section">
                 <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="details-heading">@detail.Name</h2>
-                <p>@KindLabel(detail.NodeKind) | @detail.Environment | @detail.LifecycleStage | @detail.CriticalityTier | @detail.VisibilityTier</p>
+                <p>@KindLabel(detail.NodeKind) | @EnvironmentLabel(detail.Environment) | @LifecycleLabel(detail.ComponentMetadata?.LifecycleOptionId, detail.LifecycleStage) | @detail.CriticalityTier | @detail.VisibilityTier</p>
                 <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />; direct status: <strong>@(detail.DirectStatus ?? "Not available")</strong>.</p>
                 <p>@(string.IsNullOrWhiteSpace(detail.Description) ? "No description provided." : detail.Description)</p>
+                <dl>
+                    <dt>Component type</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.ComponentTypeId)</dd>
+                    <dt>Environment name</dt><dd>@(detail.ComponentMetadata?.EnvironmentName ?? "Not specified")</dd>
+                    <dt>Ownership and management</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.ManagementId)</dd>
+                    <dt>Solution type</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.SolutionTypeId)</dd>
+                    <dt>Link</dt><dd>@if (SafeExternalUrl(detail.ServiceUrl) is string serviceUrl) { <a href="@serviceUrl">@serviceUrl</a> } else { <span>Not available</span> }</dd>
+                    <dt>Documentation</dt><dd>@if (SafeExternalUrl(detail.DocumentationUrl) is string documentationUrl) { <a href="@documentationUrl">@documentationUrl</a> } else { <span>Not available</span> }</dd>
+                    <dt>Technical contact</dt><dd>@(detail.ComponentMetadata?.TechnicalContact ?? "Not specified")</dd>
+                    <dt>Fit</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.FitId)</dd>
+                    <dt>Code repository</dt><dd>@if (SafeExternalUrl(detail.CodeRepoUrl) is string repoUrl) { <a href="@repoUrl">@repoUrl</a> } else { <span>Not available</span> }</dd>
+                </dl>
                 <h3>Owners</h3>
                 @if (detail.Owners.Count == 0) { <p>No owners assigned.</p> }
                 else { <ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
@@ -239,7 +333,7 @@
                         @foreach (var dependency in _dependencies)
                         {
                             <li>
-                                @dependency.ConsumerName @(dependency.RelationshipType == 2 ? "is hosted on" : "depends on") @dependency.ProviderName
+                                @dependency.ConsumerName depends on @dependency.ProviderName
                                 (@(dependency.Severity == 2 ? "Soft" : "Hard"),
                                 @ApprovalLabel(dependency.ApprovalStatus))
                                 @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
@@ -269,10 +363,6 @@
                                         <label for="edit-dependency-severity">Dependency strength</label>
                                         <select id="edit-dependency-severity" @bind="_editDependencySeverity">
                                             <option value="1">Hard</option><option value="2">Soft</option>
-                                        </select>
-                                        <label for="edit-dependency-relationship">Dependency relationship</label>
-                                        <select id="edit-dependency-relationship" @bind="_editDependencyRelationship">
-                                            <option value="1">Depends on</option><option value="2">Hosted on</option>
                                         </select>
                                         <label for="edit-dependency-direction">Request direction</label>
                                         <select id="edit-dependency-direction" @bind="_editDependencyDirection">
@@ -306,8 +396,6 @@
                         </select>
                         <label for="dependency-severity">Dependency strength</label>
                         <select id="dependency-severity" @bind="_dependencySeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
-                        <label for="dependency-relationship">Dependency relationship</label>
-                        <select id="dependency-relationship" @bind="_dependencyRelationship"><option value="1">Depends on</option><option value="2">Hosted on</option></select>
                         <button type="submit" disabled="@_busy">Add dependency</button>
                     </form>
                 }
@@ -344,11 +432,24 @@
                         <label for="edit-display">Public display name</label><input id="edit-display" @bind="_editDisplay" maxlength="200" />
                         <label for="edit-description">Description</label><textarea id="edit-description" @bind="_editDescription"></textarea>
                         <label for="edit-environment">Environment</label>
-                        <select id="edit-environment" @bind="_editEnvironment">@foreach (var option in Environments) { <option value="@option.Value">@option.Label</option> }</select>
-                        <label for="edit-lifecycle">Lifecycle</label>
-                        <select id="edit-lifecycle" @bind="_editLifecycle">@foreach (var option in Lifecycles) { <option value="@option.Value">@option.Label</option> }</select>
+                        <select id="edit-environment" @bind="_editEnvironment">@foreach (var option in ComponentOptions("environment", true).Where(option => option.IsActive || option.Behavior == _editEnvironment)) { <option value="@option.Behavior">@option.Name</option> }</select>
+                        <label for="edit-component-type">Component type</label>
+                        <select id="edit-component-type" @bind="_editComponentType" required="@(detail.ComponentMetadata?.ComponentTypeId is not null)"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("component_type", _editComponentType)) { <option value="@option.Id">@option.Name</option> }</select>
+                        <label for="edit-environment-name">Environment name</label><input id="edit-environment-name" @bind="_editEnvironmentName" maxlength="50" />
+                        <label for="edit-management">Ownership and management</label>
+                        <select id="edit-management" @bind="_editManagement" required="@(detail.ComponentMetadata?.ManagementId is not null)"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("management", _editManagement)) { <option value="@option.Id">@option.Name</option> }</select>
+                        <label for="edit-solution">Solution type</label>
+                        <select id="edit-solution" @bind="_editSolutionType"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("solution_type", _editSolutionType)) { <option value="@option.Id">@option.Name</option> }</select>
+                        <label for="edit-lifecycle">Lifecycle stage</label>
+                        <select id="edit-lifecycle" @bind="_editLifecycleOption" @bind:after="SetEditLifecycle" required="@(detail.ComponentMetadata?.LifecycleOptionId is not null)">
+                            <option value="">Not specified</option>
+                            @foreach (var option in AvailableComponentOptions("lifecycle", _editLifecycleOption)) { <option value="@option.Id">@option.Name</option> }
+                        </select>
                         <label for="edit-criticality">Criticality</label>
                         <select id="edit-criticality" @bind="_editCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
+                        <label for="edit-contact">Technical contact email</label><input id="edit-contact" type="email" @bind="_editContact" maxlength="256" />
+                        <label for="edit-fit">Fit</label>
+                        <select id="edit-fit" @bind="_editFit"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("fit", _editFit)) { <option value="@option.Id">@option.Name</option> }</select>
                         <label for="edit-service-url">Service URL</label><input id="edit-service-url" @bind="_editServiceUrl" maxlength="300" />
                         <label for="edit-doc-url">Documentation URL</label><input id="edit-doc-url" @bind="_editDocumentationUrl" maxlength="300" />
                         <label for="edit-kb-url">Knowledgebase URL</label><input id="edit-kb-url" @bind="_editKnowledgebaseUrl" maxlength="300" />
@@ -382,9 +483,10 @@
                                 <label for="profile-deployment">Deployment method</label><input id="profile-deployment" @bind="application.DeploymentMethod" />
                                 <label for="profile-target">Target state</label><input id="profile-target" @bind="application.TargetState" />
                                 <label for="profile-score">Assessment score</label><input id="profile-score" type="number" step="0.01" min="-999.99" max="999.99" @bind="application.AssessmentScore" />
-                                <label for="profile-fit">Technical fit</label><input id="profile-fit" @bind="application.TechnicalFit" />
+                                <label for="profile-fit">Legacy application technical fit</label><input id="profile-fit" @bind="application.TechnicalFit" />
                                 <label for="profile-standards">Standards status</label><input id="profile-standards" @bind="application.StandardsStatus" />
-                                <label><input type="checkbox" @bind="application.IsCentrallyManaged" /> Centrally managed</label>
+                                <label><input type="checkbox" @bind="application.IsCentrallyManaged" /> Legacy centrally managed flag</label>
+                                <p>Current fit and management are maintained in Overview and ownership.</p>
                                 <label for="profile-waf">WAF enabled</label><select id="profile-waf" @bind="application.WafEnabled"><option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select>
                                 <label for="profile-internet">Internet facing</label><select id="profile-internet" @bind="application.InternetFacing"><option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select>
                                 <label for="profile-residency">Data residency</label><input id="profile-residency" @bind="application.DataResidency" />

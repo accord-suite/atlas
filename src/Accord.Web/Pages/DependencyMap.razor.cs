@@ -289,7 +289,7 @@ public partial class DependencyMap
         };
 
     private static string RelationshipText(DependencyResponse edge) =>
-        $"{(edge.RelationshipType == 2 ? "Hosted on" : "Depends on")}; {(edge.Severity == 2 ? "Soft" : "Hard")}";
+        $"Depends on; {(edge.RelationshipType == 2 || edge.Severity == 1 ? "Hard" : "Soft")}";
 
     private static string ApprovalText(short approval) => approval switch
     {

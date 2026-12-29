@@ -40,6 +40,51 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task ComponentOptionsRequireAdminAndPreserveExistingInactiveSelections()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var admin = new User { DisplayName = "Catalog administrator", ExternalSubjectId = subject };
+        var org = new OrgUnit { Name = $"Catalog organization {Guid.NewGuid():N}" };
+        db.AddRange(admin, org);
+        await db.SaveChangesAsync();
+        var auth = new NodeAuthorizationService(db);
+        var taxonomy = new InventoryTaxonomyService(db, auth, new InventoryMutationLock(db), new InventoryAuditService(db, auth));
+        var principal = Principal(subject, "SystemAdmin");
+        var optionName = $"Custom {Guid.NewGuid():N}";
+        var request = new SaveComponentOptionRequest("component_type", optionName, null, 50, true);
+        Assert.Equal(InventoryResultCode.Forbidden, (await taxonomy.SaveComponentOptionAsync(Principal(subject), null, request, default)).Code);
+        var created = await taxonomy.SaveComponentOptionAsync(principal, null, request, default);
+        Assert.Equal(InventoryResultCode.Success, created.Code);
+        Assert.Equal(InventoryResultCode.Conflict, (await taxonomy.SaveComponentOptionAsync(principal, null,
+            request with { Name = $"  {optionName.ToUpperInvariant()}  " }, default)).Code);
+        var management = await db.ComponentOptions.SingleAsync(option => option.Group == "management" && option.Name == "Managed");
+        var lifecycle = await db.ComponentOptions.SingleAsync(option => option.Group == "lifecycle" && option.Name == "Mature");
+        var metadata = new ComponentMetadata(created.Id, management.Id, null, lifecycle.Id, null, "QA", "team@example.test");
+        var service = Nodes(db);
+        var legacyNode = await service.CreateAsync(principal,
+            new($"Legacy lifecycle {Guid.NewGuid():N}", 2, org.Id, 1, 1, 2, null), default);
+        Assert.Equal(InventoryResultCode.Success, legacyNode.Code);
+        var legacyDetail = (await service.GetAsync(principal, legacyNode.Id!.Value, default))!.Details!;
+        Assert.Equal(lifecycle.Id, legacyDetail.ComponentMetadata!.LifecycleOptionId);
+        var createNode = new CreateNodeRequest($"Catalog node {Guid.NewGuid():N}", 2, org.Id, 1, 1, 2, null,
+            ComponentMetadata: metadata);
+        var node = await service.CreateAsync(principal, createNode, default);
+        Assert.Equal(InventoryResultCode.Success, node.Code);
+        Assert.Equal(InventoryResultCode.Success, (await taxonomy.SaveComponentOptionAsync(principal, created.Id,
+            request with { IsActive = false }, default)).Code);
+        var denied = await service.CreateAsync(principal, createNode with { Name = $"Invalid {Guid.NewGuid():N}" }, default);
+        Assert.Equal(InventoryResultCode.Invalid, denied.Code);
+        var detail = (await service.GetAsync(principal, node.Id!.Value, default))!.Details!;
+        Assert.Equal(metadata, detail.ComponentMetadata);
+        Assert.Equal("Tier2High", detail.CriticalityTier);
+        var update = new UpdateNodeRequest(detail.RowVersion, detail.Name, 1, 1, 2, null, null, null, null, null, null, [], metadata);
+        Assert.Equal(InventoryResultCode.Success, (await service.UpdateAsync(principal, node.Id.Value, update, default)).Code);
+        Assert.Equal(InventoryResultCode.Invalid, (await taxonomy.SaveComponentOptionAsync(principal, created.Id,
+            request with { Group = "fit", IsActive = true }, default)).Code);
+    }
+
+    [Fact]
     public async Task GrantsAccumulateAndRevocationsImmediatelyRemoveAccess()
     {
         await using var db = CreateContext();
@@ -876,7 +921,7 @@ public sealed class InventoryAuthorizationTests
         var admin = new User { DisplayName = "Graph administrator", ExternalSubjectId = subject };
         var provider = NewNode(org.Id);
         var consumer = NewNode(org.Id);
-        consumer.Name = "Consumer";
+        consumer.Name = $"Consumer {Guid.NewGuid():N}";
         db.AddRange(org, admin, provider, consumer);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -917,7 +962,7 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
-    public async Task ApprovedHardAndHostedOnDependenciesPropagateFullOutage()
+    public async Task ApprovedHardDependenciesPropagateFullOutageAndHostedOnCannotBeCreated()
     {
         await using var db = CreateContext();
         var subject = Guid.NewGuid().ToString();
@@ -938,8 +983,11 @@ public sealed class InventoryAuthorizationTests
         var graph = Graph(db);
         var hard = await graph.CreateAsync(principal, consumer.Id,
             new(provider.Id, (short)DependencySeverity.Hard), default);
-        var hostedOn = await graph.CreateAsync(principal, hosted.Id,
+        var rejected = await graph.CreateAsync(principal, hosted.Id,
             new(host.Id, (short)DependencySeverity.Soft, (short)DependencyRelationshipType.HostedOn), default);
+        Assert.Equal(InventoryResultCode.Invalid, rejected.Code);
+        var hostedOn = await graph.CreateAsync(principal, hosted.Id,
+            new(host.Id, (short)DependencySeverity.Hard), default);
         Assert.Equal(InventoryResultCode.Success, hard.Code);
         Assert.Equal(InventoryResultCode.Success, hostedOn.Code);
         Assert.Equal(InventoryResultCode.Success,
@@ -971,7 +1019,7 @@ public sealed class InventoryAuthorizationTests
         var replacementProvider = NewNode(org.Id);
         var consumer = NewNode(org.Id);
         var downstream = NewNode(org.Id);
-        consumer.Name = "Consumer";
+        consumer.Name = $"Consumer {Guid.NewGuid():N}";
         downstream.Name = "Downstream";
         db.AddRange(org, admin, provider, replacementProvider, consumer, downstream);
         await db.SaveChangesAsync();
@@ -1036,7 +1084,7 @@ public sealed class InventoryAuthorizationTests
         var admin = new User { DisplayName = "Graph administrator", ExternalSubjectId = subject };
         var provider = NewNode(org.Id);
         var consumer = NewNode(org.Id);
-        consumer.Name = "Consumer";
+        consumer.Name = $"Consumer {Guid.NewGuid():N}";
         db.AddRange(org, admin, provider, consumer);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -1089,7 +1137,7 @@ public sealed class InventoryAuthorizationTests
 
     private static Node NewNode(Guid orgId) => new()
     {
-        OrgUnitId = orgId, Name = "Restricted node", ArchitectureLayer = ArchitectureLayer.ApplicationProcess,
+        OrgUnitId = orgId, Name = $"Restricted node {Guid.NewGuid():N}", ArchitectureLayer = ArchitectureLayer.ApplicationProcess,
         NodeKind = NodeKind.UserApplication, Environment = EnvironmentType.Prod, LifecycleStage = LifecycleStage.Active,
         CriticalityTier = CriticalityTier.Tier1MissionCritical, Description = "Sensitive details",
         CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow

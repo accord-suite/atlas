@@ -21,6 +21,14 @@ public class InventoryTaxonomyController(InventoryTaxonomyService taxonomy) : Co
     public async Task<IActionResult> CreatePreset([FromBody] CreateTaxonomyPresetRequest request, CancellationToken cancellationToken) =>
         MapCreated(await taxonomy.CreatePresetAsync(User, request, cancellationToken));
 
+    [HttpPost("taxonomy/component-options")]
+    public async Task<IActionResult> CreateComponentOption([FromBody] SaveComponentOptionRequest request, CancellationToken cancellationToken) =>
+        MapCreated(await taxonomy.SaveComponentOptionAsync(User, null, request, cancellationToken));
+
+    [HttpPost("taxonomy/component-options/{id:guid}")]
+    public async Task<IActionResult> UpdateComponentOption(Guid id, [FromBody] SaveComponentOptionRequest request, CancellationToken cancellationToken) =>
+        Map(await taxonomy.SaveComponentOptionAsync(User, id, request, cancellationToken));
+
     [HttpPost("taxonomy/presets/{id:guid}/activate")]
     public async Task<IActionResult> ActivatePreset(Guid id, CancellationToken cancellationToken) =>
         Map(await taxonomy.ActivatePresetAsync(User, id, cancellationToken));

@@ -43,7 +43,7 @@
 | **Quick Register Form** (`/nodes/quick-register`) | Priya (`FederatedPartner`) | Low-friction <2-minute form limited to 5–6 essential fields. Supports `?upstreamNodeId={nodeId}` pre-selection from outage notification emails (U-24), a sanitized vendor picker (`id`, `name` only), and dynamic field hiding for non-software assets. | U-02, U-24, F-02, SEC-03 |
 | **Node Detail & Adaptive Profile Tabs** (`/nodes/{id}`) | Marcus, Liam, Hannah, Priya, Elena | Progressive-disclosure tabs separating essential fields from 1:1 profile details (`application_profiles`, `integration_profiles`, `component_profiles`), governance/COBIT/CAUDIT tags, dynamic `<DynamicFieldRenderer/>` custom fields (`custom_field_definitions`), and optional `monitoring_url` link. | F-01, F-10, F-11, S-05 |
 | **Application Catalogue & Integrations Views** (`/catalogue`, `/integrations`) | Greg, Elena, Liam, Hannah | Filtered tabular views for `UserApplication` (TIME target state, vendor/contract, security posture, routing queue) and `AutomatedProcess` (interface type, direction, frequency, volume, data format, SLA window). | U-18, F-01 |
-| **Layered Flow Explorer** *(Default Tab)* | Priya, Marcus, Tanya, Nadia, Hannah | Focused ego-graph with 6 horizontal CSS Flexbox swimlanes (top-to-bottom: `BusinessCapability`, `BusinessService`, `UserApplication`, `AutomatedProcess`/`ManualProcess`, **Layer 1B: Hosted Services**, **Layer 1A: Compute / OS Hosts**). Renders SVG cubic Bezier overlay (Hard/HostedOn solid, Soft dashed), lane cap of 6–8 visible cards (prioritizing degraded/Tier-1) with `+ N more` overflow chip, and hover dimming. | U-20, R-05 |
+| **Layered Flow Explorer** *(Default Tab)* | Priya, Marcus, Tanya, Nadia, Hannah | Focused ego-graph with 6 horizontal CSS Flexbox swimlanes (top-to-bottom: `BusinessCapability`, `BusinessService`, `UserApplication`, `AutomatedProcess`/`ManualProcess`, **Layer 1B: Hosted Services**, **Layer 1A: Compute / OS Hosts**). Renders SVG cubic Bezier overlay (Hard solid, Soft dashed), lane cap of 6–8 visible cards (prioritizing degraded/Tier-1) with `+ N more` overflow chip, and hover dimming. | U-20, R-05 |
 | **Graph Map View** *(Cytoscape.js Tab)* | Marcus, Greg, Samira, Elena | Full pan/zoom/Dagre interactive campus-wide dependency canvas with live blast-radius propagation overlays and node grouping filters. | U-07, P-01 |
 | **Server Impact & Contact Popup** | Marcus, Greg, Samira | In-context overlay opened by clicking any Layer 1 node: displays impacted components, dependent apps/services/capabilities, consolidated technical & business owner directory, one-click pre-populated email (U-09), and configurable CSV export with optional contact columns (U-17). | U-08, U-09, U-17 |
 | **Outage Management & Calendar View** (`/outages`, `/outages/calendar`) | Marcus, Greg, Tanya, Linda, Priya, David | Rapid <30s outage logging (U-01), Planned/Unplanned & Minor/Major badges, 3×3 Severity × Frequency degradation matrix picker, timeline updates, maintenance conflict preview (U-12), and scannable calendar view (U-11). | F-06, U-01, U-11, U-12, U-14 |
@@ -88,7 +88,7 @@ unclassified technology group when needed. Technology classification is
 explicitly entered on the component profile; missing or inaccessible
 classification is not inferred. It limits each lane to six records until
 expanded, prioritizes degraded or Tier-1 nodes, and provides a text
-alternative. Relationship labels distinguish HostedOn, configured severity,
+alternative. Relationship labels distinguish configured severity,
 approval and status propagation; proposed and flagged lines have distinct
 patterns. Hovering a diagram node dims unrelated visible nodes and edges;
 the text alternative remains available without hover. Dependency-list requests require Read access to
@@ -167,7 +167,6 @@ The graph engine provides two distinct analytical projections across the same to
   * Focuses on provider-to-consumer operational dependency.
   * **Hard Edge:** Rendered as a solid stroke. Outages on provider nodes cascade fully to consumer nodes, setting their Effective Status to match the provider severity.
   * **Soft Edge:** Rendered as a dashed stroke. Outages on upstream providers cascade partially, capping consumer degradation at `Degraded` to indicate redundant architecture or fallback capacity.
-  * **HostedOn Edge:** The hosting node is the provider and the hosted node the consumer for status propagation. The layered view may render the placement relationship from the hosted-service lane toward its compute-host lane; visualization direction does not change graph semantics. Carries full Hard propagation characteristics.
 * **Network / Request View (Traffic & Port Flow):**
   * Focuses on active runtime communication and data flow (caller-to-callee orientation).
   * Edge labels display protocol, destination port, and encryption requirements (e.g., `HTTPS :443`, `SFTP :22`, `SMB :445`, `PostgreSQL :5432`).

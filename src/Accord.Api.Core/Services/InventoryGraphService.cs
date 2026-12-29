@@ -168,6 +168,15 @@ public class InventoryGraphService(
         return result;
     }
 
+    internal async Task<InventoryResult> CreateForImportAsync(
+        ClaimsPrincipal principal, Guid consumerId, CreateDependencyRequest request, CancellationToken cancellationToken)
+    {
+        if (!Valid(request)) return new(InventoryResultCode.Invalid, "Provide valid dependency attributes.");
+        var result = await AddWithinTransactionAsync(principal, consumerId, request, cancellationToken);
+        if (result.Code == InventoryResultCode.Success) await db.SaveChangesAsync(cancellationToken);
+        return result;
+    }
+
     public virtual async Task<InventoryResult> UpdateAsync(
         ClaimsPrincipal principal, Guid consumerId, Guid edgeId, UpdateDependencyRequest request,
         CancellationToken cancellationToken)
@@ -540,7 +549,7 @@ public class InventoryGraphService(
         string? notes, string? networkProtocol, int? networkPort) =>
         providerId != Guid.Empty &&
         Enum.IsDefined(typeof(DependencySeverity), severity) &&
-        Enum.IsDefined(typeof(DependencyRelationshipType), relationshipType) &&
+        relationshipType == (short)DependencyRelationshipType.DependsOn &&
         Enum.IsDefined(typeof(DependencyRequestDirection), requestDirection) &&
         (notes is null || notes.Length <= 4000) &&
         (networkProtocol is null || networkProtocol.Length <= 30) &&

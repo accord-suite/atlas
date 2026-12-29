@@ -101,6 +101,51 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.ToTable("application_profiles", (string)null);
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.ComponentOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<short?>("Behavior")
+                        .HasColumnType("smallint")
+                        .HasColumnName("behavior");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("group");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Group", "Name")
+                        .IsUnique();
+
+                    b.ToTable("component_options", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_component_options_behavior", "COALESCE((\"group\" = 'kind' AND behavior BETWEEN 1 AND 6) OR (\"group\" = 'environment' AND behavior BETWEEN 1 AND 4) OR (\"group\" = 'lifecycle' AND behavior BETWEEN 0 AND 3) OR (\"group\" IN ('component_type', 'management', 'solution_type', 'fit') AND behavior IS NULL), false)");
+
+                            t.HasCheckConstraint("ck_component_options_group", "\"group\" IN ('kind', 'environment', 'component_type', 'management', 'solution_type', 'lifecycle', 'fit')");
+
+                            t.HasCheckConstraint("ck_component_options_name", "length(trim(name)) > 0");
+                        });
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.ComponentProfile", b =>
                 {
                     b.Property<Guid>("NodeId")
@@ -305,6 +350,8 @@ namespace Accord.Infrastructure.Inventory.Migrations
                             t.HasCheckConstraint("ck_dependency_edges_port", "network_port IS NULL OR network_port BETWEEN 1 AND 65535");
 
                             t.HasCheckConstraint("ck_dependency_edges_relationship", "relationship_type BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("ck_dependency_edges_active_relationship", "ended_at IS NOT NULL OR relationship_type = 1");
 
                             t.HasCheckConstraint("ck_dependency_edges_severity", "edge_severity BETWEEN 1 AND 2");
                         });
@@ -543,6 +590,10 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("code_repo_url");
 
+                    b.Property<Guid?>("ComponentTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("component_type_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -581,6 +632,15 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("environment");
 
+                    b.Property<string>("EnvironmentName")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("environment_name");
+
+                    b.Property<Guid?>("FitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fit_id");
+
                     b.Property<string>("HostingType")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -595,9 +655,17 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_verified_at");
 
+                    b.Property<Guid?>("LifecycleOptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lifecycle_option_id");
+
                     b.Property<short>("LifecycleStage")
                         .HasColumnType("smallint")
                         .HasColumnName("lifecycle_stage");
+
+                    b.Property<Guid?>("ManagementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("management_id");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -629,6 +697,15 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("service_url");
 
+                    b.Property<Guid?>("SolutionTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("solution_type_id");
+
+                    b.Property<string>("TechnicalContact")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("technical_contact");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -641,13 +718,23 @@ namespace Accord.Infrastructure.Inventory.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ComponentTypeId");
+
                     b.HasIndex("CustomAttributes");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("CustomAttributes"), "gin");
 
                     b.HasIndex("DeletedByUserId");
 
+                    b.HasIndex("FitId");
+
+                    b.HasIndex("LifecycleOptionId");
+
+                    b.HasIndex("ManagementId");
+
                     b.HasIndex("OrgUnitId");
+
+                    b.HasIndex("SolutionTypeId");
 
                     b.ToTable("nodes", null, t =>
                         {
@@ -1563,9 +1650,29 @@ namespace Accord.Infrastructure.Inventory.Migrations
 
             modelBuilder.Entity("Accord.Domain.Inventory.Node", b =>
                 {
+                    b.HasOne("Accord.Domain.Inventory.ComponentOption", null)
+                        .WithMany()
+                        .HasForeignKey("ComponentTypeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Accord.Domain.Organization.User", null)
                         .WithMany()
                         .HasForeignKey("DeletedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Accord.Domain.Inventory.ComponentOption", null)
+                        .WithMany()
+                        .HasForeignKey("FitId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Accord.Domain.Inventory.ComponentOption", null)
+                        .WithMany()
+                        .HasForeignKey("LifecycleOptionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Accord.Domain.Inventory.ComponentOption", null)
+                        .WithMany()
+                        .HasForeignKey("ManagementId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Accord.Domain.Organization.OrgUnit", null)
@@ -1573,6 +1680,11 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasForeignKey("OrgUnitId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.ComponentOption", null)
+                        .WithMany()
+                        .HasForeignKey("SolutionTypeId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Accord.Domain.Inventory.NodeFrameworkTag", b =>

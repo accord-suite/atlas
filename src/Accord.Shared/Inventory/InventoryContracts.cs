@@ -9,7 +9,8 @@ public sealed record InventoryListItemResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Organization,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Environment,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleStage,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Owners);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Owners,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? LifecycleOptionId = null);
 public sealed record OperationalNodeResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus,
     string? KnowledgebaseUrl, string? TicketCategoryQueue, string? SupportTier, string? Aliases,
@@ -37,7 +38,11 @@ public sealed record NodeDetailsResponse(
     string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,
     string? KnowledgebaseUrl, string? CodeRepoUrl, uint RowVersion, string AccessLevel,
     IReadOnlyList<NodeOwnerResponse> Owners, NodeProfileResponse? Profile, IReadOnlyList<TaxonomyOptionResponse> Tags,
-    JsonElement CustomAttributes);
+    JsonElement CustomAttributes, ComponentMetadata? ComponentMetadata = null);
+
+public sealed record ComponentMetadata(
+    Guid? ComponentTypeId, Guid? ManagementId, Guid? SolutionTypeId, Guid? LifecycleOptionId,
+    Guid? FitId, string? EnvironmentName, string? TechnicalContact);
 
 public sealed record NodeOwnerResponse(Guid UserId, string Name, string? Email, short OwnerType);
 public sealed record OwnerAssignment(Guid UserId, short OwnerType);
@@ -49,12 +54,17 @@ public sealed record InventoryOptionsResponse(
 public sealed record CreateNodeRequest(
     string? Name, short NodeKind, Guid OrgUnitId, short Environment, short LifecycleStage,
     short CriticalityTier, Guid? OwnerGroupId, Guid? UpstreamProviderId = null,
-    short UpstreamSeverity = 1, short UpstreamRelationshipType = 1);
+    short UpstreamSeverity = 1, short UpstreamRelationshipType = 1, ComponentMetadata? ComponentMetadata = null,
+    string? Description = null, string? ServiceUrl = null, string? DocumentationUrl = null, string? CodeRepoUrl = null);
 public sealed record CreateNodeResponse(Guid Id);
+public sealed record InventoryImportRequest(string? Csv);
+public sealed record InventoryImportRow(int Line, string Name, IReadOnlyList<string> Errors, Guid? Id = null);
+public sealed record InventoryImportResponse(IReadOnlyList<InventoryImportRow> Rows, bool CanImport, bool Imported);
 public sealed record UpdateNodeRequest(
     uint? RowVersion, string? Name, short? Environment, short? LifecycleStage, short? CriticalityTier,
     string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,
-    string? KnowledgebaseUrl, string? CodeRepoUrl, IReadOnlyList<OwnerAssignment>? Owners);
+    string? KnowledgebaseUrl, string? CodeRepoUrl, IReadOnlyList<OwnerAssignment>? Owners,
+    ComponentMetadata? ComponentMetadata = null);
 public sealed record RetireNodeRequest(uint? RowVersion);
 public sealed record DependencyResponse(
     Guid Id, Guid ProviderNodeId, string ProviderName, string ProviderKind, Guid ConsumerNodeId,
@@ -87,8 +97,11 @@ public sealed record TaxonomyOptionResponse(Guid Id, Guid PresetId, short Option
 public sealed record UiLabelResponse(string EntityKey, string SingularLabel, string PluralLabel);
 public sealed record CustomFieldResponse(short TargetNodeKind, string Key, string Label, short DataType,
     string? OptionsJson, string? SectionGroup, bool IsRequired);
+public sealed record ComponentOptionResponse(Guid Id, string Group, string Name, short? Behavior, int SortOrder, bool IsActive);
+public sealed record SaveComponentOptionRequest(string? Group, string? Name, short? Behavior, int SortOrder, bool IsActive);
 public sealed record TaxonomyResponse(IReadOnlyList<TaxonomyPresetResponse> Presets, IReadOnlyList<TaxonomyOptionResponse> Options,
-    IReadOnlyList<UiLabelResponse> Labels, IReadOnlyList<CustomFieldResponse> CustomFields);
+    IReadOnlyList<UiLabelResponse> Labels, IReadOnlyList<CustomFieldResponse> CustomFields,
+    IReadOnlyList<ComponentOptionResponse> ComponentOptions);
 public sealed record CreateTaxonomyPresetRequest(string? Code, string? Name, string? Version);
 public sealed record CreateTaxonomyOptionRequest(short? OptionGroup, string? Code, string? Name);
 public sealed record CreateTaxonomyResponse(Guid Id);

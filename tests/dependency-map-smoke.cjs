@@ -69,13 +69,13 @@ async function main() {
             id: "20000000-0000-0000-0000-000000000002",
             providerNodeId: nodes[2].id, providerName: nodes[2].name, providerKind: nodes[2].nodeKind,
             consumerNodeId: nodes[1].id, consumerName: nodes[1].name, consumerKind: nodes[1].nodeKind,
-            severity: 1, approvalStatus: 0, relationshipType: 2, requestDirection: null,
+            severity: 1, approvalStatus: 0, relationshipType: 1, requestDirection: null,
             notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
         }, {
             id: "20000000-0000-0000-0000-000000000003",
             providerNodeId: nodes[0].id, providerName: nodes[0].name, providerKind: nodes[0].nodeKind,
             consumerNodeId: nodes[2].id, consumerName: nodes[2].name, consumerKind: nodes[2].nodeKind,
-            severity: 2, approvalStatus: 1, relationshipType: 2, requestDirection: null,
+            severity: 1, approvalStatus: 1, relationshipType: 1, requestDirection: null,
             notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
         }];
         await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({

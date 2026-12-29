@@ -1,10 +1,12 @@
 using System.Data;
+using System.Net.Mail;
 using System.Security.Claims;
 using Accord.Domain.Inventory;
 using Accord.Domain.Organization;
 using Accord.Infrastructure.Inventory;
 using Accord.Shared.Inventory;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Accord.Api.Core.Services;
 
@@ -17,6 +19,7 @@ public class InventoryNodeService(
     InventoryAuditService audit, InventoryProfileService profiles, InventoryTaxonomyService taxonomy,
     InventoryGraphService graph)
 {
+    private static readonly Guid DefaultActiveLifecycleOptionId = new("019b0000-0000-7000-8000-000000000001");
     public virtual async Task<IReadOnlyList<NodeReferenceResponse>?> ListAsync(
         ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
@@ -73,7 +76,7 @@ public class InventoryNodeService(
         var details = await (from node in db.Nodes.AsNoTracking()
                              join org in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals org.Id
                              where readableIds.Contains(node.Id)
-                             select new { node.Id, Organization = org.Name, node.Environment, node.LifecycleStage })
+                             select new { node.Id, Organization = org.Name, node.Environment, node.LifecycleStage, node.LifecycleOptionId })
             .ToDictionaryAsync(node => node.Id, cancellationToken);
         var ownerRows = await (from owner in db.NodeOwners.AsNoTracking()
                                join user in db.Users.AsNoTracking() on owner.UserId equals user.Id
@@ -88,7 +91,7 @@ public class InventoryNodeService(
             return new InventoryListItemResponse(node.Id, node.Name, node.NodeKind.ToString(),
                 statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString(),
                 detail?.Organization, detail?.Environment.ToString(), detail?.LifecycleStage.ToString(),
-                detail is null ? null : owners.GetValueOrDefault(node.Id, []));
+                detail is null ? null : owners.GetValueOrDefault(node.Id, []), detail?.LifecycleOptionId);
         }).ToArray();
         await transaction.CommitAsync(cancellationToken);
         return result;
@@ -233,7 +236,8 @@ public class InventoryNodeService(
                 .Select(item => new { item.Id, item.Name, item.NodeKind, item.OrgUnitId, item.Environment,
                     item.LifecycleStage, item.CriticalityTier, item.VisibilityTier, item.PublicDisplayName,
                     item.Description, item.ServiceUrl, item.DocumentationUrl, item.KnowledgebaseUrl, item.CodeRepoUrl,
-                    item.RowVersion, item.CustomAttributes })
+                    item.RowVersion, item.CustomAttributes, item.ComponentTypeId, item.ManagementId,
+                    item.SolutionTypeId, item.LifecycleOptionId, item.FitId, item.EnvironmentName, item.TechnicalContact })
                 .SingleAsync(cancellationToken);
             var owners = await (from owner in db.NodeOwners.AsNoTracking()
                                 join user in db.Users.AsNoTracking() on owner.UserId equals user.Id
@@ -249,7 +253,9 @@ public class InventoryNodeService(
                 node.VisibilityTier.ToString(), node.PublicDisplayName, node.Description, node.ServiceUrl,
                 node.DocumentationUrl, node.KnowledgebaseUrl, node.CodeRepoUrl, node.RowVersion, access.Value.ToString(), owners,
                 await profiles.ReadAsync(id, node.NodeKind, cancellationToken),
-                await taxonomy.ReadTagsAsync(id, cancellationToken), node.CustomAttributes.RootElement.Clone()));
+                await taxonomy.ReadTagsAsync(id, cancellationToken), node.CustomAttributes.RootElement.Clone(),
+                new ComponentMetadata(node.ComponentTypeId, node.ManagementId, node.SolutionTypeId,
+                    node.LifecycleOptionId, node.FitId, node.EnvironmentName, node.TechnicalContact)));
         }
         await transaction.CommitAsync(cancellationToken);
         return result;
@@ -259,44 +265,33 @@ public class InventoryNodeService(
         ClaimsPrincipal principal, CreateNodeRequest request, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim();
-        if (string.IsNullOrEmpty(name) || name.Length > 200)
-            return new(InventoryResultCode.Invalid, "Name is required and must be at most 200 characters.");
+        if (string.IsNullOrEmpty(name) || name.Length > 200 ||
+            !ValidComponentUrl(request.ServiceUrl) || !ValidComponentUrl(request.DocumentationUrl) ||
+            !ValidComponentUrl(request.CodeRepoUrl))
+            return new(InventoryResultCode.Invalid, "Provide a name of at most 200 characters and valid HTTPS links of at most 300 characters.");
         if (!Enum.IsDefined(typeof(NodeKind), request.NodeKind) ||
             !Enum.IsDefined(typeof(EnvironmentType), request.Environment) ||
             !Enum.IsDefined(typeof(LifecycleStage), request.LifecycleStage) ||
             !Enum.IsDefined(typeof(CriticalityTier), request.CriticalityTier) ||
             !Enum.IsDefined(typeof(DependencySeverity), request.UpstreamSeverity) ||
-            !Enum.IsDefined(typeof(DependencyRelationshipType), request.UpstreamRelationshipType))
+            request.UpstreamRelationshipType != (short)DependencyRelationshipType.DependsOn)
             return new(InventoryResultCode.Invalid, "Select valid node attributes.");
         var kind = (NodeKind)request.NodeKind;
-        var layer = kind switch
-        {
-            NodeKind.TechComponent => ArchitectureLayer.Technology,
-            NodeKind.UserApplication or NodeKind.AutomatedProcess or NodeKind.ManualProcess => ArchitectureLayer.ApplicationProcess,
-            NodeKind.BusinessService or NodeKind.BusinessCapability => ArchitectureLayer.Business,
-            _ => throw new InvalidOperationException("Unexpected node kind.")
-        };
+        var layer = LayerFor(kind);
         await using var transaction = await mutationLock.BeginAsync(cancellationToken);
         if (!await authorization.CanCreateAsync(principal, request.OrgUnitId, request.OwnerGroupId, layer, cancellationToken))
             return new(InventoryResultCode.Forbidden, "You cannot create a node for this organization and owner group.");
-        var now = DateTimeOffset.UtcNow;
-        var node = new Node
-        {
-            Name = name,
-            NodeKind = kind,
-            ArchitectureLayer = layer,
-            OrgUnitId = request.OrgUnitId,
-            Environment = (EnvironmentType)request.Environment,
-            LifecycleStage = (LifecycleStage)request.LifecycleStage,
-            CriticalityTier = (CriticalityTier)request.CriticalityTier,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-        db.Nodes.Add(node);
-        if (request.OwnerGroupId is Guid ownerGroupId)
-            db.NodeGroupPermissions.Add(new NodeGroupPermission { NodeId = node.Id, GroupId = ownerGroupId, AccessLevel = NodeAccessLevel.Owner });
-        await audit.RecordAsync(principal, node.Id, "node.create", cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        if (!await db.ComponentOptions.AnyAsync(option => option.Group == "kind" && option.Behavior == request.NodeKind && option.IsActive, cancellationToken) ||
+            !await db.ComponentOptions.AnyAsync(option => option.Group == "environment" && option.Behavior == request.Environment && option.IsActive, cancellationToken))
+            return new(InventoryResultCode.Invalid, "Select an active kind and environment.");
+        var metadataError = await ValidateMetadataAsync(request.ComponentMetadata, request.LifecycleStage, null, cancellationToken);
+        if (metadataError is not null) return new(InventoryResultCode.Invalid, metadataError);
+        if (await NameInUseAsync(name, null, cancellationToken))
+            return new(InventoryResultCode.Conflict, "A component with this name already exists.");
+        var node = await StageNodeAsync(principal, request, name, cancellationToken);
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException exception) when (IsNameConflict(exception))
+        { return new(InventoryResultCode.Conflict, "A component with this name already exists."); }
         if (request.UpstreamProviderId is Guid providerId)
         {
             var dependency = await graph.CreateForNewNodeAsync(principal, node.Id,
@@ -310,6 +305,116 @@ public class InventoryNodeService(
         }
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success, Id: node.Id);
+    }
+
+    internal static ArchitectureLayer LayerFor(NodeKind kind) => kind switch
+    {
+        NodeKind.TechComponent => ArchitectureLayer.Technology,
+        NodeKind.UserApplication or NodeKind.AutomatedProcess or NodeKind.ManualProcess => ArchitectureLayer.ApplicationProcess,
+        NodeKind.BusinessService or NodeKind.BusinessCapability => ArchitectureLayer.Business,
+        _ => throw new InvalidOperationException("Unexpected node kind.")
+    };
+
+    internal async Task<string?> ValidateMetadataAsync(
+        ComponentMetadata? metadata, short lifecycle, Node? existing, CancellationToken cancellationToken)
+    {
+        if (metadata is null) return null;
+        if ((existing is null || existing.ComponentTypeId is not null) && metadata.ComponentTypeId is null ||
+            (existing is null || existing.ManagementId is not null) && metadata.ManagementId is null ||
+            (existing is null || existing.LifecycleOptionId is not null) && metadata.LifecycleOptionId is null)
+            return "Component type, ownership and management, and lifecycle stage are required.";
+        if (metadata.EnvironmentName?.Length > 50 || metadata.EnvironmentName?.Any(char.IsControl) == true)
+            return "Environment name must be at most 50 characters and contain no control characters.";
+        var contact = NormalizeMetadataText(metadata.TechnicalContact);
+        if (contact is not null && (contact.Length > 256 || !MailAddress.TryCreate(contact, out var address) ||
+            !string.Equals(contact, address.Address, StringComparison.OrdinalIgnoreCase)))
+            return "Enter a valid technical contact email address or team alias.";
+        var selections = new (string Group, Guid? Value, Guid? Existing)[]
+        {
+            ("component_type", metadata.ComponentTypeId, existing?.ComponentTypeId),
+            ("management", metadata.ManagementId, existing?.ManagementId),
+            ("solution_type", metadata.SolutionTypeId, existing?.SolutionTypeId),
+            ("lifecycle", metadata.LifecycleOptionId, existing?.LifecycleOptionId),
+            ("fit", metadata.FitId, existing?.FitId)
+        };
+        var ids = selections.Where(selection => selection.Value is not null).Select(selection => selection.Value!.Value).ToArray();
+        var options = await db.ComponentOptions.AsNoTracking().Where(option => ids.Contains(option.Id))
+            .ToDictionaryAsync(option => option.Id, cancellationToken);
+        foreach (var selection in selections)
+        {
+            if (selection.Value is not Guid selected) continue;
+            if (!options.TryGetValue(selected, out var option) || option.Group != selection.Group ||
+                (!option.IsActive && selection.Existing != selected))
+                return $"Select a valid active {selection.Group.Replace('_', ' ')} value.";
+            if (selection.Group == "lifecycle" && option.Behavior != lifecycle)
+                return "The selected lifecycle value does not match the lifecycle behavior.";
+        }
+        return null;
+    }
+
+    private async Task<Guid?> FindLifecycleOptionAsync(short behavior, CancellationToken cancellationToken) =>
+        await db.ComponentOptions.Where(option => option.Group == "lifecycle" && option.Behavior == behavior)
+            .OrderByDescending(option => option.IsActive)
+            .ThenByDescending(option => option.Id == DefaultActiveLifecycleOptionId)
+            .ThenBy(option => option.SortOrder)
+            .Select(option => (Guid?)option.Id).FirstOrDefaultAsync(cancellationToken);
+
+    private static string? NormalizeMetadataText(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static bool ValidComponentUrl(string? value)
+    {
+        value = NormalizeMetadataText(value);
+        return value is null || value.Length <= 300 && Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps;
+    }
+
+    internal async Task<bool> NameInUseAsync(string name, Guid? exceptId, CancellationToken cancellationToken) =>
+        await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM nodes
+            WHERE deleted_at IS NULL AND lower(btrim(name)) = lower(btrim({name}))
+                AND (CAST({exceptId} AS uuid) IS NULL OR id <> {exceptId})
+            """).AnyAsync(cancellationToken);
+
+    internal static bool IsNameConflict(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_nodes_unique_active_name"
+        };
+
+    internal async Task<Node> StageNodeAsync(
+        ClaimsPrincipal principal, CreateNodeRequest request, string name, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var node = new Node
+        {
+            Name = name,
+            NodeKind = (NodeKind)request.NodeKind,
+            ArchitectureLayer = LayerFor((NodeKind)request.NodeKind),
+            OrgUnitId = request.OrgUnitId,
+            Environment = (EnvironmentType)request.Environment,
+            LifecycleStage = (LifecycleStage)request.LifecycleStage,
+            CriticalityTier = (CriticalityTier)request.CriticalityTier,
+            Description = NormalizeMetadataText(request.Description),
+            ServiceUrl = NormalizeMetadataText(request.ServiceUrl),
+            DocumentationUrl = NormalizeMetadataText(request.DocumentationUrl),
+            CodeRepoUrl = NormalizeMetadataText(request.CodeRepoUrl),
+            ComponentTypeId = request.ComponentMetadata?.ComponentTypeId,
+            ManagementId = request.ComponentMetadata?.ManagementId,
+            SolutionTypeId = request.ComponentMetadata?.SolutionTypeId,
+            LifecycleOptionId = request.ComponentMetadata?.LifecycleOptionId ?? await FindLifecycleOptionAsync(request.LifecycleStage, cancellationToken),
+            FitId = request.ComponentMetadata?.FitId,
+            EnvironmentName = NormalizeMetadataText(request.ComponentMetadata?.EnvironmentName),
+            TechnicalContact = NormalizeMetadataText(request.ComponentMetadata?.TechnicalContact),
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        db.Nodes.Add(node);
+        if (request.OwnerGroupId is Guid ownerGroupId)
+            db.NodeGroupPermissions.Add(new NodeGroupPermission { NodeId = node.Id, GroupId = ownerGroupId, AccessLevel = NodeAccessLevel.Owner });
+        await audit.RecordAsync(principal, node.Id, "node.create", cancellationToken);
+        return node;
     }
 
     public virtual async Task<InventoryOptionsResponse?> GetOptionsAsync(ClaimsPrincipal principal, CancellationToken cancellationToken)
@@ -364,6 +469,18 @@ public class InventoryNodeService(
         var node = await db.Nodes.SingleAsync(item => item.Id == id, cancellationToken);
         if (node.RowVersion != request.RowVersion.Value)
             return new(InventoryResultCode.Conflict, "This node changed. Reload it before saving.");
+        if (node.Environment != (EnvironmentType)request.Environment.Value &&
+            !await db.ComponentOptions.AnyAsync(option => option.Group == "environment" &&
+                option.Behavior == request.Environment.Value && option.IsActive, cancellationToken))
+            return new(InventoryResultCode.Invalid, "Select an active environment.");
+        if ((request.ServiceUrl != node.ServiceUrl && !ValidComponentUrl(request.ServiceUrl)) ||
+            (request.DocumentationUrl != node.DocumentationUrl && !ValidComponentUrl(request.DocumentationUrl)) ||
+            (request.CodeRepoUrl != node.CodeRepoUrl && !ValidComponentUrl(request.CodeRepoUrl)))
+            return new(InventoryResultCode.Invalid, "Links must be valid HTTPS URLs of at most 300 characters.");
+        var metadataError = await ValidateMetadataAsync(request.ComponentMetadata, request.LifecycleStage.Value, node, cancellationToken);
+        if (metadataError is not null) return new(InventoryResultCode.Invalid, metadataError);
+        if (await NameInUseAsync(name, id, cancellationToken))
+            return new(InventoryResultCode.Conflict, "A component with this name already exists.");
         var wasPublic = IsPublicProductionNode(node.VisibilityTier, node.Environment, node.LifecycleStage, node.PublicDisplayName);
         var willBePublic = IsPublicProductionNode(node.VisibilityTier, (EnvironmentType)request.Environment.Value,
             (LifecycleStage)request.LifecycleStage.Value, request.PublicDisplayName);
@@ -379,6 +496,7 @@ public class InventoryNodeService(
         var userIds = request.Owners.Select(owner => owner.UserId).Distinct().ToArray();
         if (await db.Users.CountAsync(user => userIds.Contains(user.Id), cancellationToken) != userIds.Length)
             return new(InventoryResultCode.Invalid, "Select active owners.");
+        var lifecycleChanged = node.LifecycleStage != (LifecycleStage)request.LifecycleStage.Value;
         node.Name = name;
         node.Environment = (EnvironmentType)request.Environment.Value;
         node.LifecycleStage = (LifecycleStage)request.LifecycleStage.Value;
@@ -389,6 +507,20 @@ public class InventoryNodeService(
         node.DocumentationUrl = request.DocumentationUrl;
         node.KnowledgebaseUrl = request.KnowledgebaseUrl;
         node.CodeRepoUrl = request.CodeRepoUrl;
+        if (request.ComponentMetadata is { } metadata)
+        {
+            node.ComponentTypeId = metadata.ComponentTypeId;
+            node.ManagementId = metadata.ManagementId;
+            node.SolutionTypeId = metadata.SolutionTypeId;
+            node.LifecycleOptionId = metadata.LifecycleOptionId;
+            node.FitId = metadata.FitId;
+            node.EnvironmentName = NormalizeMetadataText(metadata.EnvironmentName);
+            node.TechnicalContact = NormalizeMetadataText(metadata.TechnicalContact);
+        }
+        else if (lifecycleChanged)
+        {
+            node.LifecycleOptionId = await FindLifecycleOptionAsync(request.LifecycleStage.Value, cancellationToken);
+        }
         node.UpdatedAt = DateTimeOffset.UtcNow;
         var existing = await (from owner in db.NodeOwners
                               join user in db.Users on owner.UserId equals user.Id
@@ -400,6 +532,8 @@ public class InventoryNodeService(
         await audit.RecordAsync(principal, id, "node.edit", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before saving."); }
+        catch (DbUpdateException exception) when (IsNameConflict(exception))
+        { return new(InventoryResultCode.Conflict, "A component with this name already exists."); }
         if ((wasPublic || willBePublic) && publicDataChanged)
             await graph.QueuePublicStatusPublicationAsync("public-inventory-changed", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -421,6 +555,7 @@ public class InventoryNodeService(
             return new(InventoryResultCode.Conflict, "Remove active dependencies before retiring this node.");
         var wasPublic = IsPublicProductionNode(node.VisibilityTier, node.Environment, node.LifecycleStage, node.PublicDisplayName);
         node.LifecycleStage = LifecycleStage.Retired;
+        node.LifecycleOptionId = await FindLifecycleOptionAsync((short)LifecycleStage.Retired, cancellationToken);
         node.UpdatedAt = DateTimeOffset.UtcNow;
         await audit.RecordAsync(principal, id, "node.retire", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
@@ -442,10 +577,14 @@ public class InventoryNodeService(
         if (access is null) return new(InventoryResultCode.NotFound);
         if (access < NodeAccessLevel.Write) return new(InventoryResultCode.Forbidden, "Write access is required.");
         var node = await db.Nodes.SingleAsync(item => item.Id == id, cancellationToken);
+        if (await NameInUseAsync(trimmed, id, cancellationToken))
+            return new(InventoryResultCode.Conflict, "A component with this name already exists.");
         node.Name = trimmed;
         node.UpdatedAt = DateTimeOffset.UtcNow;
         await audit.RecordAsync(principal, id, "node.rename", cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException exception) when (IsNameConflict(exception))
+        { return new(InventoryResultCode.Conflict, "A component with this name already exists."); }
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);
     }

@@ -14,7 +14,9 @@ The checked-in inventory scripts `006-inventory.sql`, `007-inventory-audit.sql`,
 `010-inventory-display-contracts.sql`, `011-vendor-concurrency.sql`, and
 `012-inventory-graph-status.sql`, `013-inventory-dependency-concurrency.sql`,
 `014-inventory-incidents.sql`, `015-durable-notifications-worker.sql`,
-`016-public-status-publication.sql`, and `017-technology-sublayer.sql` are
+`016-public-status-publication.sql`, `017-technology-sublayer.sql`, and
+`018-unique-inventory-node-names.sql`, and
+`019-unify-dependency-relationships.sql`, and `020-component-catalog.sql` are
 generated from EF Core migrations and can be applied repeatedly in that order.
 They track application in `__EFMigrationsHistory`; do not manually alter migration history. Run them
 with a DBA account authorized to create the required tables, indexes, and
@@ -30,6 +32,50 @@ constraints. The runtime account must not run schema changes.
 4. Confirm the migration history and application readiness before allowing
    writes. The demo readiness endpoint checks only the demo schema and does
    not validate this separate inventory schema.
+
+   Before applying `018`, resolve duplicate names among all non-deleted nodes,
+   including retired records. Name comparison uses PostgreSQL `lower(btrim(name))`
+   across all kinds. The index creation fails transactionally if duplicates remain;
+   it never renames or deletes records. With writes stopped, a DBA can find
+   conflicts using:
+
+   ```sql
+   SELECT lower(btrim(name)) AS normalized_name, count(*), array_agg(id)
+   FROM nodes WHERE deleted_at IS NULL
+   GROUP BY lower(btrim(name)) HAVING count(*) > 1;
+   ```
+
+   Resolve each conflict through an authorized process, then apply `018` before
+   deploying the import-enabled application. The unique index also protects
+   against concurrent writers that do not use the application mutation lock.
+
+   Before applying `019`, check for active Hosted on and Depends on edges with
+   the same provider and consumer. Reconcile such pairs through an authorized
+   process, preserving their approval, direction, notes and network details as
+   appropriate; the migration fails rather than choosing between them:
+
+   ```sql
+   SELECT hosted.id AS hosted_id, dependency.id AS dependency_id
+   FROM dependency_edges hosted
+   JOIN dependency_edges dependency
+     ON dependency.source_node_id = hosted.source_node_id
+    AND dependency.target_node_id = hosted.target_node_id
+    AND dependency.ended_at IS NULL AND dependency.relationship_type = 1
+   WHERE hosted.ended_at IS NULL AND hosted.relationship_type = 2;
+   ```
+
+   The migration converts remaining active Hosted on edges to Hard Depends on
+   edges, preserving their previous full-propagation behavior and approval
+   state. Historical ended edges remain unchanged. This conversion cannot be
+   reversed automatically; retain a verified backup.
+
+   Script `020` seeds the component value lists and maps the four existing
+   lifecycle behaviors to Pre-Release, Mature, Deprecated and End of Life.
+   Existing application profiles marked centrally managed map to Managed;
+   those not marked centrally managed map to Unknown, since the old boolean
+   cannot distinguish Unmanaged from unknown. Recognized legacy technical-fit
+   values are mapped; other legacy values remain in the application profile.
+   Review these mappings before deployment. Criticality is not changed.
 
 The schema creation statements run transactionally. If an upgrade fails,
 investigate the error and correct the cause before retrying; the migration
@@ -52,6 +98,9 @@ dotnet ef migrations script InventoryDependencyConcurrency InventoryIncidents --
 dotnet ef migrations script InventoryIncidents DurableNotificationsAndWorker --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\015-durable-notifications-worker.sql
 dotnet ef migrations script DurableNotificationsAndWorker PublicStatusPublication --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\016-public-status-publication.sql
 dotnet ef migrations script PublicStatusPublication TechnologySublayer --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\017-technology-sublayer.sql
+dotnet ef migrations script TechnologySublayer UniqueInventoryNodeNames --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\018-unique-inventory-node-names.sql
+dotnet ef migrations script UniqueInventoryNodeNames UnifyDependencyRelationships --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\019-unify-dependency-relationships.sql
+dotnet ef migrations script UnifyDependencyRelationships ComponentCatalog --idempotent --project src\Accord.Infrastructure --startup-project src\Accord.Infrastructure --context InventoryDbContext --output db-init\020-component-catalog.sql
 ```
 
 Review the generated SQL and test both fresh installation and upgrades before
@@ -71,7 +120,7 @@ retention, and cutover with the database administrator.
 ## PostgreSQL integration tests
 
 Create a dedicated disposable PostgreSQL 16+ test database, apply inventory
-scripts `006` through `015`, and set `ConnectionStrings__InventoryTest` to that
+scripts `006` through `020`, and set `ConnectionStrings__InventoryTest` to that
 database. The tests create synthetic records and do not clean them up; never
 target a shared or production database.
 
@@ -81,7 +130,7 @@ dotnet test tests\Accord.Inventory.Tests\Accord.Inventory.Tests.csproj
 
 The tests cover inventory persistence and server-side authorization, including
 overlapping grants, revocation, roles, visibility, scoped creation, row-versioned
-dependency edits and reapproval, hard/soft/HostedOn propagation, graph approval
+dependency edits and reapproval, hard/soft propagation, graph approval
 and cycles, overlapping status sources and history, and retirement guards.
 Incident workflow tests cover severity/frequency status changes, outage update
 and resolution history, impact snapshots, overlapping outage corrections,

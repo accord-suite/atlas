@@ -65,6 +65,15 @@ Key design decisions:
 | `sort_order` | `integer` | `int` | Display ordering in dropdowns |
 | `is_active` | `boolean` | `bool` | Controls active status in UI dropdown lists |
 
+#### `component_options`
+
+Independent of taxonomy presets, these system-admin-managed choices have
+`id`, `group`, `name`, optional `behavior`, `sort_order` and `is_active`.
+Groups cover kind, environment, component type, management, solution type,
+lifecycle and fit. Kind, environment and lifecycle options retain their
+underlying system behavior when renamed; disabled options remain readable on
+existing records. Criticality is not configured in this table.
+
 #### `node_framework_tags`
 
 Composite PK `(node_id, lookup_option_id)` with FKs to `nodes.id` and `lookup_options.id`.
@@ -104,9 +113,11 @@ Composite PK `(node_id, lookup_option_id)` with FKs to `nodes.id` and `lookup_op
 | `node_kind` | `smallint` | `NodeKind` | `1 = TechComponent`, `2 = UserApplication`, `3 = AutomatedProcess`, `4 = ManualProcess`, `5 = BusinessService`, `6 = BusinessCapability` |
 | `environment` | `smallint` | `EnvironmentType` | `1 = Prod`, `2 = Staging`, `3 = Test`, `4 = Dev` |
 | `lifecycle_stage` | `smallint` | `LifecycleStage` | `0 = Proposed`, `1 = Active`, `2 = Retiring`, `3 = Retired` |
-| `category_option_id` | `uuid` | `Guid?` | FK → `lookup_options.id` |
+| `component_type_id`, `management_id`, `solution_type_id`, `lifecycle_option_id`, `fit_id` | `uuid` | `Guid?` | FKs → `component_options.id`; optional for pre-existing records |
+| `environment_name` | `varchar(50)` | `string?` | Specific environment instance label |
+| `technical_contact` | `varchar(256)` | `string?` | Email address or team alias; does not grant access |
 | `org_unit_id` | `uuid` | `Guid` | FK → `org_units.id` |
-| `name` | `varchar(200)` | `string` | Internal/technical name |
+| `name` | `varchar(200)` | `string` | Unique across non-deleted components, ignoring case and surrounding spaces |
 | `public_display_name` | `varchar(200)` | `string?` | Plain-English label for Business Owners & Public CDN status page |
 | `description` | `text` | `string?` | Summary |
 | `criticality_tier` | `smallint` | `CriticalityTier` | `1 = Tier1_MissionCritical` through `4 = Tier4_Low` |
@@ -132,6 +143,8 @@ Composite PK `(node_id, lookup_option_id)` with FKs to `nodes.id` and `lookup_op
 #### `application_profiles` (1:1 for `UserApplication`)
 
 `node_id` (PK/FK), `vendor_id` (FK?), `has_support_contract` (`bool`), `deployment_method`, `target_state` (TIME), `assessment_score` (`numeric(5,2)`), `technical_fit`, `standards_status`, `is_centrally_managed` (`bool`), `waf_enabled` (`bool?`), `internet_facing` (`bool?`), `data_residency`, `rto`, `rpo`, `ticket_category_queue`, `support_tier`, `aliases`.
+The legacy application-only technical-fit text and centrally-managed flag are
+retained separately from the cross-kind component choices.
 
 #### `integration_profiles` (1:1 for `AutomatedProcess`)
 
@@ -143,13 +156,12 @@ Composite PK `(node_id, lookup_option_id)` with FKs to `nodes.id` and `lookup_op
 
 #### `dependency_edges`
 
-`source_node_id` is the provider and `target_node_id` the consumer, including
-for `HostedOn`: the hosting node is the provider and the hosted node is the
-consumer. `id` (PK), `source_node_id` (FK, indexed), `target_node_id` (FK,
+`source_node_id` is the provider and `target_node_id` the consumer.
+`id` (PK), `source_node_id` (FK, indexed), `target_node_id` (FK,
 indexed), `edge_severity` (`1 = Hard`, `2 = Soft`), `approval_status`
 (`0 = ProposedByDept`, `1 = Approved`, `2 = FlaggedForReview`), `notes`,
-`created_by_user_id`, `created_at`, `relationship_type` (`1 = DependsOn`,
-`2 = HostedOn`), `request_direction` (`0 = None`, `1 = SourceToTarget`,
+`created_by_user_id`, `created_at`, `relationship_type` (`1 = DependsOn`;
+historical ended records may retain `2 = HostedOn`), `request_direction` (`0 = None`, `1 = SourceToTarget`,
 `2 = TargetToSource`, `3 = Bidirectional`), `network_protocol`,
 `network_port`, `ended_at`, and `ended_by_user_id`. Edge updates use PostgreSQL's
 `xmin` system column as a row version; it is not an application-managed table
@@ -182,7 +194,7 @@ Direct status is the highest active source severity; effective status is the
 highest status propagated from the node and its reachable approved providers.
 Clearing one source leaves other sources active. Recalculation records a new
 effective history row only when the computed status changes. `Soft` edges cap
-an `Outage` at `Degraded`; `HostedOn` propagates full severity.
+an `Outage` at `Degraded`; `Hard` edges propagate full severity.
 
 ### 3.3 Outages, health checks & dispatch intent
 
@@ -275,7 +287,7 @@ WITH RECURSIVE blast_radius AS (
         br.root_cause_node_id,
         br.hop_distance + 1 AS hop_distance,
         CASE
-            WHEN e.edge_severity = 2 AND e.relationship_type <> 2 AND br.propagated_status >= 2 THEN 1::smallint
+            WHEN e.edge_severity = 2 AND br.propagated_status >= 2 THEN 1::smallint
             ELSE br.propagated_status
         END AS propagated_status,
         br.visited_path || e.target_node_id

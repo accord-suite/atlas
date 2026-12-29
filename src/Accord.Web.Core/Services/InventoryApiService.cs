@@ -82,6 +82,12 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<TaxonomyResponse>> GetTaxonomyAsync() =>
         SendAsync<TaxonomyResponse>(HttpMethod.Get, "api/v1/taxonomy", null);
 
+    public virtual Task<InventoryApiResponse<CreateTaxonomyResponse>> CreateComponentOptionAsync(SaveComponentOptionRequest request) =>
+        SendAsync<CreateTaxonomyResponse>(HttpMethod.Post, "api/v1/taxonomy/component-options", request);
+
+    public virtual Task<InventoryApiResponse<bool>> UpdateComponentOptionAsync(Guid id, SaveComponentOptionRequest request) =>
+        SendWithoutContentAsync($"api/v1/taxonomy/component-options/{id}", request);
+
     public virtual Task<InventoryApiResponse<List<OutageResponse>>> GetOutagesAsync() =>
         SendAsync<List<OutageResponse>>(HttpMethod.Get, "api/v1/outages", null);
 
@@ -161,6 +167,12 @@ public class InventoryApiService(HttpClient http)
 
     public virtual Task<InventoryApiResponse<CreateNodeResponse>> CreateAsync(CreateNodeRequest request) =>
         SendAsync<CreateNodeResponse>(HttpMethod.Post, "api/v1/nodes", request);
+
+    public virtual Task<InventoryApiResponse<InventoryImportResponse>> ValidateImportAsync(string csv) =>
+        SendAsync<InventoryImportResponse>(HttpMethod.Post, "api/v1/nodes/import/validate", new InventoryImportRequest(csv));
+
+    public virtual Task<InventoryApiResponse<InventoryImportResponse>> ImportAsync(string csv) =>
+        SendAsync<InventoryImportResponse>(HttpMethod.Post, "api/v1/nodes/import", new InventoryImportRequest(csv));
 
     public virtual Task<InventoryApiResponse<bool>> UpdateAsync(Guid id, UpdateNodeRequest request) =>
         SendWithoutContentAsync($"api/v1/nodes/{id}/edit", request);

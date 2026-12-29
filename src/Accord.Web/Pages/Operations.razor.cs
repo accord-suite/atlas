@@ -618,7 +618,7 @@ public partial class Operations
     private static string RelationshipText(short relationship) => relationship switch
     {
         1 => "Depends on",
-        2 => "Hosted on",
+        2 => "Depends on",
         _ => "Unknown relationship"
     };
 

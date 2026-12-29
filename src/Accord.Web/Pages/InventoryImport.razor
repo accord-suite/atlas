@@ -1,0 +1,298 @@
+@page "/inventory/import"
+@using System.Net
+@using System.Text
+@using System.Text.Json
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@inject InventoryApiService Api
+@inject DemoApiService Sessions
+@inject IJSRuntime JS
+
+<PageTitle>Import components - Accord</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@(_csv is not null || _busy)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+<h1>Import components</h1>
+<p><a href="/inventory">Back to inventory</a></p>
+@if (_loading)
+{
+    <p role="status">Loading import options...</p>
+}
+else if (!_allowed)
+{
+    <p role="alert">@(_error ?? "Component import is available to system administrators.")</p>
+}
+else
+{
+    <nav aria-label="Import steps">
+        <ol>
+            <li aria-current="@(_step == 1 ? "step" : null)">Download template</li>
+            <li aria-current="@(_step == 2 ? "step" : null)">Upload components</li>
+            <li aria-current="@(_step == 3 ? "step" : null)">Validation</li>
+            <li aria-current="@(_step == 4 ? "step" : null)">Results</li>
+        </ol>
+    </nav>
+    @if (_error is not null) { <p class="error" role="alert">@_error</p> }
+    <section aria-labelledby="import-step-heading">
+        <h2 id="import-step-heading" tabindex="-1" @ref="_stepHeading">Step @_step: @StepTitle</h2>
+        @if (_step == 1)
+        {
+            <p>Download the CSV template and add one component per row. Keep the header unchanged.
+                Files must be UTF-8 CSV, at most 1 MB and 1,000 component rows.</p>
+            <p>Enclose values containing commas or quotes in double quotes, and double any quotes inside a value.
+                Fields cannot span lines; blank lines are ignored.</p>
+            <p>Names must be unique across all component kinds, ignoring case and surrounding spaces.
+                New components are restricted by default. Dependencies are proposed for approval.
+                Separate dependency names with commas; names containing commas cannot be referenced in this column.</p>
+            <p><a download="accord-components-template.csv"
+                  href="@TemplateUrl">Download template</a></p>
+            <details>
+                <summary>Template values and organization IDs</summary>
+                @foreach (var (group, label) in OptionGroups)
+                {
+                    <p><strong>@label:</strong> @string.Join(", ", _taxonomy!.ComponentOptions.Where(option => option.Group == group && option.IsActive).Select(option => option.Name)).</p>
+                }
+                <p><strong>Criticality:</strong> Tier 1, Tier 2, Tier 3, or Tier 4.</p>
+                <p>Links must use HTTPS. Technical contact is an email address or team alias.</p>
+                <p>Copy an organization ID below. The owning group ID is optional; if supplied, it must belong to that organization.</p>
+                <div class="table-container" role="region" aria-label="Available organizations" tabindex="0">
+                    <table><thead><tr><th scope="col">Organization</th><th scope="col">Organization ID</th></tr></thead>
+                        <tbody>@foreach (var org in _options!.OrgUnits) { <tr><td>@org.Name</td><td>@org.Id</td></tr> }</tbody>
+                    </table>
+                </div>
+                @if (_options!.Groups.Count > 0)
+                {
+                    <div class="table-container" role="region" aria-label="Available owning groups" tabindex="0">
+                        <table><thead><tr><th scope="col">Group</th><th scope="col">Organization</th><th scope="col">Owning group ID</th></tr></thead>
+                            <tbody>@foreach (var group in _options.Groups) { <tr><td>@group.Name</td><td>@group.OrgUnitName</td><td>@group.Id</td></tr> }</tbody>
+                        </table>
+                    </div>
+                }
+            </details>
+            <button type="button" @onclick="() => SetStep(2)">Continue to upload</button>
+        }
+        else if (_step == 2)
+        {
+            <p>Select the completed template. The file is validated before anything is imported.</p>
+            <label for="import-file">Components CSV file</label>
+            <InputFile id="import-file" accept=".csv,text/csv" OnChange="SelectFileAsync" disabled="@_busy" />
+            @if (_fileName is not null) { <p role="status">Selected: @_fileName</p> }
+            <div class="inventory-pagination">
+                <button class="secondary" type="button" @onclick="() => SetStep(1)" disabled="@_busy">Back</button>
+                <button type="button" @onclick="ValidateAsync" disabled="@(_busy || _csv is null)">Validate file</button>
+            </div>
+        }
+        else if (_step == 3 && _validation is not null)
+        {
+            <p role="status">@(_validation.CanImport ? "All rows are valid and ready to import." : "Correct the errors and upload the file again. Nothing has been imported.")</p>
+            <div class="table-container" role="region" aria-label="Validation results" tabindex="0">
+                <table><thead><tr><th scope="col">Line</th><th scope="col">Name</th><th scope="col">Validation result</th></tr></thead>
+                    <tbody>
+                    @foreach (var row in _validation.Rows)
+                    {
+                        <tr><td>@row.Line</td><td>@row.Name</td><td>
+                            @if (row.Errors.Count == 0) { <span>Valid</span> }
+                            else { <ul>@foreach (var error in row.Errors) { <li>@error</li> }</ul> }
+                        </td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="inventory-pagination">
+                <button class="secondary" type="button" @onclick="ChooseAnotherFile" disabled="@_busy">Choose another file</button>
+                <button type="button" @onclick="ImportAsync" disabled="@(_busy || !_validation.CanImport || _csv is null)">Import components</button>
+            </div>
+        }
+        else if (_step == 4 && _results is not null)
+        {
+            <p role="status">Imported @_results.Rows.Count component(s).</p>
+            <div class="table-container" role="region" aria-label="Import results" tabindex="0">
+                <table><thead><tr><th scope="col">Line</th><th scope="col">Name</th><th scope="col">Result</th></tr></thead>
+                    <tbody>@foreach (var row in _results.Rows)
+                    {
+                        <tr><td>@row.Line</td><td>@row.Name</td><td><a href="@($"/inventory/{row.Id}")">Imported: view component</a></td></tr>
+                    }</tbody>
+                </table>
+            </div>
+            <button type="button" @onclick="StartAgain">Import another file</button>
+        }
+    </section>
+}
+
+@code {
+    private const long MaxFileBytes = 1_000_000;
+    private const string TemplateHeader = "Name,Kind,Component Type,Organization ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
+    private static readonly (string Group, string Label)[] OptionGroups =
+        [("kind", "Kind"), ("component_type", "Component Type"), ("environment", "Environment"),
+         ("management", "Ownership and Visibility"), ("solution_type", "Solution Type"),
+         ("lifecycle", "Lifecycle Stage"), ("fit", "Fit")];
+    private static string TemplateUrl => $"data:text/csv;charset=utf-8,{Uri.EscapeDataString(TemplateHeader)}";
+    private InventoryOptionsResponse? _options;
+    private TaxonomyResponse? _taxonomy;
+    private InventoryImportResponse? _validation, _results;
+    private string? _csv, _fileName, _error;
+    private bool _loading = true, _allowed, _busy, _focusStep;
+    private int _step = 1;
+    private ElementReference _stepHeading;
+    private string StepTitle => _step switch { 1 => "Download template", 2 => "Upload components", 3 => "Validation", _ => "Results" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var session = await Sessions.GetSessionAsync();
+            if (!session.IsSuccess)
+            {
+                _error = session.StatusCode == HttpStatusCode.Unauthorized
+                    ? "Sign in as a system administrator to import components."
+                    : session.Detail ?? $"Unable to load session (HTTP {(int)session.StatusCode}).";
+                return;
+            }
+            if (session.Value?.Role != "SystemAdmin") return;
+            var options = await Api.GetOptionsAsync();
+            if (!options.IsSuccess || options.Value is null)
+            {
+                _error = options.Detail ?? $"Unable to load import options (HTTP {(int)options.StatusCode}).";
+                return;
+            }
+            _options = options.Value;
+            var taxonomy = await Api.GetTaxonomyAsync();
+            if (!taxonomy.IsSuccess || taxonomy.Value is null)
+            {
+                _error = taxonomy.Detail ?? $"Unable to load component values (HTTP {(int)taxonomy.StatusCode}).";
+                return;
+            }
+            _taxonomy = taxonomy.Value;
+            _allowed = true;
+        }
+        catch (HttpRequestException) { _error = "Unable to connect to the inventory server."; }
+        catch (JsonException) { _error = "The inventory server returned an unexpected response."; }
+        finally { _loading = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusStep)
+        {
+            _focusStep = false;
+            await _stepHeading.FocusAsync();
+        }
+    }
+
+    private void SetStep(int step)
+    {
+        _error = null;
+        _step = step;
+        _focusStep = true;
+    }
+
+    private async Task SelectFileAsync(InputFileChangeEventArgs args)
+    {
+        _csv = _fileName = null;
+        _validation = null;
+        _error = null;
+        if (args.File.Size > MaxFileBytes)
+        {
+            _error = "The file must be at most 1 MB.";
+            return;
+        }
+        try
+        {
+            using var stream = args.File.OpenReadStream(MaxFileBytes);
+            using var reader = new StreamReader(stream, new UTF8Encoding(false, true), false);
+            _csv = await reader.ReadToEndAsync();
+            _fileName = args.File.Name;
+        }
+        catch (DecoderFallbackException) { _error = "The file must be encoded as UTF-8."; }
+        catch (IOException) { _error = "Unable to read the selected file. Select it again."; }
+    }
+
+    private async Task ValidateAsync()
+    {
+        if (_busy || _csv is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var response = await Api.ValidateImportAsync(_csv);
+            if (!response.IsSuccess || response.Value is null)
+            {
+                _error = response.Detail ?? $"Validation failed (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            _validation = response.Value;
+            SetStep(3);
+        }
+        catch (HttpRequestException) { _error = "Unable to connect to the inventory server."; }
+        catch (JsonException) { _error = "The inventory server returned an unexpected response."; }
+        finally { _busy = false; }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (_busy || _csv is null || _validation?.CanImport != true) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var response = await Api.ImportAsync(_csv);
+            if (!response.IsSuccess || response.Value is null)
+            {
+                _validation = null;
+                _step = 2;
+                _error = response.Detail ?? $"Import could not be confirmed (HTTP {(int)response.StatusCode}). Check inventory before retrying.";
+                return;
+            }
+            if (!response.Value.Imported)
+            {
+                _validation = response.Value;
+                _error = "The file is no longer valid. Review the results below; nothing was imported.";
+                return;
+            }
+            _results = response.Value;
+            _csv = _fileName = null;
+            _validation = null;
+            SetStep(4);
+        }
+        catch (HttpRequestException)
+        {
+            _validation = null;
+            _step = 2;
+            _error = "Import could not be confirmed. Check inventory before retrying.";
+        }
+        catch (JsonException)
+        {
+            _validation = null;
+            _step = 2;
+            _error = "The import response was invalid. Check inventory before retrying.";
+        }
+        finally { _busy = false; }
+    }
+
+    private void ChooseAnotherFile()
+    {
+        _csv = _fileName = null;
+        _validation = null;
+        SetStep(2);
+    }
+
+    private void StartAgain()
+    {
+        _results = null;
+        SetStep(1);
+    }
+
+    private async Task ConfirmNavigationAsync(LocationChangingContext context)
+    {
+        if (_busy) { context.PreventNavigation(); return; }
+        if (_csv is null) return;
+        try
+        {
+            if (!await JS.InvokeAsync<bool>("confirm", "Leave this page and discard the selected import file?"))
+                context.PreventNavigation();
+        }
+        catch (JSException)
+        {
+            context.PreventNavigation();
+            _error = "Unable to open the confirmation. The selected file has not been discarded.";
+        }
+    }
+}

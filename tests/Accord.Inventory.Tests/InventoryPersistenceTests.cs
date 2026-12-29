@@ -20,7 +20,7 @@ public sealed class InventoryPersistenceTests
     private static Node CreateNode(Guid orgUnitId) => new()
     {
         OrgUnitId = orgUnitId,
-        Name = "Test node",
+        Name = $"Test node {Guid.NewGuid():N}",
         ArchitectureLayer = ArchitectureLayer.ApplicationProcess,
         NodeKind = NodeKind.UserApplication,
         Environment = EnvironmentType.Prod,
@@ -29,6 +29,32 @@ public sealed class InventoryPersistenceTests
         CreatedAt = DateTimeOffset.UtcNow,
         UpdatedAt = DateTimeOffset.UtcNow
     };
+
+    [Fact]
+    public async Task ComponentNamesAreUniqueAcrossKindsAndCanBeReusedAfterSoftDelete()
+    {
+        await using var db = CreateContext();
+        var org = new OrgUnit { Name = "Unique name test" };
+        var original = CreateNode(org.Id);
+        var name = $"Unique component {Guid.NewGuid():N}";
+        original.Name = name;
+        var duplicate = CreateNode(org.Id);
+        duplicate.Name = $"  {name.ToUpperInvariant()}  ";
+        duplicate.NodeKind = NodeKind.TechComponent;
+        duplicate.ArchitectureLayer = ArchitectureLayer.Technology;
+        db.AddRange(org, original);
+        await db.SaveChangesAsync();
+        db.Nodes.Add(duplicate);
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        var postgres = Assert.IsType<PostgresException>(error.InnerException);
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, postgres.SqlState);
+        Assert.Equal("IX_nodes_unique_active_name", postgres.ConstraintName);
+        db.Entry(duplicate).State = EntityState.Detached;
+        original.DeletedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        db.Nodes.Add(duplicate);
+        await db.SaveChangesAsync();
+    }
 
     [Fact]
     public async Task PersistsInventoryAndIdentityRelationshipsWithRestrictedDefault()
