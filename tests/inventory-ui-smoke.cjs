@@ -518,9 +518,9 @@ async function verifyImportWizard(page) {
         headers: { Origin: origin }, data
     });
     for (const [csv, message] of [
-        ["Name,Kind\nwrong,header", "The header does not match the template."],
+        ["Name,Kind\nwrong,header", "does not match the template."],
         [header, "The file must contain at least one component row."],
-        [header + '"Unterminated', "Malformed CSV row."]
+        [header + '"Unterminated', "Malformed CSV row '\"Unterminated'."]
     ]) {
         const response = await post("/api/v1/nodes/import/validate", { csv });
         assert.equal(response.status(), 200);
@@ -545,12 +545,32 @@ async function verifyImportWizard(page) {
     const invalidOwnership = await post("/api/v1/nodes/import/validate", {
         csv: header + [
             row(`Bad organization ${stamp}`).replace(org, "ffffffff-ffff-ffff-ffff-ffffffffffff"),
-            row(`Bad group ${stamp}`).replace(`${org},,`, `${org},30000000-0000-0000-0000-000000000003,`)
+            row(`Uppercase bad organization ${stamp}`).replace(org, "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
+            row(`Wrong organization group ${stamp}`).replace(`${org},,`, `${org},30000000-0000-0000-0000-000000000003,`),
+            row(`Unknown group ${stamp}`).replace(`${org},,`, `${org},ffffffff-ffff-ffff-ffff-ffffffffffff,`),
+            row(`Malformed organization ${stamp}`).replace(org, "not-an-organization-id"),
+            row(`Malformed group ${stamp}`).replace(`${org},,`, `${org},not-a-group-id,`)
         ].join("\r\n")
     });
     const ownershipRows = (await invalidOwnership.json()).rows;
-    assert.equal(ownershipRows.length, 2);
-    assert.ok(ownershipRows.every(item => item.errors.some(error => error.includes("cannot create"))));
+    assert.equal(ownershipRows.length, 6);
+    assert.ok(ownershipRows[0].errors.some(error => error.includes("Organization ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found.")));
+    assert.ok(ownershipRows[1].errors.some(error => error.includes("Organization ID 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF' was not found.")));
+    assert.ok(ownershipRows[2].errors.some(error => error.includes(`Owning group ID '30000000-0000-0000-0000-000000000003' was not found in organization ID '${org}'.`)));
+    assert.ok(ownershipRows[3].errors.some(error => error.includes(`Owning group ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found in organization ID '${org}'.`)));
+    assert.ok(ownershipRows[4].errors.some(error => error.includes("Organization ID 'not-an-organization-id' is not a valid, non-empty ID.")));
+    assert.ok(ownershipRows[5].errors.some(error => error.includes("Owning group ID 'not-a-group-id' is not a valid, non-empty ID")));
+    const invalidFields = row(`Invalid fields ${stamp}`).split(",");
+    invalidFields[7] = "Tier 9";
+    invalidFields[12] = "http://example.test";
+    invalidFields[15] = "not-an-email";
+    const invalidValues = await post("/api/v1/nodes/import/validate", {
+        csv: header + invalidFields.join(",")
+    });
+    const fieldErrors = (await invalidValues.json()).rows[0].errors;
+    assert.ok(fieldErrors.some(error => error.includes("Criticality 'Tier 9'")));
+    assert.ok(fieldErrors.some(error => error.includes("Link 'http://example.test'")));
+    assert.ok(fieldErrors.some(error => error.includes("Tech Contact 'not-an-email'")));
     const tooMany = await post("/api/v1/nodes/import/validate", {
         csv: header + Array(1001).fill("wrong,columns").join("\n")
     });
@@ -590,11 +610,11 @@ async function verifyImportWizard(page) {
     await page.getByRole("heading", { name: "Step 3: Validation" }).waitFor();
     const validation = page.getByRole("region", { name: "Validation results" });
     await validation.getByRole("row").filter({ hasText: "demo restricted application" })
-        .getByText("A component with this name already exists.").waitFor();
-    assert.equal(await validation.getByText("Name is duplicated in this file.").count(), 2);
-    await validation.getByText("Kind must be an active value from the template instructions.").waitFor();
-    await validation.getByText("Environment must be an active value from the template instructions.").waitFor();
-    await validation.getByText("Expected 18 columns in the template order.").waitFor();
+        .getByText("Name 'demo restricted application' already exists.").waitFor();
+    assert.equal(await validation.getByText(/Name '.*' is duplicated in this file\./).count(), 2);
+    await validation.getByText("Kind 'Wrong kind' must be an active value from the template instructions.").waitFor();
+    await validation.getByText("Environment 'Mars' must be an active value from the template instructions.").waitFor();
+    await validation.getByText("Expected 18 columns in the template order; found 2 in row 'Wrong,columns'.").waitFor();
     assert.equal(await page.getByRole("button", { name: "Import components" }).isDisabled(), true);
     page.once("dialog", dialog => dialog.dismiss());
     await page.getByRole("link", { name: "Back to inventory" }).click();

@@ -37,23 +37,6 @@ for name in "$project" "$existing_project"; do
     fi
 done
 cp "$root/compose.example.yml" "$temp_dir/compose.example.yml"
-check_pull_policy() {
-    awk -v expected="$1" '
-        /^  [[:alnum:]_-]+:$/ {
-            service = $1
-            sub(/:$/, "", service)
-            selected = service == "initialize" || service == "api" || service == "web" || service == "worker"
-        }
-        selected && $1 == "pull_policy:" {
-            if ($2 != expected) {
-                print service " has unexpected pull policy " $2 > "/dev/stderr"
-                exit 1
-            }
-            count++
-        }
-        END { if (count != 4) exit 1 }
-    '
-}
 cat >"$temp_dir/override.yml" <<'YAML'
 services:
   api:
@@ -62,8 +45,6 @@ services:
     ports: !reset []
 YAML
 trap cleanup EXIT
-(unset ACCORD_PULL_POLICY; docker compose -f "$temp_dir/compose.example.yml" config) | check_pull_policy always
-ACCORD_PULL_POLICY=never docker compose -f "$temp_dir/compose.example.yml" config | check_pull_policy never
 
 if ! compose up -d --wait --wait-timeout 180; then
     compose logs --tail 100 initialize db

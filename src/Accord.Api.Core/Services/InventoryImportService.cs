@@ -25,6 +25,7 @@ public class InventoryImportService(
 
     private sealed record ParsedRow(int Line, string Name, List<string> Errors, CreateNodeRequest? Request,
         IReadOnlyList<string>? Dependencies = null);
+    private enum PermissionFailure { None, OrganizationNotFound, GroupNotFound, Unauthorized }
     private sealed record Validation(List<ParsedRow> Rows)
     {
         public bool CanImport => Rows.Count > 0 && Rows.All(row => row.Errors.Count == 0 && row.Request is not null);
@@ -59,7 +60,7 @@ public class InventoryImportService(
         catch (DbUpdateException exception) when (InventoryNodeService.IsNameConflict(exception))
         {
             foreach (var row in validation.Rows)
-                row.Errors.Add("A component name changed during import. Validate the file again.");
+                row.Errors.Add($"Component name '{row.Name}' changed during import. Validate the file again.");
             return validation.Response();
         }
         var dependencyNames = validation.Rows.SelectMany(row => row.Dependencies ?? []).Distinct(StringComparer.Ordinal).ToArray();
@@ -76,7 +77,7 @@ public class InventoryImportService(
                 var result = await graph.CreateForImportAsync(principal, created[row.Name], new(ids[normalized[name]]), cancellationToken);
                 if (result.Code != InventoryResultCode.Success)
                 {
-                    row.Errors.Add(result.Error ?? "The dependency could not be created. Validate the file again.");
+                    row.Errors.Add($"Dependency '{name}': {result.Error ?? "Could not be created. Validate the file again."}");
                     return validation.Response();
                 }
             }
@@ -99,7 +100,7 @@ public class InventoryImportService(
         using var input = new StringReader(csv);
         var line = 0;
         var headerSeen = false;
-        var permissions = new Dictionary<(Guid OrgId, Guid? GroupId, ArchitectureLayer Layer), bool>();
+        var permissions = new Dictionary<(Guid OrgId, Guid? GroupId, ArchitectureLayer Layer), PermissionFailure>();
         var optionRows = await db.ComponentOptions.AsNoTracking().Where(option => option.IsActive).ToListAsync(cancellationToken);
         var optionLookup = optionRows.ToDictionary(option => (option.Group, option.Name.Trim().ToLowerInvariant()));
         while (input.ReadLine() is { } text)
@@ -115,7 +116,7 @@ public class InventoryImportService(
             var fields = ParseLine(text);
             if (fields is null)
             {
-                rows.Add(new(line, "", ["Malformed CSV row. Check quotation marks and columns; fields cannot span lines."], null));
+                rows.Add(new(line, "", [$"Malformed CSV row '{text}'. Check quotation marks and columns; fields cannot span lines."], null));
                 if (!headerSeen) return new(rows);
                 continue;
             }
@@ -125,7 +126,7 @@ public class InventoryImportService(
                     !fields.Select((value, index) => value.Trim()
                         .Equals(Header[index], StringComparison.OrdinalIgnoreCase)).All(match => match))
                 {
-                    rows.Add(new(line, "", ["The header does not match the template. Download a new template."], null));
+                    rows.Add(new(line, "", [$"The header '{text}' does not match the template. Download a new template."], null));
                     return new(rows);
                 }
                 headerSeen = true;
@@ -135,22 +136,23 @@ public class InventoryImportService(
             var errors = new List<string>();
             if (fields.Length != Header.Length)
             {
-                rows.Add(new(line, name, ["Expected 18 columns in the template order."], null));
+                rows.Add(new(line, name, [$"Expected 18 columns in the template order; found {fields.Length} in row '{text}'."], null));
                 continue;
             }
             if (name.Length is 0 or > 200 || name.Any(char.IsControl))
-                errors.Add("Name is required, must be at most 200 characters, and cannot contain control characters.");
+                errors.Add($"Name '{fields[0]}' is required, must be at most 200 characters, and cannot contain control characters.");
             ComponentOption? Option(string group, int index, bool required)
             {
                 var value = fields[index].Trim();
                 if (value.Length == 0 && !required) return null;
                 if (optionLookup.TryGetValue((group, value.ToLowerInvariant()), out var option)) return option;
-                errors.Add($"{Header[index]} must be an active value from the template instructions.");
+                errors.Add($"{Header[index]} '{fields[index]}' must be an active value from the template instructions.");
                 return null;
             }
             var kindOption = Option("kind", 1, true);
             var componentType = Option("component_type", 2, true);
-            var orgOk = Guid.TryParse(fields[3].Trim(), out var orgId) && orgId != Guid.Empty;
+            var orgText = fields[3].Trim();
+            var orgOk = Guid.TryParse(orgText, out var orgId) && orgId != Guid.Empty;
             var groupText = fields[4].Trim();
             var groupOk = groupText.Length == 0 || (Guid.TryParse(groupText, out _) && Guid.Parse(groupText) != Guid.Empty);
             var groupId = groupText.Length > 0 && groupOk ? Guid.Parse(groupText) : (Guid?)null;
@@ -160,37 +162,50 @@ public class InventoryImportService(
             var solutionType = Option("solution_type", 9, false);
             var lifecycle = Option("lifecycle", 10, true);
             var fit = Option("fit", 16, false);
-            if (!orgOk) errors.Add("Enter a valid organization ID.");
-            if (!groupOk) errors.Add("Enter a valid owning group ID or leave it blank.");
-            if (!criticalityOk) errors.Add("Select a valid criticality from the template instructions.");
+            if (!orgOk) errors.Add($"Organization ID '{fields[3]}' is not a valid, non-empty ID.");
+            if (!groupOk) errors.Add($"Owning group ID '{fields[4]}' is not a valid, non-empty ID; leave it blank or enter a valid ID.");
+            if (!criticalityOk) errors.Add($"Criticality '{fields[7]}' must be a value from the template instructions.");
             if (fields[6].Trim().Length > 50 || fields[6].Any(char.IsControl))
-                errors.Add("Environment Name must be at most 50 characters and contain no control characters.");
+                errors.Add($"Environment Name '{fields[6]}' must be at most 50 characters and contain no control characters.");
             foreach (var index in new[] { 12, 14, 17 })
             {
                 var value = fields[index].Trim();
                 if (value.Length > 0 && (value.Length > 300 || !Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
                     uri.Scheme != Uri.UriSchemeHttps))
-                    errors.Add($"{Header[index]} must be a valid HTTPS URL of at most 300 characters.");
+                    errors.Add($"{Header[index]} '{fields[index]}' must be a valid HTTPS URL of at most 300 characters.");
             }
             var contact = fields[15].Trim();
             if (contact.Length > 0 && (contact.Length > 256 || !MailAddress.TryCreate(contact, out var address) ||
                 !string.Equals(contact, address.Address, StringComparison.OrdinalIgnoreCase)))
-                errors.Add("Tech Contact must be a valid email address or team alias.");
+                errors.Add($"Tech Contact '{fields[15]}' must be a valid email address or team alias.");
             var dependencies = fields[13].Trim().Length == 0 ? [] : fields[13].Split(',').Select(item => item.Trim()).ToArray();
-            if (dependencies.Any(string.IsNullOrEmpty)) errors.Add("Dependencies cannot contain empty names.");
+            if (dependencies.Any(string.IsNullOrEmpty)) errors.Add($"Dependencies '{fields[13]}' cannot contain empty names.");
             CreateNodeRequest? request = null;
             if (kindOption?.Behavior is short kindValue && orgOk && groupOk && environmentOption?.Behavior is short environment &&
                 criticalityOk && componentType is not null && management is not null && lifecycle?.Behavior is short lifecycleBehavior)
             {
                 var kind = (NodeKind)kindValue;
                 var permissionKey = (OrgId: orgId, GroupId: groupId, Layer: InventoryNodeService.LayerFor(kind));
-                if (!permissions.TryGetValue(permissionKey, out var allowed))
+                if (!permissions.TryGetValue(permissionKey, out var failure))
                 {
-                    allowed = await authorization.CanCreateAsync(principal, orgId, groupId, permissionKey.Layer, cancellationToken);
-                    permissions.Add(permissionKey, allowed);
+                    if (!await authorization.CanCreateAsync(principal, orgId, groupId, permissionKey.Layer, cancellationToken))
+                    {
+                        if (!await db.OrgUnits.AnyAsync(org => org.Id == orgId, cancellationToken))
+                            failure = PermissionFailure.OrganizationNotFound;
+                        else if (groupId is not null && !await db.Groups.AnyAsync(
+                            group => group.Id == groupId && group.OrgUnitId == orgId, cancellationToken))
+                            failure = PermissionFailure.GroupNotFound;
+                        else
+                            failure = PermissionFailure.Unauthorized;
+                    }
+                    permissions.Add(permissionKey, failure);
                 }
-                if (!allowed)
-                    errors.Add("You cannot create this kind for the selected organization and owning group.");
+                if (failure == PermissionFailure.OrganizationNotFound)
+                    errors.Add($"Organization ID '{fields[3]}' was not found. Copy an ID from the import template instructions.");
+                else if (failure == PermissionFailure.GroupNotFound)
+                    errors.Add($"Owning group ID '{fields[4]}' was not found in organization ID '{fields[3]}'. Leave it blank or copy a matching ID from the import template instructions.");
+                else if (failure == PermissionFailure.Unauthorized)
+                    errors.Add($"The current account cannot create kind '{fields[1]}' for organization ID '{fields[3]}' and owning group ID '{fields[4]}'.");
                 request = new(name, (short)kind, orgId, environment, lifecycleBehavior,
                     (short)criticality, groupId, ComponentMetadata: new(componentType.Id, management.Id, solutionType?.Id,
                         lifecycle.Id, fit?.Id, fields[6].Trim(), contact),
@@ -218,8 +233,8 @@ public class InventoryImportService(
                 .Select(node => node.Name.Trim().ToLower()).ToHashSetAsync(cancellationToken);
             for (var index = 0; index < namedRows.Length; index++)
             {
-                if (duplicates.Contains(keys[index])) namedRows[index].Errors.Add("Name is duplicated in this file.");
-                if (existing.Contains(keys[index])) namedRows[index].Errors.Add("A component with this name already exists.");
+                if (duplicates.Contains(keys[index])) namedRows[index].Errors.Add($"Name '{namedRows[index].Name}' is duplicated in this file.");
+                if (existing.Contains(keys[index])) namedRows[index].Errors.Add($"Name '{namedRows[index].Name}' already exists.");
             }
         }
         var fileNodes = new Dictionary<string, ParsedRow>(StringComparer.Ordinal);
@@ -233,8 +248,10 @@ public class InventoryImportService(
         {
             var consumerLayer = InventoryNodeService.LayerFor((NodeKind)row.Request!.NodeKind);
             var keys = (row.Dependencies ?? []).Select(name => normalized[name]).ToArray();
-            if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Length)
-                row.Errors.Add("Dependencies contain duplicate names.");
+            var duplicateKeys = keys.GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() > 1)
+                .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+            foreach (var dependency in (row.Dependencies ?? []).Where(name => duplicateKeys.Contains(normalized[name])).Distinct(StringComparer.Ordinal))
+                row.Errors.Add($"Dependency '{dependency}' is duplicated.");
             foreach (var dependency in row.Dependencies ?? [])
             {
                 var key = normalized[dependency];
@@ -262,7 +279,7 @@ public class InventoryImportService(
             {
                 if (normalized.TryGetValue(row.Name, out var nodeKey) && dependency == nodeKey)
                 {
-                    row.Errors.Add("Dependencies would create a cycle.");
+                    row.Errors.Add($"Dependencies '{string.Join(", ", row.Dependencies ?? [])}' would create a cycle involving '{row.Name}'.");
                     break;
                 }
                 if (seen.Add(dependency) && fileNodes.TryGetValue(dependency, out var upstream))
