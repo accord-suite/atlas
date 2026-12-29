@@ -22,6 +22,7 @@ services:
 
   initialize:
     image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-feature-initial}
+    pull_policy: ${ACCORD_PULL_POLICY:-always}
     environment:
       ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
       DatabaseBootstrap__Run: "true"
@@ -34,6 +35,7 @@ services:
 
   api:
     image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-feature-initial}
+    pull_policy: ${ACCORD_PULL_POLICY:-always}
     environment:
       ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
       ConnectionStrings__InventoryMigration: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
@@ -51,6 +53,7 @@ services:
 
   web:
     image: ${ACCORD_WEB_IMAGE:-thestamp/accord-web:latest-feature-initial}
+    pull_policy: ${ACCORD_PULL_POLICY:-always}
     network_mode: service:api
     depends_on:
       api:
@@ -72,6 +75,7 @@ services:
 
   worker:
     image: ${ACCORD_WORKER_IMAGE:-thestamp/accord-worker:latest-feature-initial}
+    pull_policy: ${ACCORD_PULL_POLICY:-always}
     network_mode: service:mailpit
     environment:
       ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"

@@ -23,6 +23,9 @@ Open [Accord](http://127.0.0.1:5187) and [Mailpit](http://127.0.0.1:8025).
 The stack uses `thestamp/accord-api`, `thestamp/accord-web`, and
 `thestamp/accord-worker` with the `latest-feature-initial` tag, plus PostgreSQL and
 Mailpit. Those application images must first have been published to Docker Hub.
+Compose refreshes the application images when starting the stack. For offline
+use or locally built images, set `ACCORD_PULL_POLICY=never` to use cached images
+instead; ensure all three images match the Compose file.
 On the first start, an initialization container applies the inventory EF
 baseline to an empty database. It creates an organization named `Organization`
 and four impersonation identities, but no example services or incidents. Set
