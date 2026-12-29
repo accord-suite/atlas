@@ -1,0 +1,93 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: accord_demo
+      POSTGRES_USER: accord_demo
+      POSTGRES_PASSWORD: accord_demo_only
+    volumes:
+      - accord_db:/var/lib/postgresql/data
+      - ./db-init:/opt/accord/db-init:ro
+      - ./tests/fixtures/inventory-personas.sql:/opt/accord/inventory-personas.sql:ro
+      - ./containers/init-demo.sh:/docker-entrypoint-initdb.d/001-accord-demo.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U accord_demo -d accord_demo &&
+          PGPASSWORD="$${POSTGRES_PASSWORD}" psql -h 127.0.0.1 -U accord_demo -d accord_demo -Atqc
+          "SELECT EXISTS (SELECT 1 FROM node_owners WHERE node_id = '40000000-0000-0000-0000-000000000002' AND user_id = '20000000-0000-0000-0000-000000000001' AND owner_type = 1)"
+          | grep -qx t
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks:
+      - demo
+
+  api:
+    image: ${ACCORD_API_IMAGE:-thestamp/accord-api:latest-main}
+    environment:
+      ConnectionStrings__Demo: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
+      ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
+      ConnectionStrings__InventoryMigration: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
+      DatabaseUpdates__Enabled: "true"
+    ports:
+      - "127.0.0.1:5187:8080"
+    volumes:
+      - accord_public_status:/var/lib/accord/public-status
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - demo
+      - access
+
+  web:
+    image: ${ACCORD_WEB_IMAGE:-thestamp/accord-web:latest-main}
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_started
+
+  mailpit:
+    image: axllent/mailpit:latest
+    command: ["--disable-version-check"]
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - demo
+      - access
+
+  worker:
+    image: ${ACCORD_WORKER_IMAGE:-thestamp/accord-worker:latest-main}
+    network_mode: service:mailpit
+    environment:
+      ConnectionStrings__Inventory: "Host=db;Database=accord_demo;Username=accord_demo;Password=accord_demo_only"
+      Smtp__Host: 127.0.0.1
+      Smtp__Port: "1025"
+      Smtp__EnableSsl: "false"
+      Smtp__FromAddress: accord@example.test
+      ScheduledOutages__WorkerActorUserId: "20000000-0000-0000-0000-000000000001"
+      DispatchWorker__PollIntervalSeconds: "1"
+    volumes:
+      - accord_public_status:/var/lib/accord/public-status
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+volumes:
+  accord_db:
+  accord_public_status:
+
+networks:
+  demo:
+    internal: true
+  access:

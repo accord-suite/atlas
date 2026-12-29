@@ -117,11 +117,16 @@ public sealed class PublicStatusWorkflowTests
                 new PublicStatusOutputOptions(outputDirectory)));
             var processor = new PublicStatusPublicationProcessor(db, new PublicStatusSnapshotService(db),
                 new PublicStatusHtmlRenderer(), store);
+            var (schemaStatus, lease) = await new InventorySchemaCoordinator(ConnectionString).TryEnterAsync(default);
+            Assert.Equal(InventorySchemaState.Current, schemaStatus.State);
+            Assert.NotNull(lease);
+            await using var schemaLease = lease;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var stopwatch = Stopwatch.StartNew();
-            await Assert.ThrowsAsync<IOException>(() => processor.ProcessAsync(default));
+            await Assert.ThrowsAsync<IOException>(() => processor.ProcessAsync(timeout.Token));
             Assert.Equal("last-good-artifact", await File.ReadAllTextAsync(artifactPath));
 
-            await processor.ProcessAsync(default);
+            await processor.ProcessAsync(timeout.Token);
             stopwatch.Stop();
             var published = await File.ReadAllTextAsync(artifactPath);
             Assert.DoesNotContain(node.PublicDisplayName!, published);

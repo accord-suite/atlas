@@ -66,7 +66,7 @@ Accord.sln
 │   └── Accord.IntegrationTests/     # Testcontainers (PostgreSQL) recursive CTE & API tests
 ├── deploy/
 │   └── docker-compose.yml           # Generated / maintained Compose stack for self-hosting
-└── .github/workflows/               # Build, test, and OCI container publishing to GHCR
+└── .github/workflows/               # Build and publish demo container images to Docker Hub
 ```
 
 ---

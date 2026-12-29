@@ -1,0 +1,157 @@
+name: Publish containers
+
+on:
+  push:
+    branches:
+      - "**"
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.branches.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        id: branches
+        with:
+          script: |
+            const { sourceMatrix } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/container-tags.cjs`);
+            const all = await github.paginate(github.rest.repos.listBranches, {
+              ...context.repo, per_page: 100
+            });
+            return sourceMatrix(all, context.eventName, context.ref, context.sha);
+
+  publish:
+    needs: sources
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.sources.outputs.matrix) }}
+    steps:
+      - name: Check image names and branch tag
+        id: names
+        env:
+          NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || 'thestamp' }}
+          IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'accord' }}
+          BRANCH_TAG: ${{ matrix.tag }}
+          TAG_ERROR: ${{ matrix.error }}
+          COMMIT_SHA: ${{ matrix.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$NAMESPACE" =~ ^[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*$ || ! "$IMAGE" =~ ^[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*$ ]]; then
+            echo "::error::Set valid lowercase DOCKERHUB_NAMESPACE and DOCKERHUB_IMAGE repository variables."
+            exit 1
+          fi
+          if [[ -n "$TAG_ERROR" ]]; then
+            echo "::error::$TAG_ERROR"
+            exit 1
+          fi
+          if [[ ! "$COMMIT_SHA" =~ ^[0-9a-f]{40,64}$ ]]; then
+            echo "::error::Invalid commit SHA."
+            exit 1
+          fi
+          short="${COMMIT_SHA:0:12}"
+          for component in api web worker; do
+            image="$NAMESPACE/$IMAGE-$component"
+            echo "${component}_image=$image" >> "$GITHUB_OUTPUT"
+            echo "${component}_commit=$image:latest-$short" >> "$GITHUB_OUTPUT"
+            echo "${component}_branch=$image:$BRANCH_TAG" >> "$GITHUB_OUTPUT"
+          done
+      - name: Check out source commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push API
+        id: api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/api.Dockerfile
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          push: true
+          tags: ${{ steps.names.outputs.api_commit }}
+      - name: Build and push web
+        id: web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/web.Dockerfile
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          push: true
+          tags: ${{ steps.names.outputs.web_commit }}
+      - name: Build and push worker
+        id: worker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/worker.Dockerfile
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          push: true
+          tags: ${{ steps.names.outputs.worker_commit }}
+      - name: Check whether this commit is still the branch tip
+        id: tip
+        uses: actions/github-script@v7
+        env:
+          BRANCH: ${{ matrix.branch }}
+          COMMIT_SHA: ${{ matrix.sha }}
+        with:
+          result-encoding: string
+          script: |
+            try {
+              const { data } = await github.rest.repos.getBranch({ ...context.repo, branch: process.env.BRANCH });
+              return String(data.commit.sha === process.env.COMMIT_SHA);
+            } catch (error) {
+              if (error.status === 404) return "false";
+              throw error;
+            }
+      - name: Update branch tags
+        if: steps.tip.outputs.result == 'true'
+        env:
+          API_IMAGE: ${{ steps.names.outputs.api_image }}
+          API_TAG: ${{ steps.names.outputs.api_branch }}
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          WEB_IMAGE: ${{ steps.names.outputs.web_image }}
+          WEB_TAG: ${{ steps.names.outputs.web_branch }}
+          WEB_DIGEST: ${{ steps.web.outputs.digest }}
+          WORKER_IMAGE: ${{ steps.names.outputs.worker_image }}
+          WORKER_TAG: ${{ steps.names.outputs.worker_branch }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --tag "$API_TAG" "$API_IMAGE@$API_DIGEST"
+          docker buildx imagetools create --tag "$WEB_TAG" "$WEB_IMAGE@$WEB_DIGEST"
+          docker buildx imagetools create --tag "$WORKER_TAG" "$WORKER_IMAGE@$WORKER_DIGEST"
+      - name: Record immutable image digests
+        env:
+          API_IMAGE: ${{ steps.names.outputs.api_image }}
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          WEB_IMAGE: ${{ steps.names.outputs.web_image }}
+          WEB_DIGEST: ${{ steps.web.outputs.digest }}
+          WORKER_IMAGE: ${{ steps.names.outputs.worker_image }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
+        run: |
+          {
+            echo "### Published image digests"
+            echo "- \`$API_IMAGE@$API_DIGEST\`"
+            echo "- \`$WEB_IMAGE@$WEB_DIGEST\`"
+            echo "- \`$WORKER_IMAGE@$WORKER_DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

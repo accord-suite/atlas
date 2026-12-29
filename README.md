@@ -8,6 +8,32 @@ incidents. Demo data is shared by local sessions and persists between restarts.
 See the [development plan](docs/development-plan.md) for the proposed order
 of remaining work and release prerequisites.
 
+## Run the Docker demo
+
+With Docker Compose installed, run the [example stack](compose.example.yml)
+from the repository root:
+
+```bash
+docker compose -f compose.example.yml up -d
+```
+
+Open [Accord](http://127.0.0.1:5187) and [Mailpit](http://127.0.0.1:8025).
+The stack uses `thestamp/accord-api`, `thestamp/accord-web`, and
+`thestamp/accord-worker` with the `latest-main` tag, plus PostgreSQL and
+Mailpit. Those application images must first have been published to Docker Hub.
+On the first start, it initializes the database with fictional demo personas;
+the demo administrator owns the internal example application and has an
+`@example.test` address for notification testing. Mailpit captures mail rather
+than delivering it externally.
+
+**Use fictional data only.** This example has a publicly known database
+password, demo persona impersonation, and a privileged demo migration
+connection. It is not production-ready. Database and public-status data use
+named volumes; initialization scripts run only when the database volume is
+first created. Back up existing data and follow the
+[upgrade instructions](docs/inventory-database-operations.md) when updating
+images. The Compose file uses initialization scripts from this checkout.
+
 ## Run
 
 Install the .NET 10 SDK (or a newer SDK able to target .NET 10) and PostgreSQL
@@ -139,6 +165,48 @@ namespace. Use fictional data only.
 Pass `--dependency-map` to run the focused map browser checks instead of the
 full inventory workflow, or `--update` to exercise the update page and EF
 migrations against an older disposable schema.
+
+## Container publishing
+
+The [container workflow](.github/workflows/publish-containers.yml) builds and
+pushes separate API, web, and worker images to Docker Hub on each branch push.
+It also rebuilds every branch tip nightly at 03:00 UTC, pulling fresh base
+images without using the build cache. GitHub runs scheduled workflows from the
+default branch, so the workflow must exist there for nightly builds. Each
+branch must contain the Dockerfiles; missing files fail that branch's build.
+The nightly matrix supports up to 256 branches.
+
+Configure these GitHub Actions repository variables and secrets:
+
+| Name | Type | Purpose |
+| --- | --- | --- |
+| `DOCKERHUB_NAMESPACE` | Variable | Docker Hub user or organization (defaults to `thestamp`) |
+| `DOCKERHUB_IMAGE` | Variable | Lowercase image-name prefix (defaults to `accord`) |
+| `DOCKERHUB_USERNAME` | Secret | Docker Hub account used to authenticate |
+| `DOCKERHUB_TOKEN` | Secret | Docker Hub access token with push access to the three repositories |
+
+For example, the API image is `namespace/accord-api`; the other repositories
+end in `-web` and `-worker`. Each image gets a branch tag such as
+`latest-main` or `latest-feature-initial` and a commit tag such as
+`latest-0123456789ab` using the first 12 commit characters. A push builds its
+tip commit, and an older build does not intentionally replace a newer branch
+tip. Branches whose normalized tags collide fail rather than overwrite one
+another; branch names matching the 12-character hexadecimal commit-tag format
+are reserved.
+
+**Tags are mutable**, including commit tags: a nightly security rebuild of the
+same commit replaces its commit tag. To pin the exact image, use the digest
+shown in the workflow run summary (`namespace/accord-api@sha256:...`).
+
+These are **development-demo images**, not production releases: the API still
+requires Development mode and uses local persona impersonation. The web image
+proxies `/api` to the loopback-only API, so it must share the API container's
+network namespace. For the existing demo host and origin checks, expose the
+web server's container port 8080 as `127.0.0.1:5187` on the API container and
+browse to `http://127.0.0.1:5187`. The worker requires its own inventory, SMTP,
+and scheduled-outage settings; keep credentials outside the images. Mount a
+private writable directory at `/var/lib/accord/public-status` if worker
+artifacts need to persist.
 
 The dependency map uses a committed Cytoscape/Dagre browser bundle, so normal
 .NET builds do not need npm. To update that bundle, run `npm ci` and then

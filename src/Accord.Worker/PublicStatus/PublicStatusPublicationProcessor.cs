@@ -10,7 +10,7 @@ public sealed class PublicStatusPublicationProcessor(
     PublicStatusHtmlRenderer renderer,
     IPublicStatusArtifactStore artifactStore)
 {
-    private const long PublicationLock = 617238203;
+    private const long PublicationLock = 617238204;
 
     public async Task ProcessAsync(CancellationToken cancellationToken)
     {
@@ -18,7 +18,7 @@ public sealed class PublicStatusPublicationProcessor(
         var lockAcquired = false;
         try
         {
-            await AdvisoryLockAsync("SELECT pg_advisory_lock(617238203)", cancellationToken);
+            await AdvisoryLockAsync($"SELECT pg_advisory_lock({PublicationLock})", cancellationToken);
             lockAcquired = true;
             var snapshot = await exporter.ExportAsync(cancellationToken);
             var artifact = renderer.Render(snapshot);
