@@ -182,7 +182,7 @@ Configure these GitHub Actions repository variables and secrets:
 | --- | --- | --- |
 | `DOCKERHUB_NAMESPACE` | Variable | Docker Hub user or organization (defaults to `thestamp`) |
 | `DOCKERHUB_IMAGE` | Variable | Lowercase image-name prefix (defaults to `accord`) |
-| `DOCKERHUB_USERNAME` | Secret | Docker Hub account used to authenticate |
+| `DOCKERHUB_USERNAME` | Variable | Docker Hub account used to authenticate |
 | `DOCKERHUB_TOKEN` | Secret | Docker Hub access token with push access to the three repositories |
 
 For example, the API image is `namespace/accord-api`; the other repositories
