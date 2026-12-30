@@ -472,10 +472,10 @@ recovery and support fields and the integration assessment score. The
 containerized browser workflow verified these details and the existing
 Reference-only restrictions; the solution build passed.
 
-A dedicated `/dependencies` view now provides a Cytoscape/Dagre map and
+A dedicated `/dependencies` view initially provided a Cytoscape/Dagre map and
 synchronized keyboard-accessible tables for dependency and network/request
-relationships. Its server-authorized snapshot is explicitly partial above
-500 visible nodes or 2,000 visible edges; the diagram falls back to tables
+relationships. Its server-authorized snapshot was explicitly partial above
+500 visible nodes or 2,000 visible edges; the diagram fell back to tables
 above 150 displayed nodes or 400 displayed edges. Relationship metadata is
 redacted when either endpoint is Reference-only. Five focused PostgreSQL
 tests covered authorization, revocation, redaction, and both snapshot limits.
@@ -509,16 +509,28 @@ a node is hovered; its keyboard-accessible text alternative does not depend on
 hover. The solution build and isolated inventory browser workflow passed,
 including highlighting, reset on pointer exit, and automated accessibility.
 
-The dependency map now also offers independently authorized node pages
+The dependency map also offers independently authorized node pages
 (150 nodes) and relationship pages (75 edges, with both visible endpoints).
-This allows browsing isolated nodes and relationships crossing node-page
-boundaries without an unbounded client graph. Filters apply to the current
+These modes allow browsing isolated nodes and relationships crossing node-page
+boundaries one page at a time. Filters apply to the current
 page, and concurrent inventory changes can affect subsequent pages. Four
 focused PostgreSQL tests covered authorization, revocation, redaction, exact
 limits and cross-page edges; the focused browser workflow covered page
 navigation, retry, access expiry and accessibility. The solution build passed.
 An initial test-container commit stalled on a PostgreSQL WAL write; all four
 tests passed on a separate memory-backed disposable database.
+
+The overview limits and diagram fallback thresholds described above have since
+been removed. The overview now includes all authorized nodes and relationships,
+with a simpler graph layout for larger datasets; optional paginated modes
+remain available. Large maps can still be expensive to render. Inventory
+details now provide clickable direct-dependency graphs and separate upstream
+and downstream lists and add actions. Imported relationships are approved and
+propagate status immediately; older proposed imports are unchanged. Manual
+relationships still require approval and Write access to the consumer.
+The solution build, focused import, inventory and map browser checks, full
+inventory browser workflow, and PostgreSQL checks beyond the former node and
+edge limits passed.
 
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
