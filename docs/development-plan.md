@@ -232,19 +232,28 @@ Dependencies may now be created or imported against already-retired endpoints;
 readable component pages flag those relationships for review without disclosing
 reference-only lifecycle information. Active edges still prevent transitioning
 an active node to retired, and cycle checks remain in force. Normal dependency
-layer checks remain in force; explicit hosting is governed by type-pair rules. The
+layer checks remain in force; explicit hosting is not restricted by type pair. The
 solution build, focused import/API/browser checks and full inventory browser
 workflow passed.
 
-Explicit hosting relationships now use persisted, administrator-managed
-component type pairs, retain approval and cycle checks, and propagate full
-status only after approval. Changes to component types or rules cannot
-invalidate active hosting edges. Reference-only relationship types are redacted.
+Administrator-managed component type pairs define hosting defaults, not
+restrictions: matching imported dependencies become approved hosting
+relationships, and editors suggest hosting for matching endpoints while
+allowing overrides. Approval and cycle checks still apply to manual changes;
+reference-only relationship types are redacted. Hosting propagates full status
+only after approval. Changes to types or defaults do not invalidate existing
+hosting edges.
+
+Existing dependencies are unchanged unless an administrator reviews and
+selects matching approved hard dependencies for conversion. Conversion retains
+approval and equivalent status propagation, audits each change, and rejects
+stale selections. Soft or unapproved relationships require individual review.
 The additive migration preserves existing nodes and dependencies; renamed
-built-in types require administrators to review and add their rules.
-The solution build and eight focused PostgreSQL authorization and graph tests
-passed. Fresh initialization and repeatable upgrade from the prior baseline,
-including renamed types and existing data, were checked in isolated PostgreSQL.
+built-in types require administrators to review and add defaults.
+The solution build and nine focused PostgreSQL authorization and graph tests
+passed, along with hosting editor and reconciliation browser checks. Fresh
+initialization and repeatable upgrade from the prior baseline, including
+renamed types and existing data, were checked in isolated PostgreSQL.
 
 The recursive status query was measured on PostgreSQL 16.13 against a synthetic
 10-layer DAG with 10,000 nodes, 90,000 approved edges, and one active outage
@@ -545,9 +554,11 @@ inventory browser workflow, and PostgreSQL checks beyond the former node and
 edge limits passed.
 
 Approved, readable hosting relationships now appear as nested boundaries in
-the dependency map and inventory diagrams. One deterministic host is chosen
-for containment and additional hosts remain links; proposed relationships are
-not shown as confirmed containment. Browser checks passed for hosting creation,
+the dependency map and inventory diagrams. The deepest visible approved host is
+chosen for containment, with deterministic tie-breaking; additional hosts remain
+links and proposed relationships are not shown as confirmed containment.
+An isolated import of the supplied CSV rendered a four-level hosting hierarchy.
+Browser checks passed for hosting creation,
 approval, rule administration, graph navigation, multiple hosts, redaction,
 filtering and large maps, along with dependency terminology and accessibility
 automation. Manual accessibility review and production identity remain open.
