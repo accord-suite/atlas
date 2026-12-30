@@ -869,6 +869,102 @@ async function verifyImportWizard(page) {
     const existingResult = await (await post("/api/v1/nodes/import", { csv: existingDependency })).json();
     assert.equal(existingResult.imported, true, JSON.stringify(existingResult));
 
+    const retiredExistingName = `Existing retired provider ${stamp}`;
+    const retiredExisting = await post("/api/v1/nodes", {
+        name: retiredExistingName, nodeKind: 1, orgUnitId: orgId, environment: 1, lifecycleStage: 3,
+        criticalityTier: 2, ownerGroupId: null
+    });
+    assert.equal(retiredExisting.status(), 201, await retiredExisting.text());
+    const retiredExistingId = (await retiredExisting.json()).id;
+    const retiredProvider = `Imported retired provider ${stamp}`, activeProvider = `Imported active provider ${stamp}`;
+    const activeConsumer = `Consumer of retired ${stamp}`, retiredConsumer = `Retired consumer ${stamp}`;
+    const existingConsumer = `Consumer of existing retired ${stamp}`;
+    const retiredCsv = header + [
+        row(retiredProvider, "Technology component").replace(",Mature,", ",End of Life,"),
+        row(activeProvider, "Technology component"),
+        row(activeConsumer, "User application", "Production", retiredProvider),
+        row(retiredConsumer, "User application", "Production", activeProvider).replace(",Mature,", ",End of Life,"),
+        row(existingConsumer, "User application", "Production", retiredExistingName)
+    ].join("\r\n");
+    const retiredValidation = await (await post("/api/v1/nodes/import/validate", { csv: retiredCsv })).json();
+    assert.equal(retiredValidation.canImport, true, JSON.stringify(retiredValidation));
+    const retiredResult = await (await post("/api/v1/nodes/import", { csv: retiredCsv })).json();
+    assert.equal(retiredResult.imported, true, JSON.stringify(retiredResult));
+    const idFor = name => retiredResult.rows.find(item => item.name === name).id;
+    const consumerEdges = await (await page.context().request.get(`${origin}/api/v1/nodes/${idFor(activeConsumer)}/dependencies`)).json();
+    assert.equal(consumerEdges[0].providerRetired, true);
+    assert.equal(consumerEdges[0].consumerRetired, false);
+    const retiredConsumerEdges = await (await page.context().request.get(`${origin}/api/v1/nodes/${idFor(activeProvider)}/dependencies`)).json();
+    assert.equal(retiredConsumerEdges[0].consumerRetired, true);
+    const existingEdges = await (await page.context().request.get(`${origin}/api/v1/nodes/${idFor(existingConsumer)}/dependencies`)).json();
+    assert.equal(existingEdges[0].providerRetired, true);
+    const activeDetails = await (await page.context().request.get(`${origin}/api/v1/nodes/${idFor(activeConsumer)}`)).json();
+    const retirement = await post(`/api/v1/nodes/${idFor(activeConsumer)}/retire`, { rowVersion: activeDetails.rowVersion });
+    assert.equal(retirement.status(), 409, "active dependencies must still block retirement");
+    const retiredCycle = header + [
+        row(`Retired cycle A ${stamp}`, "User application", "Production", `Retired cycle B ${stamp}`).replace(",Mature,", ",End of Life,"),
+        row(`Retired cycle B ${stamp}`, "User application", "Production", `Retired cycle A ${stamp}`).replace(",Mature,", ",End of Life,")
+    ].join("\r\n");
+    const retiredCycleResult = await (await post("/api/v1/nodes/import", { csv: retiredCycle })).json();
+    assert.equal(retiredCycleResult.imported, false);
+    assert.ok(retiredCycleResult.rows.every(item => item.errors.some(error => error.includes("cycle"))));
+
+    await page.goto(`${origin}/inventory/${idFor(activeConsumer)}`);
+    await page.getByText("Retired components require attention.", { exact: false }).waitFor();
+    await page.getByRole("link", { name: retiredProvider }).waitFor();
+    await page.goto(`${origin}/inventory/${idFor(activeProvider)}`);
+    await page.getByText("Retired components require attention.", { exact: false }).waitFor();
+    await page.getByRole("link", { name: retiredConsumer }).waitFor();
+    await page.goto(`${origin}/inventory/${idFor(retiredProvider)}`);
+    await page.getByText("This component is retired.", { exact: false }).waitFor();
+
+    const manualConsumer = idFor(activeProvider);
+    const addRetired = await post(`/api/v1/nodes/${manualConsumer}/dependencies`, { providerNodeId: retiredExistingId });
+    assert.equal(addRetired.status(), 201, await addRetired.text());
+    const manualEdgeId = (await addRetired.json()).id;
+    const manualEdges = await (await page.context().request.get(`${origin}/api/v1/nodes/${manualConsumer}/dependencies`)).json();
+    const manualEdge = manualEdges.find(edge => edge.id === manualEdgeId);
+    const editRetired = await post(`/api/v1/nodes/${manualConsumer}/dependencies/${manualEdgeId}/edit`, {
+        rowVersion: manualEdge.rowVersion, providerNodeId: retiredExistingId, severity: 2,
+        relationshipType: manualEdge.relationshipType, requestDirection: 0, notes: null,
+        networkProtocol: null, networkPort: null
+    });
+    assert.equal(editRetired.status(), 204, await editRetired.text());
+
+    const readers = "30000000-0000-0000-0000-000000000002";
+    for (const [nodeId, accessLevel] of [[idFor(activeConsumer), 2], [idFor(retiredProvider), 1],
+        [idFor(activeProvider), 2], [idFor(retiredConsumer), 1]]) {
+        const grant = await post(`/api/v1/nodes/${nodeId}/groups/${readers}/checked`, { accessLevel, expectedAccessLevel: null });
+        assert.equal(grant.status(), 204, await grant.text());
+    }
+    const readContext = await page.context().browser().newContext();
+    try {
+        await readContext.request.post(`${origin}/api/demo/session`, {
+            headers: { Origin: origin }, data: { personaId: "partner" }
+        });
+        let visibleEdges = await (await readContext.request.get(`${origin}/api/v1/nodes/${idFor(activeConsumer)}/dependencies`)).json();
+        assert.equal(visibleEdges[0].providerRetired, null, "Reference access must not disclose lifecycle");
+        assert.equal(visibleEdges[0].consumerRetired, false);
+        const providerEdges = await (await readContext.request.get(`${origin}/api/v1/nodes/${idFor(activeProvider)}/dependencies`)).json();
+        assert.equal(providerEdges.find(edge => edge.consumerNodeId === idFor(retiredConsumer)).consumerRetired, null);
+        const readerPage = await readContext.newPage();
+        await readerPage.goto(`${origin}/inventory/${idFor(activeConsumer)}`);
+        await readerPage.getByRole("heading", { name: activeConsumer, exact: true }).waitFor();
+        assert.equal(await readerPage.getByText("Retired components require attention.", { exact: false }).count(), 0);
+        const grant = await post(`/api/v1/nodes/${idFor(retiredProvider)}/groups/${readers}/checked`,
+            { accessLevel: 2, expectedAccessLevel: 1 });
+        assert.equal(grant.status(), 204, await grant.text());
+        visibleEdges = await (await readContext.request.get(`${origin}/api/v1/nodes/${idFor(activeConsumer)}/dependencies`)).json();
+        assert.equal(visibleEdges[0].providerRetired, true);
+        await readerPage.reload();
+        await readerPage.getByText("Retired components require attention.", { exact: false }).waitFor();
+    } finally { await readContext.close(); }
+    const removed = await post(`/api/v1/nodes/${idFor(activeConsumer)}/dependencies/${consumerEdges[0].id}/remove`);
+    assert.equal(removed.status(), 204, await removed.text());
+    await page.goto(`${origin}/inventory/${idFor(activeConsumer)}`);
+    await page.getByRole("heading", { name: activeConsumer, exact: true }).waitFor();
+    assert.equal(await page.getByText("Retired components require attention.", { exact: false }).count(), 0);
+
     if (process.env.ACCORD_SAMPLE_IMPORT) {
         const csv = await require("node:fs/promises").readFile(process.env.ACCORD_SAMPLE_IMPORT, "utf8");
         const sampleValidation = await (await post("/api/v1/nodes/import/validate", { csv })).json();

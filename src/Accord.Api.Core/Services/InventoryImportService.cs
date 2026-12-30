@@ -282,9 +282,9 @@ public class InventoryImportService(
         foreach (var row in namedRows) fileNodes.TryAdd(normalized[row.Name], row);
         var normalizedDependencies = dependencyNames.Select(name => normalized[name]).Distinct(StringComparer.Ordinal).ToArray();
         var existingNodes = await db.Nodes.AsNoTracking().Where(node => normalizedDependencies.Contains(node.Name.Trim().ToLower()))
-            .Select(node => new { Key = node.Name.Trim().ToLower(), node.ArchitectureLayer, node.LifecycleStage }).ToListAsync(cancellationToken);
-        var existingByName = new Dictionary<string, (ArchitectureLayer Layer, LifecycleStage Lifecycle)>(StringComparer.Ordinal);
-        foreach (var node in existingNodes) existingByName.TryAdd(node.Key, (node.ArchitectureLayer, node.LifecycleStage));
+            .Select(node => new { Key = node.Name.Trim().ToLower(), node.ArchitectureLayer }).ToListAsync(cancellationToken);
+        var existingByName = new Dictionary<string, ArchitectureLayer>(StringComparer.Ordinal);
+        foreach (var node in existingNodes) existingByName.TryAdd(node.Key, node.ArchitectureLayer);
         foreach (var row in rows.Where(row => row.Request is not null))
         {
             var consumerLayer = InventoryNodeService.LayerFor((NodeKind)row.Request!.NodeKind);
@@ -299,17 +299,12 @@ public class InventoryImportService(
                 if (fileNodes.TryGetValue(key, out var provider))
                 {
                     if (provider.Request is null) { row.Errors.Add($"Dependency '{dependency}' is not a valid component row."); continue; }
-                    if (provider.Request.LifecycleStage == (short)LifecycleStage.Retired ||
-                        row.Request.LifecycleStage == (short)LifecycleStage.Retired)
-                        row.Errors.Add($"Dependency '{dependency}' cannot link a retired component.");
                     if (InventoryNodeService.LayerFor((NodeKind)provider.Request.NodeKind) > consumerLayer)
                         row.Errors.Add($"Dependency '{dependency}' is in a higher architecture layer.");
                 }
                 else if (existingByName.TryGetValue(key, out var existing))
                 {
-                    if (existing.Lifecycle == LifecycleStage.Retired || row.Request.LifecycleStage == (short)LifecycleStage.Retired)
-                        row.Errors.Add($"Dependency '{dependency}' cannot link a retired component.");
-                    if (existing.Layer > consumerLayer)
+                    if (existing > consumerLayer)
                         row.Errors.Add($"Dependency '{dependency}' is in a higher architecture layer.");
                 }
                 else row.Errors.Add($"Dependency '{dependency}' does not match a component in the file or inventory.");

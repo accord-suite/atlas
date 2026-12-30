@@ -71,7 +71,8 @@ public sealed record RetireNodeRequest(uint? RowVersion);
 public sealed record DependencyResponse(
     Guid Id, Guid ProviderNodeId, string ProviderName, string ProviderKind, Guid ConsumerNodeId,
     string ConsumerName, string ConsumerKind, short Severity, short ApprovalStatus, short RelationshipType,
-    short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort, uint RowVersion);
+    short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort, uint RowVersion,
+    bool? ProviderRetired = null, bool? ConsumerRetired = null);
 public sealed record DependencyMapResponse(
     IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, bool IsPartial);
 public sealed record DependencyMapPageResponse(

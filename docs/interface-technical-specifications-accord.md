@@ -187,7 +187,11 @@ Files must be UTF-8 CSV, at most 1 MB
 and 1,000 nonblank data rows, with no multiline fields. Dependency names are
 comma-separated, refer to components in the file or inventory, and cannot
 themselves contain commas. Imported dependencies are Hard and proposed for
-approval; imported nodes are restricted. Links use HTTPS and technical contacts
+approval; imported nodes are restricted. Dependencies may connect retired
+components, including in the import; component pages identify readable retired
+endpoints and ask users to review and address the relationship. Lifecycle
+information remains hidden for reference-only endpoints. Active dependencies
+still block retiring an active component. Links use HTTPS and technical contacts
 are email addresses or team aliases, not user accounts. Names are globally
 unique, case-insensitively and ignoring surrounding spaces. The server checks
 every row and dependency again at import time; an invalid row prevents the

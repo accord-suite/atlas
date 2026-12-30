@@ -62,7 +62,9 @@ public class InventoryGraphService(
                            select new DependencyResponse(edge.Id, provider.Id, provider.Name, provider.NodeKind.ToString(),
                                consumer.Id, consumer.Name, consumer.NodeKind.ToString(), (short)edge.Severity,
                                (short)edge.ApprovalStatus, (short)edge.RelationshipType, (short)edge.RequestDirection,
-                               edge.Notes, edge.NetworkProtocol, edge.NetworkPort, edge.RowVersion))
+                               edge.Notes, edge.NetworkProtocol, edge.NetworkPort, edge.RowVersion,
+                               provider.LifecycleStage == LifecycleStage.Retired,
+                               consumer.LifecycleStage == LifecycleStage.Retired))
             .ToListAsync(cancellationToken);
         var visible = new List<DependencyResponse>(edges.Count);
         foreach (var edge in edges)
@@ -72,9 +74,15 @@ public class InventoryGraphService(
             var consumerAccess = edge.ConsumerNodeId == nodeId ? access :
                 await authorization.GetAccessAsync(principal, edge.ConsumerNodeId, cancellationToken);
             if (providerAccess is null || consumerAccess is null) continue;
-            visible.Add(providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read
-                ? edge
-                : edge with { RequestDirection = null, Notes = null, NetworkProtocol = null, NetworkPort = null });
+            visible.Add(edge with
+            {
+                ProviderRetired = providerAccess >= NodeAccessLevel.Read ? edge.ProviderRetired : null,
+                ConsumerRetired = consumerAccess >= NodeAccessLevel.Read ? edge.ConsumerRetired : null,
+                RequestDirection = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.RequestDirection : null,
+                Notes = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.Notes : null,
+                NetworkProtocol = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.NetworkProtocol : null,
+                NetworkPort = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.NetworkPort : null
+            });
         }
         return visible;
     }
@@ -209,8 +217,6 @@ public class InventoryGraphService(
         var provider = nodes.SingleOrDefault(node => node.Id == providerId);
         var consumer = nodes.SingleOrDefault(node => node.Id == consumerId);
         if (provider is null || consumer is null) return new(InventoryResultCode.NotFound);
-        if (provider.LifecycleStage == LifecycleStage.Retired || consumer.LifecycleStage == LifecycleStage.Retired)
-            return new(InventoryResultCode.Conflict, "Retired nodes cannot be linked.");
         if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
             return new(InventoryResultCode.Invalid, "An upstream provider cannot be in a higher architecture layer than its downstream consumer.");
 
@@ -280,8 +286,6 @@ public class InventoryGraphService(
         var provider = nodes.SingleOrDefault(node => node.Id == request.ProviderNodeId);
         var consumer = nodes.SingleOrDefault(node => node.Id == consumerId);
         if (provider is null || consumer is null) return new(InventoryResultCode.NotFound);
-        if (provider.LifecycleStage == LifecycleStage.Retired || consumer.LifecycleStage == LifecycleStage.Retired)
-            return new(InventoryResultCode.Conflict, "Retired nodes cannot be linked.");
         if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
             return new(InventoryResultCode.Invalid, "An upstream provider cannot be in a higher architecture layer than its downstream consumer.");
         var closesCycle = await db.Database.SqlQuery<bool>($"""

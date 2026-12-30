@@ -313,6 +313,31 @@
                 <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="details-heading">@detail.Name</h2>
                 <p>@KindLabel(detail.NodeKind) | @EnvironmentLabel(detail.Environment) | @LifecycleLabel(detail.ComponentMetadata?.LifecycleOptionId, detail.LifecycleStage) | @detail.CriticalityTier | @detail.VisibilityTier</p>
+                @if (detail.LifecycleStage == "Retired")
+                {
+                    <div class="notice">This component is retired. Review and address any remaining dependencies.</div>
+                }
+                @if (_dependencies.Any(dependency =>
+                    (dependency.ConsumerNodeId == detail.Id && dependency.ProviderRetired == true) ||
+                    (dependency.ProviderNodeId == detail.Id && dependency.ConsumerRetired == true)))
+                {
+                    <div class="notice">
+                        <strong>Retired components require attention.</strong> Review and address these dependencies:
+                        <ul>
+                            @foreach (var dependency in _dependencies.Where(dependency =>
+                                (dependency.ConsumerNodeId == detail.Id && dependency.ProviderRetired == true) ||
+                                (dependency.ProviderNodeId == detail.Id && dependency.ConsumerRetired == true)))
+                            {
+                                <li>
+                                    @if (dependency.ConsumerNodeId == detail.Id)
+                                    { <text>This component depends on retired </text><a href="@($"/inventory/{dependency.ProviderNodeId}")">@dependency.ProviderName</a><text>.</text> }
+                                    else
+                                    { <text>Retired </text><a href="@($"/inventory/{dependency.ConsumerNodeId}")">@dependency.ConsumerName</a><text> depends on this component.</text> }
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
                 <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />@if (detail.DirectStatus is not null) { <text>; direct status: </text><strong>@detail.DirectStatus</strong> }.</p>
                 @if (!string.IsNullOrWhiteSpace(detail.Description)) { <p>@detail.Description</p> }
                 <dl>
