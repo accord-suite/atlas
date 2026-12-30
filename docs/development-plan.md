@@ -50,8 +50,9 @@ declaring a requirement complete.
 The current .NET 10 application uses the inventory schema and authorized
 inventory API for operational views, dependencies, status and incidents. Its
 old simulated dashboard and data model have been retired. The pre-release EF
-migration chain has been replaced by a single inventory baseline; existing
-development databases are not automatically converted.
+migration chain was replaced by an inventory baseline; subsequent additive
+migrations preserve databases on that baseline. Older development databases
+are not automatically converted.
 
 Local persona impersonation remains development-only and loopback-only. It is
 not authentication; use fictional data only in an isolated environment.
@@ -230,9 +231,20 @@ checks passed.
 Dependencies may now be created or imported against already-retired endpoints;
 readable component pages flag those relationships for review without disclosing
 reference-only lifecycle information. Active edges still prevent transitioning
-an active node to retired, and cycle and layer checks remain in force. The
+an active node to retired, and cycle checks remain in force. Normal dependency
+layer checks remain in force; explicit hosting is governed by type-pair rules. The
 solution build, focused import/API/browser checks and full inventory browser
 workflow passed.
+
+Explicit hosting relationships now use persisted, administrator-managed
+component type pairs, retain approval and cycle checks, and propagate full
+status only after approval. Changes to component types or rules cannot
+invalidate active hosting edges. Reference-only relationship types are redacted.
+The additive migration preserves existing nodes and dependencies; renamed
+built-in types require administrators to review and add their rules.
+The solution build and eight focused PostgreSQL authorization and graph tests
+passed. Fresh initialization and repeatable upgrade from the prior baseline,
+including renamed types and existing data, were checked in isolated PostgreSQL.
 
 The recursive status query was measured on PostgreSQL 16.13 against a synthetic
 10-layer DAG with 10,000 nodes, 90,000 approved edges, and one active outage
@@ -531,6 +543,14 @@ relationships still require approval and Write access to the consumer.
 The solution build, focused import, inventory and map browser checks, full
 inventory browser workflow, and PostgreSQL checks beyond the former node and
 edge limits passed.
+
+Approved, readable hosting relationships now appear as nested boundaries in
+the dependency map and inventory diagrams. One deterministic host is chosen
+for containment and additional hosts remain links; proposed relationships are
+not shown as confirmed containment. Browser checks passed for hosting creation,
+approval, rule administration, graph navigation, multiple hosts, redaction,
+filtering and large maps, along with dependency terminology and accessibility
+automation. Manual accessibility review and production identity remain open.
 
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
