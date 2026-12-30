@@ -29,6 +29,10 @@ public class InventoryTaxonomyController(InventoryTaxonomyService taxonomy) : Co
     public async Task<IActionResult> UpdateComponentOption(Guid id, [FromBody] SaveComponentOptionRequest request, CancellationToken cancellationToken) =>
         Map(await taxonomy.SaveComponentOptionAsync(User, id, request, cancellationToken));
 
+    [HttpPost("taxonomy/hosting-rules/{enabled:bool}")]
+    public async Task<IActionResult> SetHostingRule(bool enabled, [FromBody] HostingTypeRuleResponse request, CancellationToken cancellationToken) =>
+        Map(await taxonomy.SetHostingRuleAsync(User, request, enabled, cancellationToken));
+
     [HttpPost("taxonomy/presets/{id:guid}/activate")]
     public async Task<IActionResult> ActivatePreset(Guid id, CancellationToken cancellationToken) =>
         Map(await taxonomy.ActivatePresetAsync(User, id, cancellationToken));

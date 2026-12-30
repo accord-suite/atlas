@@ -152,6 +152,7 @@ public sealed class InventoryAuthorizationTests
         Assert.NotNull(visible);
         var sanitized = Assert.Single(visible);
         Assert.Equal(reference.Id, sanitized.ProviderNodeId);
+        Assert.Null(sanitized.RelationshipType);
         Assert.Null(sanitized.RequestDirection);
         Assert.Null(sanitized.Notes);
         Assert.Null(sanitized.NetworkProtocol);
@@ -161,6 +162,7 @@ public sealed class InventoryAuthorizationTests
         await db.SaveChangesAsync();
         var readableEdges = await graph.ListForNodeAsync(principal, readable.Id, default);
         var full = Assert.Single(readableEdges!);
+        Assert.Equal((short)DependencyRelationshipType.DependsOn, full.RelationshipType);
         Assert.Equal((short)DependencyRequestDirection.TargetToSource, full.RequestDirection);
         Assert.Equal("Private relationship notes", full.Notes);
         Assert.Equal("HTTPS", full.NetworkProtocol);
@@ -966,7 +968,7 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
-    public async Task ApprovedHardDependenciesPropagateFullOutageAndHostedOnCannotBeCreated()
+    public async Task ApprovedHostingPropagatesFullOutageAndEnforcesTypeRules()
     {
         await using var db = CreateContext();
         var subject = Guid.NewGuid().ToString();
@@ -976,6 +978,10 @@ public sealed class InventoryAuthorizationTests
         var consumer = NewNode(org.Id);
         var host = NewNode(org.Id);
         var hosted = NewNode(org.Id);
+        var hostType = await db.ComponentOptions.SingleAsync(option => option.Group == "component_type" && option.Name == "Server");
+        var hostedType = await db.ComponentOptions.SingleAsync(option => option.Group == "component_type" && option.Name == "Database");
+        host.ComponentTypeId = hostType.Id;
+        hosted.ComponentTypeId = hostedType.Id;
         consumer.Name = "Hard dependency consumer";
         host.Name = "Hosting provider";
         hosted.Name = "Hosted service";
@@ -987,13 +993,24 @@ public sealed class InventoryAuthorizationTests
         var graph = Graph(db);
         var hard = await graph.CreateAsync(principal, consumer.Id,
             new(provider.Id, (short)DependencySeverity.Hard), default);
-        var rejected = await graph.CreateAsync(principal, hosted.Id,
-            new(host.Id, (short)DependencySeverity.Soft, (short)DependencyRelationshipType.HostedOn), default);
+        var rejected = await graph.CreateAsync(principal, host.Id,
+            new(hosted.Id, (short)DependencySeverity.Soft, (short)DependencyRelationshipType.HostedOn), default);
         Assert.Equal(InventoryResultCode.Invalid, rejected.Code);
         var hostedOn = await graph.CreateAsync(principal, hosted.Id,
-            new(host.Id, (short)DependencySeverity.Hard), default);
+            new(host.Id, (short)DependencySeverity.Soft, (short)DependencyRelationshipType.HostedOn), default);
         Assert.Equal(InventoryResultCode.Success, hard.Code);
         Assert.Equal(InventoryResultCode.Success, hostedOn.Code);
+        var auth = new NodeAuthorizationService(db);
+        var taxonomy = new InventoryTaxonomyService(db, auth, new InventoryMutationLock(db), new InventoryAuditService(db, auth));
+        var rule = new HostingTypeRuleResponse(hostType.Id, hostedType.Id);
+        Assert.Equal(InventoryResultCode.Forbidden, (await taxonomy.SetHostingRuleAsync(Principal(subject), rule, false, default)).Code);
+        Assert.Equal(InventoryResultCode.Conflict, (await taxonomy.SetHostingRuleAsync(principal, rule, false, default)).Code);
+        Assert.Equal(InventoryResultCode.Conflict, (await graph.CreateAsync(principal, host.Id,
+            new(hosted.Id), default)).Code);
+        Assert.Equal(InventoryResultCode.Success,
+            (await graph.SetStatusSourceAsync(principal, host.Id, "Manual", Guid.Empty,
+                (short)HealthStatus.Outage, default)).Code);
+        Assert.Equal("Healthy", (await Nodes(db).GetAsync(principal, hosted.Id, default))!.Details!.EffectiveStatus);
         Assert.Equal(InventoryResultCode.Success,
             (await graph.SetApprovalAsync(principal, consumer.Id, hard.Id!.Value,
                 (short)DependencyApprovalStatus.Approved, default)).Code);
@@ -1003,13 +1020,61 @@ public sealed class InventoryAuthorizationTests
         Assert.Equal(InventoryResultCode.Success,
             (await graph.SetStatusSourceAsync(principal, provider.Id, "Manual", Guid.Empty,
                 (short)HealthStatus.Outage, default)).Code);
-        Assert.Equal(InventoryResultCode.Success,
-            (await graph.SetStatusSourceAsync(principal, host.Id, "Manual", Guid.Empty,
-                (short)HealthStatus.Outage, default)).Code);
-
         var nodes = Nodes(db);
         Assert.Equal("Outage", (await nodes.GetAsync(principal, consumer.Id, default))!.Details!.EffectiveStatus);
         Assert.Equal("Outage", (await nodes.GetAsync(principal, hosted.Id, default))!.Details!.EffectiveStatus);
+    }
+
+    [Fact]
+    public async Task HostingRequiresReadAccessAndRulesCanBeManagedByAdministrators()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = $"Hosting org {Guid.NewGuid():N}" };
+        var user = new User { DisplayName = "Hosting user", ExternalSubjectId = subject };
+        var group = new Group { Name = "Hosting group", OrgUnitId = org.Id };
+        var hostType = new ComponentOption { Group = "component_type", Name = $"Host {Guid.NewGuid():N}", IsActive = true };
+        var hostedType = new ComponentOption { Group = "component_type", Name = $"Hosted {Guid.NewGuid():N}", IsActive = true };
+        var host = NewNode(org.Id);
+        var hosted = NewNode(org.Id);
+        host.ComponentTypeId = hostType.Id;
+        hosted.ComponentTypeId = hostedType.Id;
+        db.AddRange(org, user, group, hostType, hostedType, host, hosted,
+            new GroupMember { GroupId = group.Id, UserId = user.Id },
+            new NodeGroupPermission { NodeId = host.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
+            new NodeGroupPermission { NodeId = hosted.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Write });
+        await db.SaveChangesAsync();
+        var auth = new NodeAuthorizationService(db);
+        var taxonomy = new InventoryTaxonomyService(db, auth, new InventoryMutationLock(db), new InventoryAuditService(db, auth));
+        var rule = new HostingTypeRuleResponse(hostType.Id, hostedType.Id);
+        var admin = Principal(subject, "SystemAdmin");
+        var partner = Principal(subject);
+        Assert.Equal(InventoryResultCode.Forbidden, (await taxonomy.SetHostingRuleAsync(partner, rule, true, default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await taxonomy.SetHostingRuleAsync(admin, rule, true, default)).Code);
+        var graph = Graph(db);
+        var request = new CreateDependencyRequest(host.Id, 1, (short)DependencyRelationshipType.HostedOn);
+        Assert.Equal(InventoryResultCode.Forbidden, (await graph.CreateAsync(partner, hosted.Id, request, default)).Code);
+        var permission = await db.NodeGroupPermissions.SingleAsync(item => item.NodeId == host.Id);
+        permission.AccessLevel = NodeAccessLevel.Read;
+        await db.SaveChangesAsync();
+        var created = await graph.CreateAsync(partner, hosted.Id, request, default);
+        Assert.Equal(InventoryResultCode.Success, created.Code);
+        permission.AccessLevel = NodeAccessLevel.Reference;
+        await db.SaveChangesAsync();
+        Assert.Null(Assert.Single((await graph.ListForNodeAsync(partner, hosted.Id, default))!).RelationshipType);
+        Assert.Null(Assert.Single((await graph.GetMapAsync(partner, default))!.Edges,
+            edge => edge.Id == created.Id).RelationshipType);
+        permission.AccessLevel = NodeAccessLevel.Read;
+        await db.SaveChangesAsync();
+        Assert.Equal(InventoryResultCode.Conflict, (await taxonomy.SetHostingRuleAsync(admin, rule, false, default)).Code);
+        var nodeService = Nodes(db);
+        var details = (await nodeService.GetAsync(admin, hosted.Id, default))!.Details!;
+        var update = new UpdateNodeRequest(details.RowVersion, details.Name, 1, 1, 1,
+            details.PublicDisplayName, details.Description, details.ServiceUrl, details.DocumentationUrl,
+            details.KnowledgebaseUrl, details.CodeRepoUrl, [], details.ComponentMetadata! with { ComponentTypeId = hostType.Id });
+        Assert.Equal(InventoryResultCode.Conflict, (await nodeService.UpdateAsync(admin, hosted.Id, update, default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await graph.RemoveAsync(partner, hosted.Id, created.Id!.Value, default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await taxonomy.SetHostingRuleAsync(admin, rule, false, default)).Code);
     }
 
     [Fact]

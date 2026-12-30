@@ -1139,3 +1139,70 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261230084947_HostingTypeRules') THEN
+    ALTER TABLE dependency_edges DROP CONSTRAINT ck_dependency_edges_active_relationship;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261230084947_HostingTypeRules') THEN
+    CREATE TABLE hosting_type_rules (
+        host_type_id uuid NOT NULL,
+        hosted_type_id uuid NOT NULL,
+        CONSTRAINT "PK_hosting_type_rules" PRIMARY KEY (host_type_id, hosted_type_id),
+        CONSTRAINT "FK_hosting_type_rules_component_options_host_type_id" FOREIGN KEY (host_type_id) REFERENCES component_options (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_hosting_type_rules_component_options_hosted_type_id" FOREIGN KEY (hosted_type_id) REFERENCES component_options (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261230084947_HostingTypeRules') THEN
+    CREATE INDEX "IX_hosting_type_rules_hosted_type_id" ON hosting_type_rules (hosted_type_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261230084947_HostingTypeRules') THEN
+    INSERT INTO hosting_type_rules (host_type_id, hosted_type_id)
+    SELECT host.id, hosted.id
+    FROM (VALUES
+        ('Network', 'Server'),
+        ('Server', 'Web Server (IIS)'),
+        ('Server', 'Web Server (Apache)'),
+        ('Server', 'SFTP Server'),
+        ('Server', 'Database'),
+        ('Server', 'File Share'),
+        ('Server', 'Background System'),
+        ('Server', 'ETL - Automated'),
+        ('Web Server (IIS)', 'Web Application'),
+        ('Web Server (IIS)', 'Web API'),
+        ('Web Server (Apache)', 'Web Application'),
+        ('Web Server (Apache)', 'Web API'),
+        ('SaaS Cloud Host', 'Server'),
+        ('SaaS Cloud Host', 'Web Application'),
+        ('SaaS Cloud Host', 'Web API'),
+        ('SaaS Cloud Host', 'Database'),
+        ('SaaS Cloud Host', 'File Share')
+    ) AS defaults(host_name, hosted_name)
+    JOIN component_options host ON host."group" = 'component_type' AND host.name = defaults.host_name
+    JOIN component_options hosted ON hosted."group" = 'component_type' AND hosted.name = defaults.hosted_name;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261230084947_HostingTypeRules') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261230084947_HostingTypeRules', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

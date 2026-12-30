@@ -583,7 +583,7 @@ else
                 <ul>
                     @foreach (var dependency in _dependencies)
                     {
-                        <li>@dependency.ConsumerName depends on @dependency.ProviderName
+                        <li>@dependency.ConsumerName @(dependency.RelationshipType == 2 ? "is hosted on" : dependency.RelationshipType == 1 ? "depends on" : "is related to") @dependency.ProviderName
                             (@RelationshipText(dependency.RelationshipType); configured @SeverityText(dependency.Severity);
                             @ApprovalText(dependency.ApprovalStatus); @PropagationText(dependency))</li>
                     }

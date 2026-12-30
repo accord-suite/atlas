@@ -34,7 +34,47 @@ public class InventoryTaxonomyService(
             .OrderBy(option => option.Group).ThenBy(option => option.SortOrder).ThenBy(option => option.Name)
             .Select(option => new ComponentOptionResponse(option.Id, option.Group, option.Name,
                 option.Behavior, option.SortOrder, option.IsActive)).ToListAsync(cancellationToken);
-        return new(presets, options, labels, fields, componentOptions);
+        var hostingRules = await db.HostingTypeRules.AsNoTracking()
+            .Select(rule => new HostingTypeRuleResponse(rule.HostTypeId, rule.HostedTypeId))
+            .ToListAsync(cancellationToken);
+        return new(presets, options, labels, fields, componentOptions, hostingRules);
+    }
+
+    public virtual async Task<InventoryResult> SetHostingRuleAsync(
+        ClaimsPrincipal principal, HostingTypeRuleResponse request, bool enabled, CancellationToken cancellationToken)
+    {
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        if (!await authorization.IsSystemAdminAsync(principal, cancellationToken))
+            return new(InventoryResultCode.Forbidden, "System administrator access is required.");
+        if (request.HostTypeId == Guid.Empty || request.HostedTypeId == Guid.Empty)
+            return new(InventoryResultCode.Invalid, "Select both component types.");
+        var rule = await db.HostingTypeRules.FindAsync([request.HostTypeId, request.HostedTypeId], cancellationToken);
+        if (enabled)
+        {
+            if (await db.ComponentOptions.CountAsync(option => option.Group == "component_type" &&
+                option.IsActive && (option.Id == request.HostTypeId || option.Id == request.HostedTypeId),
+                cancellationToken) != (request.HostTypeId == request.HostedTypeId ? 1 : 2))
+                return new(InventoryResultCode.Invalid, "Select active component types.");
+            if (rule is not null) return new(InventoryResultCode.Conflict, "This hosting rule already exists.");
+            db.HostingTypeRules.Add(new HostingTypeRule { HostTypeId = request.HostTypeId, HostedTypeId = request.HostedTypeId });
+        }
+        else
+        {
+            if (rule is null) return new(InventoryResultCode.NotFound);
+            if (await (from edge in db.DependencyEdges
+                       join host in db.Nodes on edge.SourceNodeId equals host.Id
+                       join hosted in db.Nodes on edge.TargetNodeId equals hosted.Id
+                       where edge.EndedAt == null && edge.RelationshipType == DependencyRelationshipType.HostedOn &&
+                           host.ComponentTypeId == request.HostTypeId && hosted.ComponentTypeId == request.HostedTypeId
+                       select edge.Id).AnyAsync(cancellationToken))
+                return new(InventoryResultCode.Conflict, "Remove existing hosting relationships before removing this rule.");
+            db.HostingTypeRules.Remove(rule);
+        }
+        await audit.RecordAsync(principal, request.HostTypeId, enabled ? "hosting-rule.create" : "hosting-rule.remove",
+            cancellationToken, request.HostedTypeId);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
     }
 
     public virtual async Task<InventoryResult> SaveComponentOptionAsync(

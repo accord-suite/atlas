@@ -147,16 +147,44 @@ async function main() {
         assert.equal(await nodeTable.getByRole("row").count(), 2);
         await page.getByRole("button", { name: "Reset filters" }).click();
         await page.unroute("**/api/v1/nodes/dependency-map");
+        const hostingEdges = [
+            { ...edges[0], relationshipType: 2, severity: 1, requestDirection: 0 },
+            { ...edges[1], relationshipType: 2, approvalStatus: 1, requestDirection: 0 },
+            { ...edges[2], relationshipType: 2, requestDirection: null }
+        ];
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
+            status: 200, contentType: "application/json", body: JSON.stringify({ nodes, edges: hostingEdges, isPartial: false })
+        }));
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.waitForFunction(({ host, hosted, primary, extra, reference }) => {
+            const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
+            return graph?.getElementById(hosted).parent().id() === host &&
+                graph.getElementById(primary).hasClass("boundary") &&
+                !graph.getElementById(extra).hasClass("boundary") &&
+                !graph.getElementById(reference).hasClass("boundary");
+        }, { host: nodes[0].id, hosted: nodes[1].id, primary: edges[0].id, extra: edges[1].id, reference: edges[2].id });
+        assert.equal(await page.evaluate(id => window.testMapGraph.getElementById(id).style("shape"), nodes[2].id), "ellipse");
+        await page.evaluate(id => window.testMapGraph.getElementById(id).emit("tap"), nodes[1].id);
+        await page.getByRole("heading", { name: "Selected node: Readable consumer" }).waitFor();
+        if (process.env.ACCORD_HOSTING_ONLY === "1") return;
+        await page.unroute("**/api/v1/nodes/dependency-map");
         const largeNodes = Array.from({ length: 151 }, (_, index) => ({
             id: `30000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
             name: index === 150 ? "Excluded service" : `Large service ${index}`,
             nodeKind: "UserApplication", effectiveStatus: "Healthy"
         }));
+        const largeHosting = [{
+            id: "30000000-0000-0000-1000-000000000001",
+            providerNodeId: largeNodes[0].id, providerName: largeNodes[0].name, providerKind: largeNodes[0].nodeKind,
+            consumerNodeId: largeNodes[1].id, consumerName: largeNodes[1].name, consumerKind: largeNodes[1].nodeKind,
+            severity: 1, approvalStatus: 1, relationshipType: 2, requestDirection: 0
+        }];
         await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
-            status: 200, contentType: "application/json", body: JSON.stringify({ nodes: largeNodes, edges: [], isPartial: false })
+            status: 200, contentType: "application/json", body: JSON.stringify({ nodes: largeNodes, edges: largeHosting, isPartial: false })
         }));
         await page.getByRole("button", { name: "Refresh dependency map" }).click();
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 151);
+        assert.equal(await page.evaluate(id => window.testMapGraph.getElementById(id).parent().id(), largeNodes[1].id), largeNodes[0].id);
         assert.equal(await nodeTable.getByRole("row").count(), 152);
         await page.getByLabel("Search visible node names").fill("Large service");
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 150);

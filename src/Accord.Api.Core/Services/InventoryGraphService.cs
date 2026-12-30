@@ -74,6 +74,7 @@ public class InventoryGraphService(
             {
                 ProviderRetired = providerAccess >= NodeAccessLevel.Read ? edge.ProviderRetired : null,
                 ConsumerRetired = consumerAccess >= NodeAccessLevel.Read ? edge.ConsumerRetired : null,
+                RelationshipType = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.RelationshipType : null,
                 RequestDirection = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.RequestDirection : null,
                 Notes = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.Notes : null,
                 NetworkProtocol = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.NetworkProtocol : null,
@@ -131,7 +132,7 @@ public class InventoryGraphService(
         var canReadDetails = provider.CanRead && consumer.CanRead;
         return new DependencyResponse(edge.Id, provider.Id, provider.Name, provider.NodeKind.ToString(),
             consumer.Id, consumer.Name, consumer.NodeKind.ToString(), (short)edge.Severity,
-            (short)edge.ApprovalStatus, (short)edge.RelationshipType,
+            (short)edge.ApprovalStatus, canReadDetails ? (short)edge.RelationshipType : null,
             canReadDetails ? (short)edge.RequestDirection : null, canReadDetails ? edge.Notes : null,
             canReadDetails ? edge.NetworkProtocol : null, canReadDetails ? edge.NetworkPort : null, edge.RowVersion);
     }
@@ -213,7 +214,15 @@ public class InventoryGraphService(
         var provider = nodes.SingleOrDefault(node => node.Id == providerId);
         var consumer = nodes.SingleOrDefault(node => node.Id == consumerId);
         if (provider is null || consumer is null) return new(InventoryResultCode.NotFound);
-        if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
+        if (request.RelationshipType == (short)DependencyRelationshipType.HostedOn)
+        {
+            if (newProviderAccess < NodeAccessLevel.Read)
+                return new(InventoryResultCode.Forbidden, "Read access to both endpoints is required for hosting.");
+            if (!await IsAllowedHostingAsync(provider, consumer, cancellationToken))
+                return new(InventoryResultCode.Invalid, "These component types cannot be linked by a hosting relationship.");
+        }
+        if (request.RelationshipType != (short)DependencyRelationshipType.HostedOn &&
+            provider.ArchitectureLayer > consumer.ArchitectureLayer)
             return new(InventoryResultCode.Invalid, "An upstream provider cannot be in a higher architecture layer than its downstream consumer.");
 
         var closesCycle = await db.Database.SqlQuery<bool>($"""
@@ -283,7 +292,15 @@ public class InventoryGraphService(
         var provider = nodes.SingleOrDefault(node => node.Id == request.ProviderNodeId);
         var consumer = nodes.SingleOrDefault(node => node.Id == consumerId);
         if (provider is null || consumer is null) return new(InventoryResultCode.NotFound);
-        if (provider.ArchitectureLayer > consumer.ArchitectureLayer)
+        if (request.RelationshipType == (short)DependencyRelationshipType.HostedOn)
+        {
+            if (providerAccess < NodeAccessLevel.Read)
+                return new(InventoryResultCode.Forbidden, "Read access to both endpoints is required for hosting.");
+            if (!await IsAllowedHostingAsync(provider, consumer, cancellationToken))
+                return new(InventoryResultCode.Invalid, "These component types cannot be linked by a hosting relationship.");
+        }
+        if (request.RelationshipType != (short)DependencyRelationshipType.HostedOn &&
+            provider.ArchitectureLayer > consumer.ArchitectureLayer)
             return new(InventoryResultCode.Invalid, "An upstream provider cannot be in a higher architecture layer than its downstream consumer.");
         var closesCycle = await db.Database.SqlQuery<bool>($"""
             WITH RECURSIVE reachable(node_id) AS (
@@ -551,11 +568,15 @@ public class InventoryGraphService(
         string? notes, string? networkProtocol, int? networkPort) =>
         providerId != Guid.Empty &&
         Enum.IsDefined(typeof(DependencySeverity), severity) &&
-        relationshipType == (short)DependencyRelationshipType.DependsOn &&
+        Enum.IsDefined(typeof(DependencyRelationshipType), relationshipType) &&
         Enum.IsDefined(typeof(DependencyRequestDirection), requestDirection) &&
         (notes is null || notes.Length <= 4000) &&
         (networkProtocol is null || networkProtocol.Length <= 30) &&
         networkPort is null or >= 1 and <= 65535;
+
+    private Task<bool> IsAllowedHostingAsync(Node provider, Node consumer, CancellationToken cancellationToken) =>
+        db.HostingTypeRules.AnyAsync(rule => rule.HostTypeId == provider.ComponentTypeId &&
+            rule.HostedTypeId == consumer.ComponentTypeId, cancellationToken);
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

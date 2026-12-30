@@ -37,6 +37,23 @@ session-mode pooling. An incompatible migration history is blocked rather than
 modified. EF may commit earlier migrations before a later one fails; inspect
 the database and logs before retrying or restoring.
 
+The hosting migration preserves existing nodes and dependencies. It seeds
+allowed hosting type pairs by matching the built-in component type names. If a
+built-in type was renamed, its pairs are not guessed; review and add the
+appropriate rules under Administration > Inventory > Allowed hosting types.
+The defaults permit Network to host Server; Server to host IIS, Apache, SFTP
+Server, Database, File Share, Background System and ETL - Automated; IIS and
+Apache to host Web Application and Web API; and SaaS Cloud Host to host Server,
+Web Application, Web API, Database and File Share.
+
+Rules permit, but do not create, hosting relationships. Users with Write access
+to the hosted component and Read access to the host can propose one; it
+requires approval before it propagates status or appears as a graph boundary.
+Hosting propagates the full upstream status regardless of dependency strength.
+The map uses one deterministic visible host as a boundary and shows additional
+hosts as links. Rule removal and component type changes are blocked when they
+would invalidate existing active hosting relationships.
+
 **Impersonation is not authentication.** Anyone with local access can select
 SystemAdmin. Use this application and update page only in an isolated
 environment with fictional data; real identity is a release prerequisite.

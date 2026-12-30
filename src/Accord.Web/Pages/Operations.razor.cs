@@ -615,10 +615,10 @@ public partial class Operations
         _ => "Unknown severity"
     };
 
-    private static string RelationshipText(short relationship) => relationship switch
+    private static string RelationshipText(short? relationship) => relationship switch
     {
         1 => "Depends on",
-        2 => "Depends on",
+        2 => "Hosted on",
         _ => "Unknown relationship"
     };
 

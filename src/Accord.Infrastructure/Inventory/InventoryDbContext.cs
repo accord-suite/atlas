@@ -11,6 +11,7 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
 {
     public DbSet<Node> Nodes => Set<Node>();
     public DbSet<ComponentOption> ComponentOptions => Set<ComponentOption>();
+    public DbSet<HostingTypeRule> HostingTypeRules => Set<HostingTypeRule>();
     public DbSet<DependencyEdge> DependencyEdges => Set<DependencyEdge>();
     public DbSet<NodeStatus> NodeStatuses => Set<NodeStatus>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
@@ -186,6 +187,19 @@ internal sealed class OrgUnitConfiguration : IEntityTypeConfiguration<OrgUnit>
     }
 }
 
+internal sealed class HostingTypeRuleConfiguration : IEntityTypeConfiguration<HostingTypeRule>
+{
+    public void Configure(EntityTypeBuilder<HostingTypeRule> entity)
+    {
+        entity.ToTable("hosting_type_rules");
+        entity.HasKey(rule => new { rule.HostTypeId, rule.HostedTypeId });
+        entity.Property(rule => rule.HostTypeId).HasColumnName("host_type_id");
+        entity.Property(rule => rule.HostedTypeId).HasColumnName("hosted_type_id");
+        entity.HasOne<ComponentOption>().WithMany().HasForeignKey(rule => rule.HostTypeId);
+        entity.HasOne<ComponentOption>().WithMany().HasForeignKey(rule => rule.HostedTypeId);
+    }
+}
+
 internal sealed class DependencyEdgeConfiguration : IEntityTypeConfiguration<DependencyEdge>
 {
     public void Configure(EntityTypeBuilder<DependencyEdge> entity)
@@ -196,7 +210,6 @@ internal sealed class DependencyEdgeConfiguration : IEntityTypeConfiguration<Dep
                 table.HasCheckConstraint("ck_dependency_edges_severity", "edge_severity BETWEEN 1 AND 2");
                 table.HasCheckConstraint("ck_dependency_edges_approval", "approval_status BETWEEN 0 AND 2");
                 table.HasCheckConstraint("ck_dependency_edges_relationship", "relationship_type BETWEEN 1 AND 2");
-                table.HasCheckConstraint("ck_dependency_edges_active_relationship", "ended_at IS NOT NULL OR relationship_type = 1");
                 table.HasCheckConstraint("ck_dependency_edges_direction", "request_direction BETWEEN 0 AND 3");
                 table.HasCheckConstraint("ck_dependency_edges_port", "network_port IS NULL OR network_port BETWEEN 1 AND 65535");
             });

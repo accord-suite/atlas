@@ -240,6 +240,32 @@
                 </form>
                 }
             </section>
+            <section aria-labelledby="hosting-rules-heading">
+                <h2 id="hosting-rules-heading">Allowed hosting types</h2>
+                <p>These rules permit explicit hosting relationships; they do not create them automatically.</p>
+                <ul>
+                    @foreach (var rule in _taxonomy?.HostingTypeRules ?? [])
+                    {
+                        <li>@ComponentTypeName(rule.HostTypeId) hosts @ComponentTypeName(rule.HostedTypeId)
+                            <button type="button" class="secondary" disabled="@_busy" @onclick="() => RemoveHostingRuleAsync(rule)">Remove</button>
+                        </li>
+                    }
+                </ul>
+                <form class="inventory-form" @onsubmit="AddHostingRuleAsync" @onsubmit:preventDefault
+                      @onchange='() => MarkDirty("hosting-rule")'>
+                    <label for="hosting-host-type">Host type</label>
+                    <select id="hosting-host-type" @bind="_hostTypeId" required>
+                        <option value="">Select a type</option>
+                        @foreach (var option in ComponentOptions("component_type")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <label for="hosting-hosted-type">Hosted type</label>
+                    <select id="hosting-hosted-type" @bind="_hostedTypeId" required>
+                        <option value="">Select a type</option>
+                        @foreach (var option in ComponentOptions("component_type")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <button type="submit" disabled="@_busy">Add hosting rule</button>
+                </form>
+            </section>
             <section aria-labelledby="vendor-heading">
                 <h2 id="vendor-heading">Add vendor</h2>
                 <form class="inventory-form" @onsubmit="CreateVendorAsync" @onsubmit:preventDefault
@@ -380,7 +406,7 @@
                         {
                             <li>
                                 <a href="@($"/inventory/{(upstream ? dependency.ProviderNodeId : dependency.ConsumerNodeId)}")">@(upstream ? dependency.ProviderName : dependency.ConsumerName)</a>
-                                (@(dependency.RelationshipType == 2 || dependency.Severity == 1 ? "Hard" : "Soft"),
+                                (@(dependency.RelationshipType is null ? "Relationship type unavailable" : dependency.RelationshipType == 2 ? "Hosting" : dependency.Severity == 1 ? "Hard dependency" : "Soft dependency"),
                                 @ApprovalLabel(dependency.ApprovalStatus))
                                 @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
                                 { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
@@ -403,8 +429,12 @@
                                         <label for="edit-dependency-provider">Upstream provider</label>
                                         <select id="edit-dependency-provider" @bind="_editDependencyProvider" required>
                                             <option value="">Select an upstream provider</option>
-                                            @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
+                                            @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id, _editDependencyRelationship == 2))
                                             { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
+                                        </select>
+                                        <label for="edit-dependency-relationship">Relationship</label>
+                                        <select id="edit-dependency-relationship" @bind="_editDependencyRelationship" @bind:after="ValidateDependencySelections">
+                                            <option value="1">Dependency</option><option value="2">Hosting</option>
                                         </select>
                                         <label for="edit-dependency-severity">Dependency strength</label>
                                         <select id="edit-dependency-severity" @bind="_editDependencySeverity">
@@ -441,9 +471,11 @@
                                 <label for="upstream-provider">Upstream provider</label>
                                 <select id="upstream-provider" @bind="_selectedProvider" required>
                                     <option value="">Select an upstream provider</option>
-                                    @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
+                                    @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id, _dependencyRelationship == 2))
                                     { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
                                 </select>
+                                <label for="dependency-relationship">Relationship</label>
+                                <select id="dependency-relationship" @bind="_dependencyRelationship" @bind:after="ValidateDependencySelections"><option value="1">Dependency</option><option value="2">Hosting</option></select>
                                 <label for="dependency-severity">Dependency strength</label>
                                 <select id="dependency-severity" @bind="_dependencySeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
                                 <button type="submit" disabled="@_busy">Add dependency</button>
@@ -463,9 +495,11 @@
                                 <label for="downstream-consumer">Downstream consumer</label>
                                 <select id="downstream-consumer" @bind="_selectedConsumer" required>
                                     <option value="">Select a downstream consumer</option>
-                                    @foreach (var consumer in DownstreamOptions(detail.NodeKind, detail.Id))
+                                    @foreach (var consumer in DownstreamOptions(detail.NodeKind, detail.Id, _downstreamRelationship == 2))
                                     { <option value="@consumer.Id">@consumer.Name (@KindLabel(consumer.NodeKind))</option> }
                                 </select>
+                                <label for="downstream-relationship">Relationship</label>
+                                <select id="downstream-relationship" @bind="_downstreamRelationship" @bind:after="ValidateDependencySelections"><option value="1">Dependency</option><option value="2">Hosting</option></select>
                                 <label for="downstream-severity">Dependency strength</label>
                                 <select id="downstream-severity" @bind="_downstreamSeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
                                 <button type="submit" disabled="@_busy">Add dependency</button>

@@ -18,6 +18,17 @@ export function create(container, callback) {
                 color: "#f0f7fc"
             } },
             { selector: "node:selected", style: { "border-color": "#ffd77d", "border-width": 4 } },
+            { selector: "node[kind = 'TechComponent']", style: { shape: "rectangle" } },
+            { selector: "node[kind = 'UserApplication']", style: { shape: "round-rectangle" } },
+            { selector: "node[kind = 'AutomatedProcess']", style: { shape: "hexagon" } },
+            { selector: "node[kind = 'ManualProcess']", style: { shape: "diamond" } },
+            { selector: "node[kind = 'BusinessService']", style: { shape: "ellipse" } },
+            { selector: "node[kind = 'BusinessCapability']", style: { shape: "octagon" } },
+            { selector: ":parent", style: {
+                shape: "round-rectangle", "background-opacity": 0.25, "border-style": "double",
+                "text-valign": "top", "text-margin-y": -8, padding: "30px"
+            } },
+            { selector: "edge.boundary", style: { display: "none" } },
             { selector: "edge", style: {
                 label: "data(label)", "font-size": 9, color: "#edf5fa",
                 "text-background-color": "#15191e", "text-background-opacity": 1,
@@ -42,8 +53,28 @@ export function create(container, callback) {
     return {
         update(nodes, edges) {
             graph.elements().remove();
-            graph.add(nodes.map(node => ({ group: "nodes", data: node })));
-            graph.add(edges.map(edge => ({ group: "edges", data: edge })));
+            const nodeIds = new Set(nodes.map(node => node.id));
+            const parents = new Map();
+            const boundaryEdges = new Set();
+            for (const edge of [...edges].sort((a, b) => a.host.localeCompare(b.host) || a.id.localeCompare(b.id))) {
+                if (edge.hostingBoundary && nodeIds.has(edge.host) && nodeIds.has(edge.hosted) && !parents.has(edge.hosted)) {
+                    parents.set(edge.hosted, edge.host);
+                    boundaryEdges.add(edge.id);
+                }
+            }
+            const depth = id => {
+                let result = 0;
+                const seen = new Set([id]);
+                while (parents.has(id) && !seen.has(parents.get(id))) {
+                    id = parents.get(id);
+                    seen.add(id);
+                    result++;
+                }
+                return result;
+            };
+            graph.add([...nodes].sort((a, b) => depth(a.id) - depth(b.id))
+                .map(node => ({ group: "nodes", data: { ...node, parent: parents.get(node.id) } })));
+            graph.add(edges.map(edge => ({ group: "edges", data: edge, classes: boundaryEdges.has(edge.id) ? "boundary" : "" })));
             graph.layout({
                 name: nodes.length > 150 || edges.length > 400 ? "breadthfirst" : "dagre",
                 directed: true, rankDir: "TB", animate: false, fit: true, padding: 30

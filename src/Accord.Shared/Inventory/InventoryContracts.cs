@@ -70,7 +70,7 @@ public sealed record UpdateNodeRequest(
 public sealed record RetireNodeRequest(uint? RowVersion);
 public sealed record DependencyResponse(
     Guid Id, Guid ProviderNodeId, string ProviderName, string ProviderKind, Guid ConsumerNodeId,
-    string ConsumerName, string ConsumerKind, short Severity, short ApprovalStatus, short RelationshipType,
+    string ConsumerName, string ConsumerKind, short Severity, short ApprovalStatus, short? RelationshipType,
     short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort, uint RowVersion,
     bool? ProviderRetired = null, bool? ConsumerRetired = null);
 public sealed record DependencyMapResponse(
@@ -102,9 +102,10 @@ public sealed record CustomFieldResponse(short TargetNodeKind, string Key, strin
     string? OptionsJson, string? SectionGroup, bool IsRequired);
 public sealed record ComponentOptionResponse(Guid Id, string Group, string Name, short? Behavior, int SortOrder, bool IsActive);
 public sealed record SaveComponentOptionRequest(string? Group, string? Name, short? Behavior, int SortOrder, bool IsActive);
+public sealed record HostingTypeRuleResponse(Guid HostTypeId, Guid HostedTypeId);
 public sealed record TaxonomyResponse(IReadOnlyList<TaxonomyPresetResponse> Presets, IReadOnlyList<TaxonomyOptionResponse> Options,
     IReadOnlyList<UiLabelResponse> Labels, IReadOnlyList<CustomFieldResponse> CustomFields,
-    IReadOnlyList<ComponentOptionResponse> ComponentOptions);
+    IReadOnlyList<ComponentOptionResponse> ComponentOptions, IReadOnlyList<HostingTypeRuleResponse> HostingTypeRules);
 public sealed record CreateTaxonomyPresetRequest(string? Code, string? Name, string? Version);
 public sealed record CreateTaxonomyOptionRequest(short? OptionGroup, string? Code, string? Name);
 public sealed record CreateTaxonomyResponse(Guid Id);

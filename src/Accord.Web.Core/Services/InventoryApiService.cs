@@ -135,6 +135,9 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<bool>> UpdateComponentOptionAsync(Guid id, SaveComponentOptionRequest request) =>
         SendWithoutContentAsync($"api/v1/taxonomy/component-options/{id}", request);
 
+    public virtual Task<InventoryApiResponse<bool>> SetHostingRuleAsync(HostingTypeRuleResponse request, bool enabled) =>
+        SendWithoutContentAsync($"api/v1/taxonomy/hosting-rules/{enabled.ToString().ToLowerInvariant()}", request);
+
     public virtual Task<InventoryApiResponse<List<OutageResponse>>> GetOutagesAsync() =>
         SendAsync<List<OutageResponse>>(HttpMethod.Get, "api/v1/outages", null);
 

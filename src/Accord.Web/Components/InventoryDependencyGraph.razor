@@ -6,7 +6,8 @@
 
 <section aria-labelledby="inventory-graph-heading">
     <h3 id="inventory-graph-heading">Direct dependency graph</h3>
-    <p>Arrows point from upstream providers to downstream consumers. Select a node to open its inventory record.</p>
+    <p>Arrows point from upstream providers to downstream consumers. Approved hosting relationships appear as boundaries; additional hosts remain links. Select a node to open its inventory record.</p>
+    <p>Non-boundary node shapes: technology rectangle; application rounded rectangle; automated process hexagon; manual process diamond; business service ellipse; business capability octagon.</p>
     @if (_error is not null) { <p class="error" role="alert">@_error The dependency lists remain available.</p> }
     <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
 </section>
@@ -45,18 +46,19 @@
                 _graph = await _module.InvokeAsync<IJSObjectReference>("create", _canvas, _callback);
             }
             var revision = _revision;
-            var nodes = new Dictionary<Guid, string> { [Node.Id] = Node.Name };
+            var nodes = new Dictionary<Guid, (string Name, string Kind)> { [Node.Id] = (Node.Name, Node.NodeKind) };
             foreach (var edge in Dependencies)
             {
-                nodes[edge.ProviderNodeId] = edge.ProviderName;
-                nodes[edge.ConsumerNodeId] = edge.ConsumerName;
+                nodes[edge.ProviderNodeId] = (edge.ProviderName, edge.ProviderKind);
+                nodes[edge.ConsumerNodeId] = (edge.ConsumerName, edge.ConsumerKind);
             }
-            var visualNodes = nodes.Select(node => new VisualNode(node.Key.ToString(), node.Value)).ToArray();
+            var visualNodes = nodes.Select(node => new VisualNode(node.Key.ToString(), node.Value.Name, node.Value.Kind)).ToArray();
             var visualEdges = Dependencies.Select(edge => new VisualEdge(
                 edge.Id.ToString(), edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString(),
-                $"{(edge.RelationshipType == 2 || edge.Severity == 1 ? "Hard" : "Soft")}; {ApprovalLabel(edge.ApprovalStatus)}",
-                edge.ApprovalStatus != 1 || (edge.RelationshipType != 2 && edge.Severity == 2) ? "dashed" : "solid",
-                "none", "triangle")).ToArray();
+                $"{(edge.RelationshipType is null ? "Relationship" : edge.RelationshipType == 2 ? "Hosting" : edge.Severity == 1 ? "Hard" : "Soft")}; {ApprovalLabel(edge.ApprovalStatus)}",
+                edge.ApprovalStatus != 1 || edge.RelationshipType is null || (edge.RelationshipType != 2 && edge.Severity == 2) ? "dashed" : "solid",
+                "none", "triangle", edge.RelationshipType == 2 && edge.ApprovalStatus == 1 && edge.RequestDirection is not null,
+                edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString())).ToArray();
             await _graph.InvokeVoidAsync("update", visualNodes, visualEdges);
             await _graph.InvokeVoidAsync("select", Node.Id.ToString());
             if (revision == _revision) _dirty = false;
@@ -101,7 +103,7 @@
         if (_module is not null) await _module.DisposeAsync();
     }
 
-    private sealed record VisualNode(string Id, string Label);
+    private sealed record VisualNode(string Id, string Label, string Kind);
     private sealed record VisualEdge(string Id, string Source, string Target, string Label,
-        string LineStyle, string SourceArrow, string TargetArrow);
+        string LineStyle, string SourceArrow, string TargetArrow, bool HostingBoundary, string Host, string Hosted);
 }

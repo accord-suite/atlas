@@ -341,8 +341,6 @@ namespace Accord.Infrastructure.Inventory.Migrations
 
                     b.ToTable("dependency_edges", null, t =>
                         {
-                            t.HasCheckConstraint("ck_dependency_edges_active_relationship", "ended_at IS NOT NULL OR relationship_type = 1");
-
                             t.HasCheckConstraint("ck_dependency_edges_approval", "approval_status BETWEEN 0 AND 2");
 
                             t.HasCheckConstraint("ck_dependency_edges_direction", "request_direction BETWEEN 0 AND 3");
@@ -437,6 +435,23 @@ namespace Accord.Infrastructure.Inventory.Migrations
 
                             t.HasCheckConstraint("ck_dispatch_control_records_status", "processing_status BETWEEN 0 AND 3");
                         });
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.HostingTypeRule", b =>
+                {
+                    b.Property<Guid>("HostTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("host_type_id");
+
+                    b.Property<Guid>("HostedTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hosted_type_id");
+
+                    b.HasKey("HostTypeId", "HostedTypeId");
+
+                    b.HasIndex("HostedTypeId");
+
+                    b.ToTable("hosting_type_rules", (string)null);
                 });
 
             modelBuilder.Entity("Accord.Domain.Inventory.IntegrationProfile", b =>
@@ -1617,6 +1632,21 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.HasOne("Accord.Domain.Inventory.Node", null)
                         .WithMany()
                         .HasForeignKey("TargetNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.HostingTypeRule", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.ComponentOption", null)
+                        .WithMany()
+                        .HasForeignKey("HostTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.ComponentOption", null)
+                        .WithMany()
+                        .HasForeignKey("HostedTypeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

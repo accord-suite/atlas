@@ -84,7 +84,7 @@ public partial class DependencyMap
             {
                 var revision = _graphRevision;
                 var nodes = VisibleNodes.Select(node => new MapVisualNode(node.Id.ToString(),
-                    $"{node.Name}\n{AccordStatus.LabelForStatus(node.EffectiveStatus)}")).ToArray();
+                    $"{node.Name}\n{AccordStatus.LabelForStatus(node.EffectiveStatus)}", node.NodeKind)).ToArray();
                 var edges = VisibleEdges.Select(VisualEdge).ToArray();
                 await _graph.InvokeVoidAsync("update", nodes, edges);
                 if (revision == _graphRevision) _graphDirty = false;
@@ -286,7 +286,8 @@ public partial class DependencyMap
         };
 
     private static string RelationshipText(DependencyResponse edge) =>
-        $"Depends on; {(edge.RelationshipType == 2 || edge.Severity == 1 ? "Hard" : "Soft")}";
+        edge.RelationshipType is null ? "Not available at your access level" :
+        edge.RelationshipType == 2 ? "Hosting" : $"Depends on; {(edge.Severity == 1 ? "Hard" : "Soft")}";
 
     private static string ApprovalText(short approval) => approval switch
     {
@@ -315,8 +316,11 @@ public partial class DependencyMap
             ? $"{NetworkField(edge, edge.NetworkProtocol)}; {PortText(edge)}"
             : $"{RelationshipText(edge)}; {ApprovalText(edge.ApprovalStatus)}";
         return new(edge.Id.ToString(), source.ToString(), target.ToString(), label,
-            edge.ApprovalStatus != 1 || (_lens == "dependency" && edge.RelationshipType != 2 && edge.Severity == 2)
-                ? "dashed" : "solid", sourceArrow, targetArrow);
+            edge.ApprovalStatus != 1 || (_lens == "dependency" && (edge.RelationshipType is null ||
+                edge.RelationshipType != 2 && edge.Severity == 2))
+                ? "dashed" : "solid", sourceArrow, targetArrow,
+            edge.RelationshipType == 2 && edge.ApprovalStatus == 1 && edge.RequestDirection is not null,
+            edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString());
     }
 
     private async Task DisposeGraphAsync()
@@ -347,7 +351,7 @@ public partial class DependencyMap
         _cancellation.Dispose();
     }
 
-    private sealed record MapVisualNode(string Id, string Label);
+    private sealed record MapVisualNode(string Id, string Label, string Kind);
     private sealed record MapVisualEdge(string Id, string Source, string Target, string Label,
-        string LineStyle, string SourceArrow, string TargetArrow);
+        string LineStyle, string SourceArrow, string TargetArrow, bool HostingBoundary, string Host, string Hosted);
 }

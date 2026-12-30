@@ -459,6 +459,58 @@ async function verifyInventoryDependencySections(page) {
     } finally { await reader.close(); }
 }
 
+async function verifyHostingWorkflow(page) {
+    const origin = "http://127.0.0.1:5187";
+    const taxonomy = await (await page.context().request.get(`${origin}/api/v1/taxonomy`)).json();
+    const option = (group, name) => taxonomy.componentOptions.find(item => item.group === group && item.name === name).id;
+    const hostType = option("component_type", "Server");
+    const hostedType = option("component_type", "Database");
+    const management = option("management", "Managed");
+    const lifecycle = option("lifecycle", "Mature");
+    const createNode = async (name, type) => {
+        const response = await page.context().request.post(`${origin}/api/v1/nodes`, {
+            headers: { Origin: origin }, data: {
+                name, nodeKind: 2, orgUnitId: "10000000-0000-0000-0000-000000000001",
+                environment: 1, lifecycleStage: 1, criticalityTier: 2, ownerGroupId: null,
+                componentMetadata: { componentTypeId: type, managementId: management, lifecycleOptionId: lifecycle }
+            }
+        });
+        assert.equal(response.status(), 201, await response.text());
+        return (await response.json()).id;
+    };
+    const hostName = `Hosting server ${Date.now()}`, hostedName = `Hosted database ${Date.now()}`;
+    const host = await createNode(hostName, hostType), hosted = await createNode(hostedName, hostedType);
+    await page.goto(`${origin}/inventory/${hosted}`);
+    await page.getByRole("heading", { name: hostedName, exact: true }).waitFor();
+    await page.locator("#inventory-dependencies > summary").click();
+    await page.getByRole("button", { name: "Add upstream dependency" }).click();
+    await page.locator("#dependency-relationship").selectOption("2");
+    await page.locator("#upstream-provider").selectOption(host);
+    await page.getByRole("button", { name: "Add dependency", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "Dependency proposed for approval." }).waitFor();
+    if (!await page.locator("#inventory-dependencies").evaluate(element => element.open))
+        await page.locator("#inventory-dependencies > summary").click();
+    await page.getByText("Hosting, Proposed", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Approve dependency" }).click();
+    await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
+    await page.waitForFunction(({ host, hosted }) => {
+        const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
+        return graph?.getElementById(hosted).parent().id() === host;
+    }, { host, hosted });
+    await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), host);
+    await page.getByRole("heading", { name: hostName, exact: true }).waitFor();
+
+    await page.goto(`${origin}/administration/inventory`);
+    await page.getByRole("heading", { name: "Allowed hosting types" }).waitFor();
+    await page.locator("#hosting-host-type").selectOption(option("component_type", "Network"));
+    await page.locator("#hosting-hosted-type").selectOption(hostedType);
+    await page.getByRole("button", { name: "Add hosting rule" }).click();
+    await page.getByRole("status").filter({ hasText: "Hosting rule added." }).waitFor();
+    const rule = page.locator("li").filter({ hasText: "Network hosts Database" });
+    await rule.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("status").filter({ hasText: "Hosting rule removed." }).waitFor();
+}
+
 async function verifyDependencyTerminology(page) {
     const providerId = "40000000-0000-0000-0000-000000000001";
     const consumerId = "40000000-0000-0000-0000-000000000002";
@@ -484,19 +536,19 @@ async function verifyDependencyTerminology(page) {
     await page.getByRole("heading", { name: consumerName, exact: true }).waitFor();
     await page.waitForFunction(edgeId => {
         const edge = document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.getElementById(edgeId);
-        return edge?.data("label") === "Hard; Approved" && edge.data("lineStyle") === "solid";
+        return edge?.data("label") === "Hosting; Approved" && edge.data("lineStyle") === "solid";
     }, edges[1].id);
     await page.locator("#inventory-dependencies > summary").click();
     assert.equal(await page.locator("#upstream-provider").count(), 0);
     await page.getByRole("button", { name: "Add upstream dependency" }).click();
     assert.equal(await page.locator('label[for="upstream-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="dependency-severity"]').innerText(), "Dependency strength");
-    assert.equal(await page.locator("#dependency-relationship").count(), 0);
+    assert.equal(await page.locator("#dependency-relationship").inputValue(), "1");
     assert.equal(await page.getByRole("region", { name: "Upstream providers" }).getByRole("link", { name: providerName }).count(), 2);
     await page.getByRole("button", { name: "Edit dependency" }).first().click();
     assert.equal(await page.locator('label[for="edit-dependency-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="edit-dependency-severity"]').innerText(), "Dependency strength");
-    assert.equal(await page.locator("#edit-dependency-relationship").count(), 0);
+    assert.equal(await page.locator("#edit-dependency-relationship").inputValue(), "1");
     await page.goto("http://127.0.0.1:5187/inventory/new");
     await page.getByRole("heading", { name: "Quick register" }).waitFor();
     await page.getByText("Optional dependency", { exact: true }).click();
@@ -517,7 +569,8 @@ async function verifyDependencyTerminology(page) {
     await page.goto("http://127.0.0.1:5187/operations");
     await page.locator("#graph-service").selectOption(consumerId);
     await page.getByText("A downstream consumer relies on an upstream provider.", { exact: false }).waitFor();
-    assert.equal(await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).count(), 2);
+    assert.equal(await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).count(), 1);
+    assert.equal(await page.locator("#graph").getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).count(), 1);
     await page.unroute(`**/api/v1/nodes/${consumerId}/dependencies`);
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
@@ -1779,6 +1832,11 @@ async function main() {
         if (process.env.ACCORD_DEPENDENCY_TERMS_ONLY === "1") {
             await verifyDependencyTerminology(page);
             console.log("Dependency terminology browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_HOSTING_UI_ONLY === "1") {
+            await verifyHostingWorkflow(page);
+            console.log("Hosting workflow browser checks passed.");
             return;
         }
         if (process.env.ACCORD_INVENTORY_DEPENDENCIES_ONLY === "1") {
