@@ -141,12 +141,13 @@ checks. Task 5 connects the missed-affected-system workflow to it. Do not copy
 third-party taxonomy content without confirming its redistribution rights.
 
 **Implemented:** Core inventory workflows, profiles, sanitized vendor selection,
-custom presets, framework tagging, label overrides, and read-only custom-field
-display are implemented. Optional test fixtures provide fictional preset and
+custom presets, framework tagging, label overrides, and custom-field display
+and editing are implemented. Optional test fixtures provide fictional preset and
 framework-tag examples, not official COBIT or CAUDIT data. Presets are selected
 from a dropdown; active framework tags are currently selected using checkboxes.
 Production defaults are outside task 3 and are tracked in the analysis list.
-Custom-field editing and administration belong to task 10. Manual accessibility
+Custom-field administration has also been implemented as part of task 10's
+scope; the remaining task 10 release gates are still open. Manual accessibility
 verification is tracked as a separate release gate. Automated
 checks cover axe A/AA rules on inventory, conflict, and Reference views, and
 keyboard access to the narrow-screen results grid; they do not establish WCAG
@@ -605,6 +606,18 @@ secrets handling, observability, backup, restore, and operator documentation.
 Inventory readiness must check its own database and schema, not just the demo;
 add checks as production-facing components are introduced rather than relying
 on the demo readiness check until release.
+
+**Additional editor progress:** System administrators can manage users and
+external subject mappings, org-unit hierarchies, group placement and external
+keys, custom-field definitions, and existing taxonomy preset and option details.
+Component owners can manage group grants, and writers can edit typed custom-field
+values. Group moves preserve memberships and grants; deletion is blocked while
+references remain. Required custom fields are enforced when custom values are
+saved, not during component registration or CSV import. The solution build,
+focused browser/API checks for permissions, conflicts, and preservation rules,
+and the full inventory browser workflow passed.
+Identity mappings do not provide authentication or synchronization; task 9
+and all release verification remain open.
 
 **Depends on:** 1-9 for the proposed initial release. **Exit:** Run an
 end-to-end release exercise with production authentication, least-privilege
