@@ -61,13 +61,6 @@ public class InventoryTaxonomyService(
         else
         {
             if (rule is null) return new(InventoryResultCode.NotFound);
-            if (await (from edge in db.DependencyEdges
-                       join host in db.Nodes on edge.SourceNodeId equals host.Id
-                       join hosted in db.Nodes on edge.TargetNodeId equals hosted.Id
-                       where edge.EndedAt == null && edge.RelationshipType == DependencyRelationshipType.HostedOn &&
-                           host.ComponentTypeId == request.HostTypeId && hosted.ComponentTypeId == request.HostedTypeId
-                       select edge.Id).AnyAsync(cancellationToken))
-                return new(InventoryResultCode.Conflict, "Remove existing hosting relationships before removing this rule.");
             db.HostingTypeRules.Remove(rule);
         }
         await audit.RecordAsync(principal, request.HostTypeId, enabled ? "hosting-rule.create" : "hosting-rule.remove",

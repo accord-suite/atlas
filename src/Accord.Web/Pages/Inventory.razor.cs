@@ -31,6 +31,7 @@ public partial class Inventory
     private readonly HashSet<Guid> _businessOwners = [];
     private readonly HashSet<Guid> _selectedTags = [];
     private readonly HashSet<string> _dirtySections = [];
+    private readonly HashSet<Guid> _selectedHostingCandidates = [];
     private readonly Dictionary<string, string> _customValues = [];
     private List<NodeReferenceResponse> _nodes = [];
     private List<InventoryListItemResponse> _inventory = [];
@@ -39,6 +40,8 @@ public partial class Inventory
     private List<InventoryUserOption> _ownerOptions = [];
     private List<NodeGroupAccessOption> _groupAccessOptions = [];
     private List<VendorOption> _vendors = [];
+    private List<HostingDefaultCandidate> _hostingCandidates = [];
+    private bool _hostingCandidatesLoaded;
     private DependencyResponse? _editingDependency;
     private InventoryOptionsResponse? _options;
     private TaxonomyResponse? _taxonomy;
@@ -77,6 +80,7 @@ public partial class Inventory
     private short _dependencySeverity = 1, _dependencyRelationship = 1, _manualStatus;
     private short _downstreamSeverity = 1, _downstreamRelationship = 1;
     private short _editDependencySeverity, _editDependencyRelationship, _editDependencyDirection;
+    private int _newSuggestionVersion, _upstreamSuggestionVersion, _downstreamSuggestionVersion;
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
     private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove;
@@ -218,11 +222,50 @@ public partial class Inventory
         var taxonomy = await Api.GetTaxonomyAsync();
         if (!Check(taxonomy)) return;
         _taxonomy = taxonomy.Value;
+        _hostingCandidatesLoaded = false;
+        _hostingCandidates.Clear();
+        _selectedHostingCandidates.Clear();
         _message = enabled ? "Hosting rule added." : "Hosting rule removed.";
     }
 
     private string ComponentTypeName(Guid id) =>
         ComponentOptions("component_type", true).FirstOrDefault(option => option.Id == id)?.Name ?? "Unknown type";
+
+    private Task LoadHostingCandidatesAsync() => RunAsync(async () =>
+    {
+        var response = await Api.GetHostingDefaultCandidatesAsync();
+        if (!Check(response) || response.Value is null) return;
+        _hostingCandidates = response.Value;
+        _selectedHostingCandidates.Clear();
+        _hostingCandidatesLoaded = true;
+    });
+
+    private void SelectAllHostingCandidates()
+    {
+        foreach (var candidate in _hostingCandidates) _selectedHostingCandidates.Add(candidate.Id);
+    }
+
+    private void SelectHostingCandidate(Guid id, ChangeEventArgs args)
+    {
+        if (args.Value is true) _selectedHostingCandidates.Add(id);
+        else _selectedHostingCandidates.Remove(id);
+    }
+
+    private async Task ApplyHostingDefaultsAsync()
+    {
+        if (_busy || _selectedHostingCandidates.Count == 0 ||
+            !await ConfirmAsync($"Convert {_selectedHostingCandidates.Count} selected approved dependencies to hosting?")) return;
+        await RunAsync(async () =>
+        {
+            var selected = _hostingCandidates.Where(item => _selectedHostingCandidates.Contains(item.Id))
+                .Select(item => new HostingDefaultSelection(item.Id, item.RowVersion)).ToArray();
+            if (!Check(await Api.ApplyHostingDefaultsAsync(new(selected)))) return;
+            _hostingCandidatesLoaded = false;
+            _hostingCandidates.Clear();
+            _selectedHostingCandidates.Clear();
+            _message = $"Converted {selected.Length} dependencies to hosting.";
+        });
+    }
 
     private async Task ConfirmNavigationAsync(LocationChangingContext context)
     {
@@ -283,7 +326,7 @@ public partial class Inventory
             if (NodeId is null && UpstreamNodeId is not null)
             {
                 _newUpstreamProvider = Guid.TryParse(UpstreamNodeId, out var upstreamId) &&
-                    UpstreamOptions(_newKind, null).Any(node => node.Id == upstreamId) ? upstreamId : null;
+                    UpstreamOptions(_newKind, null, true).Any(node => node.Id == upstreamId) ? upstreamId : null;
                 _upstreamContextUnavailable = _newUpstreamProvider is null;
             }
             else
@@ -422,16 +465,46 @@ public partial class Inventory
             LayerForKind(Kinds.Single(choice => choice.Value == consumerKind).Key)));
     private IEnumerable<NodeReferenceResponse> DownstreamOptions(string providerKind, Guid providerId, bool hosting = false) =>
         _nodes.Where(node => node.Id != providerId && (hosting || LayerForKind(node.NodeKind) >= LayerForKind(providerKind)));
-    private void ValidateDependencySelections()
+    private void CancelNewSuggestion() => _newSuggestionVersion++;
+    private void CancelUpstreamSuggestion() => _upstreamSuggestionVersion++;
+    private void CancelDownstreamSuggestion() => _downstreamSuggestionVersion++;
+
+    private async Task<short?> SuggestedRelationshipAsync(Guid? otherId, Guid? selectedType, bool otherIsHost)
     {
-        if (_node?.Details is not { } detail) return;
-        var kind = ValueFor(Kinds, detail.NodeKind);
-        if (_selectedProvider is Guid provider && !UpstreamOptions(kind, detail.Id, _dependencyRelationship == 2).Any(node => node.Id == provider))
-            _selectedProvider = null;
-        if (_editDependencyProvider is Guid edited && !UpstreamOptions(kind, detail.Id, _editDependencyRelationship == 2).Any(node => node.Id == edited))
-            _editDependencyProvider = null;
-        if (_selectedConsumer is Guid consumer && !DownstreamOptions(detail.NodeKind, detail.Id, _downstreamRelationship == 2).Any(node => node.Id == consumer))
-            _selectedConsumer = null;
+        if (otherId is not Guid id || selectedType is not Guid type) return 1;
+        try
+        {
+            var response = await Api.GetAsync(id);
+            if (!Check(response)) return null;
+            var otherType = response.Value?.Details?.ComponentMetadata?.ComponentTypeId;
+            return _taxonomy?.HostingTypeRules.Any(rule =>
+                rule.HostTypeId == (otherIsHost ? otherType : type) &&
+                rule.HostedTypeId == (otherIsHost ? type : otherType)) == true ? (short)2 : (short)1;
+        }
+        catch (HttpRequestException) { _error = "Unable to connect to the inventory server."; return null; }
+        catch (JsonException) { _error = "The inventory server returned an unexpected response."; return null; }
+    }
+
+    private async Task SuggestNewHostingAsync()
+    {
+        _upstreamContextUnavailable = false;
+        var version = ++_newSuggestionVersion;
+        var suggestion = await SuggestedRelationshipAsync(_newUpstreamProvider, _newComponentType, true);
+        if (version == _newSuggestionVersion && suggestion is short value) _newUpstreamRelationship = value;
+    }
+
+    private async Task SuggestUpstreamHostingAsync()
+    {
+        var version = ++_upstreamSuggestionVersion;
+        var suggestion = await SuggestedRelationshipAsync(_selectedProvider, _node?.Details?.ComponentMetadata?.ComponentTypeId, true);
+        if (version == _upstreamSuggestionVersion && suggestion is short value) _dependencyRelationship = value;
+    }
+
+    private async Task SuggestDownstreamHostingAsync()
+    {
+        var version = ++_downstreamSuggestionVersion;
+        var suggestion = await SuggestedRelationshipAsync(_selectedConsumer, _node?.Details?.ComponentMetadata?.ComponentTypeId, false);
+        if (version == _downstreamSuggestionVersion && suggestion is short value) _downstreamRelationship = value;
     }
     private static string ApprovalLabel(short status) => status switch
     {
@@ -642,10 +715,9 @@ public partial class Inventory
     }, "create");
 
     private void ClearNewGroup() => _newGroup = null;
-    private void ClearProviderWarning() => _upstreamContextUnavailable = false;
     private void ValidateNewProvider()
     {
-        if (_newUpstreamProvider is Guid id && !UpstreamOptions(_newKind, null).Any(node => node.Id == id))
+        if (_newUpstreamProvider is Guid id && !UpstreamOptions(_newKind, null, true).Any(node => node.Id == id))
         {
             _newUpstreamProvider = null;
             _upstreamContextUnavailable = true;
@@ -714,8 +786,8 @@ public partial class Inventory
         var section = upstream ? "dependency-create" : "downstream-create";
         if (_dirtySections.Contains(section) && !await ConfirmAsync("Discard the unsaved dependency changes?")) return;
         _dirtySections.Remove(section);
-        if (upstream) { _addingUpstream = false; _selectedProvider = null; }
-        else { _addingDownstream = false; _selectedConsumer = null; }
+        if (upstream) { CancelUpstreamSuggestion(); _addingUpstream = false; _selectedProvider = null; _dependencyRelationship = 1; }
+        else { CancelDownstreamSuggestion(); _addingDownstream = false; _selectedConsumer = null; _downstreamRelationship = 1; }
     }
 
     private async Task BeginEditDependency(DependencyResponse dependency)

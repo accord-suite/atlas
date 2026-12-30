@@ -181,6 +181,28 @@ async function main() {
         assert.equal(await page.evaluate(id => window.testMapGraph.getElementById(id).style("shape"), nodes[2].id), "ellipse");
         await page.evaluate(id => window.testMapGraph.getElementById(id).emit("tap"), nodes[1].id);
         await page.getByRole("heading", { name: "Selected node: Readable consumer" }).waitFor();
+        await page.unroute("**/api/v1/nodes/dependency-map");
+        const nestedNodes = ["Cloud", "Network", "Server", "IIS", "Web application"].map((name, index) => ({
+            id: `90000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+            name, nodeKind: "TechComponent", effectiveStatus: "Healthy"
+        }));
+        const nestedEdges = [[1, 2], [2, 3], [3, 4], [0, 4]].map(([host, hosted], index) => ({
+            id: `91000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+            providerNodeId: nestedNodes[host].id, providerName: nestedNodes[host].name, providerKind: "TechComponent",
+            consumerNodeId: nestedNodes[hosted].id, consumerName: nestedNodes[hosted].name, consumerKind: "TechComponent",
+            severity: 1, approvalStatus: 1, relationshipType: 2, requestDirection: 0
+        }));
+        await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
+            status: 200, json: { nodes: nestedNodes, edges: nestedEdges, isPartial: false }
+        }));
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.waitForFunction(ids => {
+            const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
+            return graph?.getElementById(ids[2]).parent().id() === ids[1] &&
+                graph.getElementById(ids[3]).parent().id() === ids[2] &&
+                graph.getElementById(ids[4]).parent().id() === ids[3];
+        }, nestedNodes.map(node => node.id));
+        assert.equal(await page.evaluate(id => window.testMapGraph.getElementById(id).hasClass("boundary"), nestedEdges[3].id), false);
         if (process.env.ACCORD_HOSTING_ONLY === "1") return;
         await page.unroute("**/api/v1/nodes/dependency-map");
         const largeNodes = Array.from({ length: 151 }, (_, index) => ({

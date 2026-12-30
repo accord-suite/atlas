@@ -479,21 +479,6 @@ public class InventoryNodeService(
             return new(InventoryResultCode.Invalid, "Links must be valid HTTPS URLs of at most 300 characters.");
         var metadataError = await ValidateMetadataAsync(request.ComponentMetadata, request.LifecycleStage.Value, node, cancellationToken);
         if (metadataError is not null) return new(InventoryResultCode.Invalid, metadataError);
-        if (request.ComponentMetadata is { } updatedMetadata && updatedMetadata.ComponentTypeId != node.ComponentTypeId)
-        {
-            var hostingPairs = await (from edge in db.DependencyEdges
-                                      join host in db.Nodes on edge.SourceNodeId equals host.Id
-                                      join hosted in db.Nodes on edge.TargetNodeId equals hosted.Id
-                                      where edge.EndedAt == null && edge.RelationshipType == DependencyRelationshipType.HostedOn &&
-                                          (host.Id == id || hosted.Id == id)
-                                      select new { host.Id, HostType = host.ComponentTypeId, HostedId = hosted.Id, HostedType = hosted.ComponentTypeId })
-                .ToListAsync(cancellationToken);
-            var rules = await db.HostingTypeRules.AsNoTracking().ToListAsync(cancellationToken);
-            if (hostingPairs.Any(pair => !rules.Any(rule =>
-                    rule.HostTypeId == (pair.Id == id ? updatedMetadata.ComponentTypeId : pair.HostType) &&
-                    rule.HostedTypeId == (pair.HostedId == id ? updatedMetadata.ComponentTypeId : pair.HostedType))))
-                return new(InventoryResultCode.Conflict, "The component type is incompatible with an existing hosting relationship.");
-        }
         if (await NameInUseAsync(name, id, cancellationToken))
             return new(InventoryResultCode.Conflict, "A component with this name already exists.");
         var wasPublic = IsPublicProductionNode(node.VisibilityTier, node.Environment, node.LifecycleStage, node.PublicDisplayName);

@@ -484,8 +484,11 @@ async function verifyHostingWorkflow(page) {
     await page.getByRole("heading", { name: hostedName, exact: true }).waitFor();
     await page.locator("#inventory-dependencies > summary").click();
     await page.getByRole("button", { name: "Add upstream dependency" }).click();
-    await page.locator("#dependency-relationship").selectOption("2");
     await page.locator("#upstream-provider").selectOption(host);
+    await page.waitForFunction(() => document.querySelector("#dependency-relationship")?.value === "2");
+    await page.locator("#dependency-relationship").selectOption("1");
+    assert.equal(await page.locator("#dependency-relationship").inputValue(), "1");
+    await page.locator("#dependency-relationship").selectOption("2");
     await page.getByRole("button", { name: "Add dependency", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "Dependency proposed for approval." }).waitFor();
     if (!await page.locator("#inventory-dependencies").evaluate(element => element.open))
@@ -500,8 +503,24 @@ async function verifyHostingWorkflow(page) {
     await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), host);
     await page.getByRole("heading", { name: hostName, exact: true }).waitFor();
 
+    const existingName = `Existing database ${Date.now()}`;
+    const existing = await createNode(existingName, hostedType);
+    const post = (path, data) => page.context().request.post(`${origin}${path}`, { headers: { Origin: origin }, data });
+    const ordinary = await post(`/api/v1/nodes/${existing}/dependencies`, { providerNodeId: host });
+    assert.equal(ordinary.status(), 201, await ordinary.text());
+    const ordinaryId = (await ordinary.json()).id;
+    const approved = await post(`/api/v1/nodes/${existing}/dependencies/${ordinaryId}/approval`, { approvalStatus: 1 });
+    assert.equal(approved.status(), 204, await approved.text());
     await page.goto(`${origin}/administration/inventory`);
-    await page.getByRole("heading", { name: "Allowed hosting types" }).waitFor();
+    await page.getByRole("heading", { name: "Default hosting types" }).waitFor();
+    await page.getByRole("button", { name: "Review matching dependencies" }).click();
+    await page.getByLabel(`${hostName} hosts ${existingName}`).check();
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Apply to selected dependencies" }).click();
+    await page.getByRole("status").filter({ hasText: "Converted 1 dependencies to hosting." }).waitFor();
+    const converted = await (await page.context().request.get(`${origin}/api/v1/nodes/${existing}/dependencies`)).json();
+    assert.equal(converted[0].relationshipType, 2);
+    assert.equal(converted[0].approvalStatus, 1);
     await page.locator("#hosting-host-type").selectOption(option("component_type", "Network"));
     await page.locator("#hosting-hosted-type").selectOption(hostedType);
     await page.getByRole("button", { name: "Add hosting rule" }).click();
@@ -555,7 +574,7 @@ async function verifyDependencyTerminology(page) {
     assert.equal(await page.locator('label[for="new-upstream"]').innerText(), "Upstream provider (optional)");
     await page.locator("#new-upstream").selectOption(providerId);
     assert.equal(await page.locator('label[for="new-upstream-severity"]').innerText(), "Dependency strength");
-    assert.equal(await page.locator("#new-upstream-relationship").count(), 0);
+    assert.equal(await page.locator("#new-upstream-relationship").inputValue(), "1");
     const accessibility = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
@@ -1117,6 +1136,58 @@ async function verifyImportWizard(page) {
         const core = await (await page.context().request.get(`${origin}/api/v1/nodes/${coreId}`)).json();
         assert.equal(core.componentMetadata.technicalContact, "network-ops@campus.edu");
         assert.equal(core.documentationUrl, "https://wiki.campus.edu/net/core");
+    }
+
+    const network = `Import network ${stamp}`, server = `Import server ${stamp}`,
+        iis = `Import IIS ${stamp}`, database = `Import database ${stamp}`,
+        app = `Import hosted application ${stamp}`;
+    const typedRow = (name, type, dependencies = "") =>
+        row(name, "Technology component", "Production", dependencies)
+            .replace("Technology component,Web Application", `Technology component,${type}`);
+    const hostingCsv = header + [
+        typedRow(network, "Network"),
+        typedRow(server, "Server", network),
+        typedRow(iis, "Web Server (IIS)", server),
+        typedRow(database, "Database"),
+        row(app, "User application", "Production", `${iis},${database}`)
+    ].join("\r\n");
+    const hostingValidation = await (await post("/api/v1/nodes/import/validate", { csv: hostingCsv })).json();
+    assert.equal(hostingValidation.canImport, true, JSON.stringify(hostingValidation.rows));
+    const hostingImport = await (await post("/api/v1/nodes/import", { csv: hostingCsv })).json();
+    assert.equal(hostingImport.imported, true, JSON.stringify(hostingImport.rows));
+    const hostingId = name => hostingImport.rows.find(item => item.name === name).id;
+    for (const [consumer, provider] of [[server, network], [iis, server], [app, iis]]) {
+        const relationships = await (await page.context().request.get(`${origin}/api/v1/nodes/${hostingId(consumer)}/dependencies`)).json();
+        const edge = relationships.find(item => item.providerNodeId === hostingId(provider));
+        assert.equal(edge.relationshipType, 2, `${provider} should host ${consumer}`);
+        assert.equal(edge.approvalStatus, 1);
+    }
+    const applicationEdges = await (await page.context().request.get(`${origin}/api/v1/nodes/${hostingId(app)}/dependencies`)).json();
+    assert.equal(applicationEdges.find(item => item.providerNodeId === hostingId(database)).relationshipType, 1);
+
+    if (process.env.ACCORD_HOSTING_IMPORT) {
+        const csv = await require("node:fs/promises").readFile(process.env.ACCORD_HOSTING_IMPORT, "utf8");
+        const validation = await (await post("/api/v1/nodes/import/validate", { csv })).json();
+        assert.equal(validation.canImport, true, JSON.stringify(validation.rows.filter(item => item.errors.length)));
+        const result = await (await post("/api/v1/nodes/import", { csv, confirmedOrgUnits: validation.newOrgUnits })).json();
+        assert.equal(result.imported, true, JSON.stringify(result.rows.filter(item => item.errors.length)));
+        const ids = new Set(result.rows.map(item => item.id));
+        const map = await (await page.context().request.get(`${origin}/api/v1/nodes/dependency-map`)).json();
+        const hosting = map.edges.filter(edge => ids.has(edge.providerNodeId) && ids.has(edge.consumerNodeId) &&
+            edge.relationshipType === 2 && edge.approvalStatus === 1);
+        const children = new Map();
+        for (const edge of hosting) {
+            if (!children.has(edge.providerNodeId)) children.set(edge.providerNodeId, []);
+            children.get(edge.providerNodeId).push(edge.consumerNodeId);
+        }
+        const hasChain = (id, depth, seen = new Set()) =>
+            depth === 0 || !seen.has(id) && (children.get(id) ?? []).some(next => hasChain(next, depth - 1, new Set([...seen, id])));
+        assert.ok([...children.keys()].some(id => hasChain(id, 3)), "import should create a four-level hosting chain");
+        await page.goto(`${origin}/dependencies`);
+        await page.waitForFunction(() => {
+            const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
+            return graph && graph.nodes().some(node => node.parents().length >= 3);
+        }, null, { timeout: 60000 });
     }
 
     const concurrentName = `Concurrent import ${stamp}`;

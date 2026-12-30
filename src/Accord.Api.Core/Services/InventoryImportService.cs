@@ -80,14 +80,20 @@ public class InventoryImportService(
         var dependencyKeys = await NormalizeNamesAsync(dependencyNames, cancellationToken);
         var normalized = dependencyNames.Select((name, index) => (name, Key: dependencyKeys[index]))
             .ToDictionary(item => item.name, item => item.Key, StringComparer.Ordinal);
-        var ids = await db.Nodes.AsNoTracking().Where(node => dependencyKeys.Contains(node.Name.Trim().ToLower()))
-            .Select(node => new { Key = node.Name.Trim().ToLower(), node.Id })
-            .ToDictionaryAsync(node => node.Key, node => node.Id, cancellationToken);
+        var providers = await db.Nodes.AsNoTracking().Where(node => dependencyKeys.Contains(node.Name.Trim().ToLower()))
+            .Select(node => new { Key = node.Name.Trim().ToLower(), node.Id, node.ComponentTypeId })
+            .ToDictionaryAsync(node => node.Key, cancellationToken);
+        var hostingDefaults = await HostingDefaultsAsync(cancellationToken);
         foreach (var row in validation.Rows)
         {
             foreach (var name in row.Dependencies ?? [])
             {
-                var result = await graph.CreateForImportAsync(principal, created[row.Name], new(ids[normalized[name]]), cancellationToken);
+                var provider = providers[normalized[name]];
+                var relationship = IsHostingDefault(hostingDefaults, provider.ComponentTypeId,
+                    row.Request!.ComponentMetadata?.ComponentTypeId)
+                    ? DependencyRelationshipType.HostedOn : DependencyRelationshipType.DependsOn;
+                var result = await graph.CreateForImportAsync(principal, created[row.Name],
+                    new(provider.Id, RelationshipType: (short)relationship), cancellationToken);
                 if (result.Code != InventoryResultCode.Success)
                 {
                     row.Errors.Add($"Dependency '{name}': {result.Error ?? "Could not be created. Validate the file again."}");
@@ -282,9 +288,9 @@ public class InventoryImportService(
         foreach (var row in namedRows) fileNodes.TryAdd(normalized[row.Name], row);
         var normalizedDependencies = dependencyNames.Select(name => normalized[name]).Distinct(StringComparer.Ordinal).ToArray();
         var existingNodes = await db.Nodes.AsNoTracking().Where(node => normalizedDependencies.Contains(node.Name.Trim().ToLower()))
-            .Select(node => new { Key = node.Name.Trim().ToLower(), node.ArchitectureLayer }).ToListAsync(cancellationToken);
-        var existingByName = new Dictionary<string, ArchitectureLayer>(StringComparer.Ordinal);
-        foreach (var node in existingNodes) existingByName.TryAdd(node.Key, node.ArchitectureLayer);
+            .Select(node => new { Key = node.Name.Trim().ToLower(), node.ArchitectureLayer, node.ComponentTypeId }).ToListAsync(cancellationToken);
+        var existingByName = existingNodes.ToDictionary(node => node.Key, StringComparer.Ordinal);
+        var hostingDefaults = await HostingDefaultsAsync(cancellationToken);
         foreach (var row in rows.Where(row => row.Request is not null))
         {
             var consumerLayer = InventoryNodeService.LayerFor((NodeKind)row.Request!.NodeKind);
@@ -299,12 +305,15 @@ public class InventoryImportService(
                 if (fileNodes.TryGetValue(key, out var provider))
                 {
                     if (provider.Request is null) { row.Errors.Add($"Dependency '{dependency}' is not a valid component row."); continue; }
-                    if (InventoryNodeService.LayerFor((NodeKind)provider.Request.NodeKind) > consumerLayer)
+                    if (!IsHostingDefault(hostingDefaults, provider.Request.ComponentMetadata?.ComponentTypeId,
+                            row.Request.ComponentMetadata?.ComponentTypeId) &&
+                        InventoryNodeService.LayerFor((NodeKind)provider.Request.NodeKind) > consumerLayer)
                         row.Errors.Add($"Dependency '{dependency}' is in a higher architecture layer.");
                 }
                 else if (existingByName.TryGetValue(key, out var existing))
                 {
-                    if (existing > consumerLayer)
+                    if (!IsHostingDefault(hostingDefaults, existing.ComponentTypeId, row.Request.ComponentMetadata?.ComponentTypeId) &&
+                        existing.ArchitectureLayer > consumerLayer)
                         row.Errors.Add($"Dependency '{dependency}' is in a higher architecture layer.");
                 }
                 else row.Errors.Add($"Dependency '{dependency}' does not match a component in the file or inventory.");
@@ -324,6 +333,13 @@ public class InventoryImportService(
         }
         return new(rows, newOrgs.Values.OrderBy(org => org.Name, StringComparer.Ordinal).ToList());
     }
+
+    private async Task<HashSet<(Guid Host, Guid Hosted)>> HostingDefaultsAsync(CancellationToken cancellationToken) =>
+        (await db.HostingTypeRules.AsNoTracking().ToListAsync(cancellationToken))
+            .Select(rule => (rule.HostTypeId, rule.HostedTypeId)).ToHashSet();
+
+    private static bool IsHostingDefault(HashSet<(Guid Host, Guid Hosted)> defaults, Guid? host, Guid? hosted) =>
+        host is Guid hostId && hosted is Guid hostedId && defaults.Contains((hostId, hostedId));
 
     private Task<string[]> NormalizeNamesAsync(string[] names, CancellationToken cancellationToken) =>
         db.Database.SqlQuery<string>($"""

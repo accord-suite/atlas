@@ -38,21 +38,30 @@ modified. EF may commit earlier migrations before a later one fails; inspect
 the database and logs before retrying or restoring.
 
 The hosting migration preserves existing nodes and dependencies. It seeds
-allowed hosting type pairs by matching the built-in component type names. If a
+default hosting type pairs by matching the built-in component type names. If a
 built-in type was renamed, its pairs are not guessed; review and add the
-appropriate rules under Administration > Inventory > Allowed hosting types.
-The defaults permit Network to host Server; Server to host IIS, Apache, SFTP
+appropriate defaults under Administration > Inventory > Default hosting types.
+The defaults identify Network hosting Server; Server hosting IIS, Apache, SFTP
 Server, Database, File Share, Background System and ETL - Automated; IIS and
-Apache to host Web Application and Web API; and SaaS Cloud Host to host Server,
+Apache hosting Web Application and Web API; and SaaS Cloud Host hosting Server,
 Web Application, Web API, Database and File Share.
 
-Rules permit, but do not create, hosting relationships. Users with Write access
-to the hosted component and Read access to the host can propose one; it
-requires approval before it propagates status or appears as a graph boundary.
-Hosting propagates the full upstream status regardless of dependency strength.
-The map uses one deterministic visible host as a boundary and shows additional
-hosts as links. Rule removal and component type changes are blocked when they
-would invalidate existing active hosting relationships.
+Matching imported dependencies are created as approved hosting relationships;
+nonmatching dependencies remain ordinary dependencies. Selecting endpoints in
+the editor suggests hosting for matching types, but any component type may
+host another and the user may override the suggestion. Users need Write access
+to the hosted component and Read access to the host; manually proposed hosting
+requires approval. Hosting propagates the full upstream status regardless of
+dependency strength. The map uses the deepest visible approved host as the
+boundary, breaking ties deterministically; additional hosts remain links.
+
+Existing relationships are not changed automatically. An administrator may
+review and explicitly select matching approved hard dependencies under Default
+hosting types, then apply the defaults. This retains approval and equivalent
+full status propagation, leaves unselected relationships untouched, and
+rejects stale selections. Soft and unapproved dependencies require individual
+editing and approval. Changing or removing a default does not invalidate
+existing hosting relationships.
 
 **Impersonation is not authentication.** Anyone with local access can select
 SystemAdmin. Use this application and update page only in an isolated

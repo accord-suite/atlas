@@ -103,6 +103,9 @@ public sealed record CustomFieldResponse(short TargetNodeKind, string Key, strin
 public sealed record ComponentOptionResponse(Guid Id, string Group, string Name, short? Behavior, int SortOrder, bool IsActive);
 public sealed record SaveComponentOptionRequest(string? Group, string? Name, short? Behavior, int SortOrder, bool IsActive);
 public sealed record HostingTypeRuleResponse(Guid HostTypeId, Guid HostedTypeId);
+public sealed record HostingDefaultCandidate(Guid Id, uint RowVersion, string HostName, string HostedName);
+public sealed record HostingDefaultSelection(Guid Id, uint RowVersion);
+public sealed record ApplyHostingDefaultsRequest(IReadOnlyList<HostingDefaultSelection>? Relationships);
 public sealed record TaxonomyResponse(IReadOnlyList<TaxonomyPresetResponse> Presets, IReadOnlyList<TaxonomyOptionResponse> Options,
     IReadOnlyList<UiLabelResponse> Labels, IReadOnlyList<CustomFieldResponse> CustomFields,
     IReadOnlyList<ComponentOptionResponse> ComponentOptions, IReadOnlyList<HostingTypeRuleResponse> HostingTypeRules);

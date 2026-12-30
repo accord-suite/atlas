@@ -15,6 +15,58 @@ public class InventoryGraphService(
     public const int MapPageNodeLimit = 150;
     public const int MapPageEdgeLimit = 75;
 
+    private IQueryable<HostingDefaultCandidate> HostingDefaultCandidates(Guid[]? selectedIds = null) =>
+        from edge in db.DependencyEdges.AsNoTracking()
+        join host in db.Nodes.AsNoTracking() on edge.SourceNodeId equals host.Id
+        join hosted in db.Nodes.AsNoTracking() on edge.TargetNodeId equals hosted.Id
+        join rule in db.HostingTypeRules.AsNoTracking()
+            on new { Host = host.ComponentTypeId, Hosted = hosted.ComponentTypeId }
+            equals new { Host = (Guid?)rule.HostTypeId, Hosted = (Guid?)rule.HostedTypeId }
+        where (selectedIds == null || selectedIds.Contains(edge.Id)) &&
+            edge.EndedAt == null && edge.RelationshipType == DependencyRelationshipType.DependsOn &&
+            edge.Severity == DependencySeverity.Hard && edge.ApprovalStatus == DependencyApprovalStatus.Approved &&
+            !db.DependencyEdges.Any(other => other.EndedAt == null &&
+                other.SourceNodeId == edge.SourceNodeId && other.TargetNodeId == edge.TargetNodeId &&
+                other.RelationshipType == DependencyRelationshipType.HostedOn)
+        orderby host.Name, hosted.Name, edge.Id
+        select new HostingDefaultCandidate(edge.Id, edge.RowVersion, host.Name, hosted.Name);
+
+    public virtual async Task<IReadOnlyList<HostingDefaultCandidate>?> ListHostingDefaultCandidatesAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
+        if (!await authorization.IsSystemAdminAsync(principal, cancellationToken)) return null;
+        return await HostingDefaultCandidates().ToListAsync(cancellationToken);
+    }
+
+    public virtual async Task<InventoryResult> ApplyHostingDefaultsAsync(
+        ClaimsPrincipal principal, ApplyHostingDefaultsRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Relationships is not { Count: > 0 } selections ||
+            selections.Any(selection => selection is null || selection.Id == Guid.Empty) ||
+            selections.Select(selection => selection.Id).Distinct().Count() != selections.Count)
+            return new(InventoryResultCode.Invalid, "Select distinct relationships to convert.");
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        if (!await authorization.IsSystemAdminAsync(principal, cancellationToken))
+            return new(InventoryResultCode.Forbidden, "System administrator access is required.");
+        var ids = selections.Select(selection => selection.Id).ToArray();
+        var candidates = await HostingDefaultCandidates(ids).ToListAsync(cancellationToken);
+        var versions = selections.ToDictionary(selection => selection.Id, selection => selection.RowVersion);
+        if (candidates.Count != selections.Count || candidates.Any(candidate => versions[candidate.Id] != candidate.RowVersion))
+            return new(InventoryResultCode.Conflict, "The selected relationships or hosting defaults changed. Review the list again.");
+        var edges = await db.DependencyEdges.Where(edge => ids.Contains(edge.Id)).ToListAsync(cancellationToken);
+        foreach (var edge in edges)
+        {
+            edge.RelationshipType = DependencyRelationshipType.HostedOn;
+            await audit.RecordAsync(principal, edge.TargetNodeId, "dependency.hosting-default", cancellationToken, edge.Id);
+        }
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException)
+        { return new(InventoryResultCode.Conflict, "The selected relationships changed. Review the list again."); }
+        await RecomputeStatusesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
+    }
+
     public virtual async Task<DependencyMapResponse?> GetMapAsync(
         ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
@@ -218,8 +270,6 @@ public class InventoryGraphService(
         {
             if (newProviderAccess < NodeAccessLevel.Read)
                 return new(InventoryResultCode.Forbidden, "Read access to both endpoints is required for hosting.");
-            if (!await IsAllowedHostingAsync(provider, consumer, cancellationToken))
-                return new(InventoryResultCode.Invalid, "These component types cannot be linked by a hosting relationship.");
         }
         if (request.RelationshipType != (short)DependencyRelationshipType.HostedOn &&
             provider.ArchitectureLayer > consumer.ArchitectureLayer)
@@ -296,8 +346,6 @@ public class InventoryGraphService(
         {
             if (providerAccess < NodeAccessLevel.Read)
                 return new(InventoryResultCode.Forbidden, "Read access to both endpoints is required for hosting.");
-            if (!await IsAllowedHostingAsync(provider, consumer, cancellationToken))
-                return new(InventoryResultCode.Invalid, "These component types cannot be linked by a hosting relationship.");
         }
         if (request.RelationshipType != (short)DependencyRelationshipType.HostedOn &&
             provider.ArchitectureLayer > consumer.ArchitectureLayer)
@@ -573,10 +621,6 @@ public class InventoryGraphService(
         (notes is null || notes.Length <= 4000) &&
         (networkProtocol is null || networkProtocol.Length <= 30) &&
         networkPort is null or >= 1 and <= 65535;
-
-    private Task<bool> IsAllowedHostingAsync(Node provider, Node consumer, CancellationToken cancellationToken) =>
-        db.HostingTypeRules.AnyAsync(rule => rule.HostTypeId == provider.ComponentTypeId &&
-            rule.HostedTypeId == consumer.ComponentTypeId, cancellationToken);
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

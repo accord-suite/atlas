@@ -8,7 +8,7 @@ namespace Accord.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1")]
-public class InventoryTaxonomyController(InventoryTaxonomyService taxonomy) : ControllerBase
+public class InventoryTaxonomyController(InventoryTaxonomyService taxonomy, InventoryGraphService graph) : ControllerBase
 {
     [HttpGet("taxonomy")]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
@@ -32,6 +32,17 @@ public class InventoryTaxonomyController(InventoryTaxonomyService taxonomy) : Co
     [HttpPost("taxonomy/hosting-rules/{enabled:bool}")]
     public async Task<IActionResult> SetHostingRule(bool enabled, [FromBody] HostingTypeRuleResponse request, CancellationToken cancellationToken) =>
         Map(await taxonomy.SetHostingRuleAsync(User, request, enabled, cancellationToken));
+
+    [HttpGet("taxonomy/hosting-defaults/candidates")]
+    public async Task<IActionResult> HostingDefaultCandidates(CancellationToken cancellationToken)
+    {
+        var result = await graph.ListHostingDefaultCandidatesAsync(User, cancellationToken);
+        return result is null ? Forbid() : Ok(result);
+    }
+
+    [HttpPost("taxonomy/hosting-defaults/apply")]
+    public async Task<IActionResult> ApplyHostingDefaults([FromBody] ApplyHostingDefaultsRequest request, CancellationToken cancellationToken) =>
+        Map(await graph.ApplyHostingDefaultsAsync(User, request, cancellationToken));
 
     [HttpPost("taxonomy/presets/{id:guid}/activate")]
     public async Task<IActionResult> ActivatePreset(Guid id, CancellationToken cancellationToken) =>

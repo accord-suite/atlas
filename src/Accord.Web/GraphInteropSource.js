@@ -56,8 +56,26 @@ export function create(container, callback) {
             const nodeIds = new Set(nodes.map(node => node.id));
             const parents = new Map();
             const boundaryEdges = new Set();
-            for (const edge of [...edges].sort((a, b) => a.host.localeCompare(b.host) || a.id.localeCompare(b.id))) {
-                if (edge.hostingBoundary && nodeIds.has(edge.host) && nodeIds.has(edge.hosted) && !parents.has(edge.hosted)) {
+            const hosting = edges.filter(edge => edge.hostingBoundary && nodeIds.has(edge.host) && nodeIds.has(edge.hosted));
+            const children = new Map(nodes.map(node => [node.id, []]));
+            const remaining = new Map(nodes.map(node => [node.id, 0]));
+            const hostDepth = new Map(nodes.map(node => [node.id, 0]));
+            for (const edge of hosting) {
+                children.get(edge.host).push(edge.hosted);
+                remaining.set(edge.hosted, remaining.get(edge.hosted) + 1);
+            }
+            const ready = nodes.filter(node => remaining.get(node.id) === 0).map(node => node.id);
+            for (let i = 0; i < ready.length; i++) {
+                const host = ready[i];
+                for (const hosted of children.get(host)) {
+                    hostDepth.set(hosted, Math.max(hostDepth.get(hosted), hostDepth.get(host) + 1));
+                    remaining.set(hosted, remaining.get(hosted) - 1);
+                    if (remaining.get(hosted) === 0) ready.push(hosted);
+                }
+            }
+            for (const edge of hosting.sort((a, b) =>
+                hostDepth.get(b.host) - hostDepth.get(a.host) || a.host.localeCompare(b.host) || a.id.localeCompare(b.id))) {
+                if (!parents.has(edge.hosted)) {
                     parents.set(edge.hosted, edge.host);
                     boundaryEdges.add(edge.id);
                 }
