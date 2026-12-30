@@ -150,6 +150,7 @@ persona switcher to development.
 | Quick Register | `/nodes/quick-register` | Current form is at `/inventory/new`, with authorized `?upstreamNodeId=` context and a fixed return link for owner health checks; legacy `/inventory?upstreamNodeId=` links still open registration. |
 | Component import | `/inventory/import` | System administrators can download a CSV template, upload it, review line-by-line validation and import all valid rows atomically. |
 | Inventory administration | `/administration/inventory` | Component value, vendor and taxonomy administration is separate from inventory browsing and available to system administrators. |
+| Org units and groups | `/administration/org-units` | System administrators can add and rename org units and groups, change group creation permission, and manage existing users' memberships. Groups cannot be moved between org units. |
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
 | Dependency explorer | `/dependencies` | An authorized bounded overview and paginated node/relationship browsing provide Cytoscape/Dagre and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |

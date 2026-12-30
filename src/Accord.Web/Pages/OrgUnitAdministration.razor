@@ -1,0 +1,248 @@
+@page "/administration/org-units"
+@using System.Net
+@using System.Text.Json
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@using Microsoft.AspNetCore.Components.Routing
+@inject InventoryApiService Api
+@inject IJSRuntime JS
+
+<PageTitle>Org units and groups - Accord</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@(_orgDirty || _groupDirty)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+<h1>Org units and groups</h1>
+<p><a href="/inventory">Back to inventory</a></p>
+@if (_error is not null) { <p class="error" role="alert">@_error</p> }
+@if (_message is not null) { <p role="status">@_message</p> }
+@if (_loading) { <p role="status">Loading org units and groups...</p> }
+else if (_data is null)
+{
+    <button class="secondary" type="button" @onclick="ReloadAsync" disabled="@_busy">Retry</button>
+}
+else
+{
+    <p>Only system administrators can manage org units, groups, and group membership.</p>
+    <button class="secondary" type="button" @onclick="ReloadDataAsync" disabled="@_busy">Reload data</button>
+    <section class="inventory-section" aria-labelledby="org-units-heading">
+        <h2 id="org-units-heading">Org units</h2>
+        <label for="org-select">Org unit</label>
+        <select id="org-select" @key="@($"org-{_orgSelectionVersion}")" value="@_orgId" @onchange="SelectOrgAsync" disabled="@_busy">
+            <option value="">Add an org unit</option>
+            @foreach (var org in _data.OrgUnits) { <option value="@org.Id">@org.Name (@org.Id)</option> }
+        </select>
+        <form class="inventory-form" @onsubmit="SaveOrgAsync" @onsubmit:preventDefault
+              @oninput="() => _orgDirty = true">
+            <label for="org-name">Org unit name</label>
+            <input id="org-name" @bind="_orgName" maxlength="200" required />
+            <button type="submit" disabled="@_busy">@(_orgId is null ? "Add org unit" : "Save org unit")</button>
+        </form>
+    </section>
+    <section class="inventory-section" aria-labelledby="groups-heading">
+        <h2 id="groups-heading">Groups</h2>
+        <p>Groups belong to one org unit. Selecting an owning group when creating a component grants that group owner access.
+            The creation permission lets group members register eligible components; it does not grant access to existing components.</p>
+        <label for="group-select">Group</label>
+        <select id="group-select" @key="@($"group-{_groupSelectionVersion}")" value="@_groupId" @onchange="SelectGroupAsync" disabled="@_busy">
+            <option value="">Add a group</option>
+            @foreach (var group in _data.Groups)
+            {
+                var org = _data.OrgUnits.FirstOrDefault(item => item.Id == group.OrgUnitId);
+                <option value="@group.Id">@group.Name — @org?.Name (@group.Id)</option>
+            }
+        </select>
+        <form class="inventory-form" @onsubmit="SaveGroupAsync" @onsubmit:preventDefault
+              @oninput="() => _groupDirty = true" @onchange="() => _groupDirty = true">
+            <label for="group-org">Org unit</label>
+            <select id="group-org" @bind="_groupOrgId" required disabled="@(_groupId is not null)">
+                <option value="">Select an org unit</option>
+                @foreach (var org in _data.OrgUnits) { <option value="@org.Id">@org.Name (@org.Id)</option> }
+            </select>
+            <label for="group-name">Group name</label>
+            <input id="group-name" @bind="_groupName" maxlength="200" required />
+            <label><input id="group-create" type="checkbox" @bind="_groupCanCreate" /> Members can create components</label>
+            <button type="submit" disabled="@_busy">@(_groupId is null ? "Add group" : "Save group")</button>
+        </form>
+        @if (_groupId is not null)
+        {
+            <h3>Group members</h3>
+            <p>Membership changes take effect immediately. Only existing users can be added.</p>
+            @if (_members is null)
+            {
+                <button class="secondary" type="button" @onclick="LoadMembersAsync" disabled="@_busy">Load members</button>
+            }
+            else if (_data.Users.Count == 0) { <p>No users are available.</p> }
+            else
+            {
+                <ul>
+                    @foreach (var user in _data.Users)
+                    {
+                        var member = _members.Contains(user.Id);
+                        <li>@user.Name (@user.Id)
+                            <button class="secondary" type="button" disabled="@_busy"
+                                    aria-label="@($"{(member ? "Remove" : "Add")} {user.Name} ({user.Id}) {(member ? "from" : "to")} group")"
+                                    @onclick="() => SetMemberAsync(user.Id, !member)">@(member ? "Remove" : "Add")</button>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+    </section>
+}
+
+@code {
+    private OrgUnitAdministrationResponse? _data;
+    private HashSet<Guid>? _members;
+    private Guid? _orgId, _groupId, _groupOrgId;
+    private string _orgName = "", _groupName = "";
+    private string? _orgExpectedName, _groupExpectedName;
+    private bool _groupCanCreate, _groupExpectedCanCreate;
+    private bool _orgDirty, _groupDirty, _loading = true, _busy;
+    private int _orgSelectionVersion, _groupSelectionVersion;
+    private string? _error, _message;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _loading = true;
+        await RunAsync(RefreshAsync);
+        _loading = false;
+    }
+
+    private async Task RefreshAsync()
+    {
+        var result = await Api.GetOrgUnitAdministrationAsync();
+        if (!Check(result)) { _data = null; return; }
+        _data = result.Value;
+    }
+
+    private async Task ReloadDataAsync()
+    {
+        if ((_orgDirty || _groupDirty) &&
+            !await JS.InvokeAsync<bool>("confirm", "Discard unsaved org unit or group changes and reload?")) return;
+        await RunAsync(async () =>
+        {
+            await RefreshAsync();
+            if (_data is null) return;
+            if (!_data.OrgUnits.Any(item => item.Id == _orgId)) _orgId = null;
+            if (!_data.Groups.Any(item => item.Id == _groupId)) _groupId = null;
+            LoadOrg();
+            LoadGroup();
+            if (_groupId is not null) await RefreshMembersAsync();
+        });
+    }
+
+    private async Task SelectOrgAsync(ChangeEventArgs args)
+    {
+        if (_orgDirty && !await JS.InvokeAsync<bool>("confirm", "Discard unsaved org unit changes?"))
+        { _orgSelectionVersion++; return; }
+        _orgId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        LoadOrg();
+    }
+
+    private void LoadOrg()
+    {
+        var org = _data?.OrgUnits.FirstOrDefault(item => item.Id == _orgId);
+        _orgName = org?.Name ?? "";
+        _orgExpectedName = org?.Name;
+        _orgDirty = false;
+    }
+
+    private async Task SelectGroupAsync(ChangeEventArgs args)
+    {
+        if (_groupDirty && !await JS.InvokeAsync<bool>("confirm", "Discard unsaved group changes?"))
+        { _groupSelectionVersion++; return; }
+        _groupId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        LoadGroup();
+        if (_groupId is not null) await LoadMembersAsync();
+    }
+
+    private void LoadGroup()
+    {
+        var group = _data?.Groups.FirstOrDefault(item => item.Id == _groupId);
+        _groupName = group?.Name ?? "";
+        _groupOrgId = group?.OrgUnitId;
+        _groupCanCreate = group?.CanCreateNodes ?? false;
+        _groupExpectedName = group?.Name;
+        _groupExpectedCanCreate = group?.CanCreateNodes ?? false;
+        _groupDirty = false;
+        _members = null;
+    }
+
+    private Task SaveOrgAsync() => RunAsync(async () =>
+    {
+        var result = await Api.SaveOrgUnitAsync(_orgId, new(_orgName, _orgExpectedName));
+        if (!Check(result) || result.Value is null) return;
+        _orgId = result.Value.Id;
+        _orgDirty = false;
+        _orgExpectedName = _orgName.Trim();
+        _message = "Org unit saved.";
+        await RefreshAsync();
+        if (_data is not null) LoadOrg();
+    });
+
+    private Task SaveGroupAsync() => RunAsync(async () =>
+    {
+        var result = await Api.SaveGroupAsync(_groupId,
+            new(_groupOrgId, _groupName, _groupCanCreate, _groupExpectedName,
+                _groupId is null ? null : _groupExpectedCanCreate));
+        if (!Check(result) || result.Value is null) return;
+        _groupId = result.Value.Id;
+        _groupDirty = false;
+        _groupExpectedName = _groupName.Trim();
+        _groupExpectedCanCreate = _groupCanCreate;
+        _message = "Group saved.";
+        await RefreshAsync();
+        if (_data is not null)
+        {
+            LoadGroup();
+            await RefreshMembersAsync();
+        }
+    });
+
+    private Task LoadMembersAsync() => RunAsync(RefreshMembersAsync);
+
+    private async Task RefreshMembersAsync()
+    {
+        if (_groupId is not Guid id) return;
+        var result = await Api.GetGroupMembersAsync(id);
+        _members = Check(result) ? result.Value?.ToHashSet() : null;
+    }
+
+    private Task SetMemberAsync(Guid userId, bool member) => RunAsync(async () =>
+    {
+        if (_groupId is not Guid id) return;
+        if (!Check(await Api.SetGroupMemberAsync(id, userId, member))) return;
+        _message = member ? "Member added." : "Member removed.";
+        await RefreshMembersAsync();
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = _message = null;
+        try { await action(); }
+        catch (HttpRequestException) { _error = "Unable to connect to the inventory server."; }
+        catch (JsonException) { _error = "The inventory server returned an unexpected response."; }
+        finally { _busy = false; }
+    }
+
+    private bool Check<T>(InventoryApiResponse<T> result)
+    {
+        if (result.IsSuccess) return true;
+        _error = result.Detail ?? result.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => "Sign in as a system administrator to manage org units and groups.",
+            HttpStatusCode.Forbidden => "System administrator access is required.",
+            _ => $"Org unit administration request failed (HTTP {(int)result.StatusCode})."
+        };
+        return false;
+    }
+
+    private async Task ConfirmNavigationAsync(LocationChangingContext context)
+    {
+        if ((_orgDirty || _groupDirty) &&
+            !await JS.InvokeAsync<bool>("confirm", "Discard unsaved org unit or group changes?"))
+            context.PreventNavigation();
+    }
+}

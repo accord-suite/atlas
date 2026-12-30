@@ -64,6 +64,21 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<InventoryOptionsResponse>> GetOptionsAsync() =>
         SendAsync<InventoryOptionsResponse>(HttpMethod.Get, "api/v1/nodes/options", null);
 
+    public virtual Task<InventoryApiResponse<OrgUnitAdministrationResponse>> GetOrgUnitAdministrationAsync() =>
+        SendAsync<OrgUnitAdministrationResponse>(HttpMethod.Get, "api/v1/org-unit-administration", null);
+
+    public virtual Task<InventoryApiResponse<OrgUnitAdministrationIdResponse>> SaveOrgUnitAsync(Guid? id, SaveOrgUnitRequest request) =>
+        SendAsync<OrgUnitAdministrationIdResponse>(HttpMethod.Post, $"api/v1/org-unit-administration/org-units{(id is null ? "" : $"/{id}")}", request);
+
+    public virtual Task<InventoryApiResponse<OrgUnitAdministrationIdResponse>> SaveGroupAsync(Guid? id, SaveGroupRequest request) =>
+        SendAsync<OrgUnitAdministrationIdResponse>(HttpMethod.Post, $"api/v1/org-unit-administration/groups{(id is null ? "" : $"/{id}")}", request);
+
+    public virtual Task<InventoryApiResponse<List<Guid>>> GetGroupMembersAsync(Guid groupId) =>
+        SendAsync<List<Guid>>(HttpMethod.Get, $"api/v1/groups/{groupId}/members", null);
+
+    public virtual Task<InventoryApiResponse<bool>> SetGroupMemberAsync(Guid groupId, Guid userId, bool member) =>
+        SendWithoutContentAsync($"api/v1/groups/{groupId}/members/{userId}{(member ? "" : "/remove")}", new { });
+
     public virtual Task<InventoryApiResponse<List<InventoryUserOption>>> GetOwnerOptionsAsync(Guid id) =>
         SendAsync<List<InventoryUserOption>>(HttpMethod.Get, $"api/v1/nodes/{id}/owner-options", null);
 

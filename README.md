@@ -29,6 +29,11 @@ and four impersonation identities, but no example services or incidents. Set
 `ACCORD_ORG_UNIT_NAME` before the first start to choose another name.
 Mailpit captures mail rather than delivering it externally.
 
+Sign in as the SystemAdmin persona and select **Inventory → Org units and
+groups** to add or rename org units and groups, manage group membership, and
+enable component creation for a group. Only existing users can be assigned.
+Choosing a group as a component's owning group gives it owner access.
+
 **Use fictional data only.** This example has a publicly known database
 password, persona impersonation, and a privileged migration
 connection. It is not production-ready. Database and public-status data use

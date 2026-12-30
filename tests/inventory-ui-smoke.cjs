@@ -1001,6 +1001,128 @@ async function verifyInventoryRedesign(page) {
     }
 }
 
+async function verifyOrgUnitAdministration(page) {
+    const origin = "http://127.0.0.1:5187";
+    const stamp = Date.now();
+    const orgName = `Faculty ${stamp}`;
+    const groupName = `Owners ${stamp}`;
+    await page.getByRole("link", { name: "Org units and groups" }).click();
+    await page.getByRole("heading", { name: "Org units and groups" }).waitFor();
+    await page.locator("#org-name").fill(orgName);
+    await page.getByRole("button", { name: "Add org unit", exact: true }).click();
+    await page.getByRole("status").getByText("Org unit saved.").waitFor();
+    const orgId = await page.locator("#org-select").inputValue();
+    assert.ok(orgId);
+    await page.locator("#org-name").fill(`${orgName} renamed`);
+    await page.getByRole("button", { name: "Save org unit" }).click();
+    await page.getByRole("status").getByText("Org unit saved.").waitFor();
+    await page.locator("#group-org").selectOption(orgId);
+    await page.locator("#group-name").fill(groupName);
+    await page.locator("#group-create").check();
+    await page.getByRole("button", { name: "Add group", exact: true }).click();
+    await page.getByRole("status").getByText("Group saved.").waitFor();
+    const groupId = await page.locator("#group-select").inputValue();
+    assert.ok(groupId);
+    await page.getByRole("button", { name: /Add Demo partner .* to group/ }).click();
+    await page.getByRole("button", { name: /Remove Demo partner .* from group/ }).waitFor();
+
+    const partnerContext = await page.context().browser().newContext();
+    try {
+        const partner = await partnerContext.newPage();
+        await partner.goto(origin);
+        await partner.locator("#persona").selectOption("partner");
+        await partner.getByRole("button", { name: "Sign in as persona" }).click();
+        await partner.getByRole("button", { name: "Sign out" }).waitFor();
+        const forbidden = await partnerContext.request.get(`${origin}/api/v1/org-unit-administration`);
+        assert.equal(forbidden.status(), 403);
+        const denied = await partnerContext.request.post(`${origin}/api/v1/org-unit-administration/org-units`, {
+            headers: { Origin: origin }, data: { name: `Unauthorized ${stamp}` }
+        });
+        assert.equal(denied.status(), 403);
+        const deniedGroup = await partnerContext.request.post(`${origin}/api/v1/org-unit-administration/groups/${groupId}`, {
+            headers: { Origin: origin },
+            data: { orgUnitId: orgId, name: groupName, canCreateNodes: false, expectedName: groupName, expectedCanCreateNodes: true }
+        });
+        assert.equal(deniedGroup.status(), 403);
+        let options = await (await partnerContext.request.get(`${origin}/api/v1/nodes/options`)).json();
+        assert.ok(options.groups.some(group => group.id === groupId));
+        const taxonomy = await (await partnerContext.request.get(`${origin}/api/v1/taxonomy`)).json();
+        const option = (group, behavior) => taxonomy.componentOptions.find(item =>
+            item.group === group && item.isActive && (behavior === undefined || item.behavior === behavior)).id;
+        const created = await partnerContext.request.post(`${origin}/api/v1/nodes`, {
+            headers: { Origin: origin }, data: {
+                name: `Owned ${stamp}`, nodeKind: 2, orgUnitId: orgId, environment: 1,
+                lifecycleStage: 1, criticalityTier: 2, ownerGroupId: groupId,
+                componentMetadata: {
+                    componentTypeId: option("component_type"), managementId: option("management"),
+                    lifecycleOptionId: option("lifecycle", 1)
+                }
+            }
+        });
+        assert.equal(created.status(), 201, await created.text());
+        const nodeId = (await created.json()).id;
+        assert.equal((await (await partnerContext.request.get(`${origin}/api/v1/nodes/${nodeId}`)).json()).accessLevel, "Owner");
+        await partner.goto(`${origin}/administration/org-units`);
+        await partner.getByRole("alert").getByText("System administrator access is required.").waitFor();
+        await page.getByRole("button", { name: /Remove Demo partner .* from group/ }).click();
+        await page.getByRole("button", { name: /Add Demo partner .* to group/ }).waitFor();
+        options = await (await partnerContext.request.get(`${origin}/api/v1/nodes/options`)).json();
+        assert.ok(!options.groups.some(group => group.id === groupId));
+        assert.equal((await partnerContext.request.get(`${origin}/api/v1/nodes/${nodeId}`)).status(), 404);
+    } finally {
+        await partnerContext.close();
+    }
+
+    const post = (path, data) => page.context().request.post(`${origin}${path}`, {
+        headers: { Origin: origin }, data
+    });
+    const duplicate = await post("/api/v1/org-unit-administration/groups", {
+        orgUnitId: orgId, name: groupName.toLowerCase(), canCreateNodes: true
+    });
+    assert.equal(duplicate.status(), 409);
+    assert.match((await duplicate.json()).detail, /already in use/);
+    const stale = await post(`/api/v1/org-unit-administration/org-units/${orgId}`, {
+        name: "New name", expectedName: orgName
+    });
+    assert.equal(stale.status(), 409);
+    const staleGroup = await post(`/api/v1/org-unit-administration/groups/${groupId}`, {
+        orgUnitId: orgId, name: groupName, canCreateNodes: false, expectedName: groupName, expectedCanCreateNodes: false
+    });
+    assert.equal(staleGroup.status(), 409);
+    const moved = await post(`/api/v1/org-unit-administration/groups/${groupId}`, {
+        orgUnitId: "10000000-0000-0000-0000-000000000001",
+        name: groupName, canCreateNodes: true, expectedName: groupName, expectedCanCreateNodes: true
+    });
+    assert.equal(moved.status(), 400);
+    const unknownOrg = await post("/api/v1/org-unit-administration/groups", {
+        orgUnitId: "ffffffff-ffff-ffff-ffff-ffffffffffff", name: groupName, canCreateNodes: true
+    });
+    assert.equal(unknownOrg.status(), 400);
+    assert.match((await unknownOrg.json()).detail, /ffffffff-ffff-ffff-ffff-ffffffffffff/);
+    await page.locator("#group-name").fill(`${groupName} renamed`);
+    await page.locator("#group-create").uncheck();
+    await page.getByRole("button", { name: "Save group" }).click();
+    await page.getByRole("status").getByText("Group saved.").waitFor();
+    assert.equal(await page.locator("#group-name").inputValue(), `${groupName} renamed`);
+    assert.equal(await page.locator("#group-create").isChecked(), false);
+    await page.getByRole("button", { name: "Reload data" }).click();
+    assert.equal(await page.locator("#group-name").inputValue(), `${groupName} renamed`);
+    assert.equal(await page.locator("#group-create").isChecked(), false);
+    await page.locator("#group-name").fill("Unsaved group name");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Reload data" }).click();
+    assert.equal(await page.locator("#group-name").inputValue(), "Unsaved group name");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Reload data" }).click();
+    await page.waitForFunction(expected => document.querySelector("#group-name")?.value === expected, `${groupName} renamed`);
+    assert.equal(await page.locator("#group-name").inputValue(), `${groupName} renamed`);
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -1012,6 +1134,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_ORG_ADMIN_ONLY === "1") {
+            await verifyOrgUnitAdministration(page);
+            console.log("Org unit administration browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_IMPORT_ONLY === "1") {
             await verifyImportWizard(page);
             await verifyComponentValueEditor(page);
