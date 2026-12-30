@@ -71,6 +71,14 @@ public class InventoryGraphService(
         ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        var result = await GetMapCoreAsync(principal, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    private async Task<DependencyMapResponse?> GetMapCoreAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
         var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
         if (userId is null) return null;
 
@@ -93,8 +101,88 @@ public class InventoryGraphService(
             statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString())).ToArray();
         var relationships = edges
             .Select(edge => ProjectMapEdge(edge, byId[edge.SourceNodeId], byId[edge.TargetNodeId])).ToArray();
-        await transaction.CommitAsync(cancellationToken);
         return new DependencyMapResponse(nodes, relationships, false);
+    }
+
+    private sealed class StatusPageImpact
+    {
+        public Guid NodeId { get; set; }
+        public short Planned { get; set; }
+        public short Other { get; set; }
+    }
+
+    public virtual async Task<ComponentStatusResponse?> GetComponentStatusAsync(
+        ClaimsPrincipal principal, Guid nodeId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        if (await authorization.GetAccessAsync(principal, nodeId, cancellationToken) is not NodeAccessLevel access ||
+            access < NodeAccessLevel.Read) return null;
+        var map = await GetMapCoreAsync(principal, cancellationToken);
+        if (map is null) return null;
+        var byId = map.Nodes.ToDictionary(node => node.Id);
+        if (!byId.ContainsKey(nodeId)) return null;
+        var upstream = map.Edges.Where(edge => edge.ApprovalStatus == (short)DependencyApprovalStatus.Approved)
+            .ToLookup(edge => edge.ConsumerNodeId, edge => edge.ProviderNodeId);
+        var visited = new HashSet<Guid> { nodeId };
+        var queue = new Queue<Guid>();
+        queue.Enqueue(nodeId);
+        while (queue.TryDequeue(out var current))
+            foreach (var provider in upstream[current])
+                if (visited.Add(provider)) queue.Enqueue(provider);
+
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (userId is null) return null;
+        var readableIds = await authorization.VisibleNodes(principal, userId.Value).Where(node => node.CanRead)
+            .Select(node => node.Id).ToArrayAsync(cancellationToken);
+        var plannedIds = await db.Outages.AsNoTracking().Where(outage =>
+                outage.Type == OutageType.Planned && outage.ActivatedAt != null && outage.ResolvedAt == null &&
+                db.OutageComponents.Any(component => component.OutageId == outage.Id) &&
+                !db.OutageComponents.Any(component => component.OutageId == outage.Id && !readableIds.Contains(component.NodeId)))
+            .Select(outage => outage.Id).ToArrayAsync(cancellationToken);
+        var selectedIds = visited.ToArray();
+        // Keep propagation, including soft edges and corrections, aligned with RecomputeStatusesAsync.
+        var impacts = await db.Database.SqlQuery<StatusPageImpact>($"""
+            WITH RECURSIVE propagation(node_id, status, status_source, source_id, planned) AS (
+                SELECT status.node_id, status.status, status.status_source, status.source_id,
+                    status.status_source = 'Outage' AND status.source_id = ANY({plannedIds})
+                FROM node_statuses status
+                JOIN nodes source ON source.id = status.node_id AND source.deleted_at IS NULL
+                WHERE NOT status.is_effective AND status.effective_to IS NULL AND status.status > 0
+                UNION
+                SELECT edge.target_node_id,
+                    CASE WHEN edge.relationship_type = 2 THEN propagation.status
+                         WHEN edge.edge_severity = 2 AND propagation.status = 2 THEN 1::smallint
+                         ELSE propagation.status END,
+                    propagation.status_source, propagation.source_id, propagation.planned
+                FROM propagation
+                JOIN dependency_edges edge ON edge.source_node_id = propagation.node_id
+                JOIN nodes target ON target.id = edge.target_node_id AND target.deleted_at IS NULL
+                WHERE edge.ended_at IS NULL AND edge.approval_status = 1
+                    AND NOT (propagation.status_source = 'Outage' AND EXISTS (
+                        SELECT 1 FROM outage_impact_snapshots correction
+                        WHERE correction.outage_id = propagation.source_id
+                            AND correction.impacted_node_id = edge.target_node_id
+                            AND correction.is_not_actually_affected))
+            )
+            SELECT node_id AS "NodeId",
+                COALESCE(MAX(status) FILTER (WHERE planned), 0)::smallint AS "Planned",
+                COALESCE(MAX(status) FILTER (WHERE NOT planned), 0)::smallint AS "Other"
+            FROM propagation WHERE node_id = ANY({selectedIds}) GROUP BY node_id
+            """).ToListAsync(cancellationToken);
+        var impactByNode = impacts.ToDictionary(item => item.NodeId);
+        var readable = readableIds.ToHashSet();
+        NodeReferenceResponse Display(NodeReferenceResponse node)
+        {
+            if (node.EffectiveStatus is not ("Outage" or "Degraded") || !readable.Contains(node.Id) ||
+                !impactByNode.TryGetValue(node.Id, out var impact)) return node;
+            return impact.Other == (short)HealthStatus.Outage ? node with { EffectiveStatus = "Outage" } :
+                impact.Other == (short)HealthStatus.Degraded ? node with { EffectiveStatus = "Degraded" } :
+                impact.Planned > 0 ? node with { EffectiveStatus = "Planned" } : node;
+        }
+        var result = new ComponentStatusResponse(Display(byId[nodeId]), visited.Where(id => id != nodeId && byId.ContainsKey(id))
+            .Select(id => Display(byId[id])).OrderBy(node => node.Name).ThenBy(node => node.Id).ToArray());
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     public virtual async Task<IReadOnlyList<DependencyResponse>?> ListForNodeAsync(

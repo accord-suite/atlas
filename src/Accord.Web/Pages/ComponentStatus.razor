@@ -1,0 +1,141 @@
+@page "/inventory/{NodeId:guid}/status"
+@using Accord.Shared.Inventory
+@using System.Net
+@using System.Text.Json
+@inject Accord.Web.Core.Services.InventoryApiService Api
+
+<PageTitle>Component status</PageTitle>
+
+<div class="component-status-page">
+    <p><a href="@($"/inventory/{NodeId}")">Back to inventory record</a></p>
+    @if (_error is not null) { <div class="error" role="alert">@_error</div> }
+    @if (_loading && _status is null)
+    {
+        <p role="status">Loading component status...</p>
+    }
+    @if (_status is not null)
+    {
+        var affected = _status.Upstream.Where(node => node.EffectiveStatus != "Healthy").ToArray();
+        <header class="component-status-header">
+            <div><p class="component-status-eyebrow">Component status</p><h1>@_status.Component.Name</h1></div>
+            <button type="button" class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh</button>
+        </header>
+        <div class="component-status-banner @StatusClass(_status.Component.EffectiveStatus)" role="status">
+            <strong>@StatusLabel(_status.Component.EffectiveStatus)</strong>
+            <span>Current effective health</span>
+        </div>
+        @if (affected.Length > 0)
+        {
+            <section aria-labelledby="affected-upstream-heading">
+                <h2 id="affected-upstream-heading">Affected upstream components</h2>
+                <p>These upstream components are not currently operational.</p>
+                <ul class="component-status-list">
+                    @foreach (var node in affected)
+                    {
+                        <li><a href="@($"/inventory/{node.Id}")">@node.Name</a><span class="component-status-label @StatusClass(node.EffectiveStatus)">@StatusLabel(node.EffectiveStatus)</span></li>
+                    }
+                </ul>
+            </section>
+        }
+        @if (_maintenance.Count > 0)
+        {
+            <section aria-labelledby="scheduled-maintenance-heading">
+                <h2 id="scheduled-maintenance-heading">Scheduled maintenance</h2>
+                <ul class="component-status-list">
+                    @foreach (var outage in _maintenance)
+                    {
+                        <li><span><strong>@outage.Title</strong><br />@string.Join(", ", outage.AffectedNodes.Where(node => node.IsDirectlyAffected && (node.Id == NodeId || _status.Upstream.Any(upstream => upstream.Id == node.Id))).Select(node => node.Name))<br /><time datetime="@outage.StartsAt.ToString("O")">@outage.StartsAt.ToLocalTime().ToString("g")</time></span><span class="component-status-label planned">Planned maintenance</span></li>
+                    }
+                </ul>
+            </section>
+        }
+        @if (_maintenanceError is not null) { <p class="notice" role="alert">@_maintenanceError</p> }
+        <section aria-labelledby="upstream-heading">
+            <h2 id="upstream-heading">Upstream components</h2>
+            <p>Approved dependencies visible to you, including indirect upstream components.</p>
+            @if (_status.Upstream.Count == 0) { <p>No visible approved upstream components.</p> }
+            else
+            {
+                <ul class="component-status-list">
+                    @foreach (var node in _status.Upstream)
+                    {
+                        <li><a href="@($"/inventory/{node.Id}")">@node.Name</a><span class="component-status-label @StatusClass(node.EffectiveStatus)">@StatusLabel(node.EffectiveStatus)</span></li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid NodeId { get; set; }
+    private ComponentStatusResponse? _status;
+    private List<OutageResponse> _maintenance = [];
+    private string? _error, _maintenanceError;
+    private bool _loading;
+    private int _version;
+
+    protected override Task OnParametersSetAsync() => RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        var version = ++_version;
+        var nodeId = NodeId;
+        _loading = true;
+        _error = _maintenanceError = null;
+        _status = null;
+        _maintenance = [];
+        try
+        {
+            var response = await Api.GetComponentStatusAsync(nodeId);
+            if (version != _version) return;
+            if (!response.IsSuccess || response.Value is null)
+            {
+                _error = response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden
+                    ? "This component is unavailable or you do not have permission to view its status."
+                    : $"Unable to load component status (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            _status = response.Value;
+            var outages = await Api.GetOutagesAsync();
+            if (version != _version) return;
+            if (!outages.IsSuccess || outages.Value is null)
+            {
+                _maintenanceError = $"Scheduled maintenance could not be loaded (HTTP {(int)outages.StatusCode}).";
+                return;
+            }
+            var ids = _status.Upstream.Select(node => node.Id).Append(nodeId).ToHashSet();
+            _maintenance = outages.Value.Where(outage => outage.Type == "Planned" && outage.Status == "Scheduled" &&
+                    outage.AffectedNodes.Any(node => node.IsDirectlyAffected && ids.Contains(node.Id)))
+                .OrderBy(outage => outage.StartsAt).ToList();
+        }
+        catch (HttpRequestException) { if (version == _version) SetFailure("Unable to connect to the inventory server."); }
+        catch (JsonException) { if (version == _version) SetFailure("The inventory server returned an unexpected response."); }
+        catch (InvalidDataException) { if (version == _version) SetFailure("The inventory server returned an empty response."); }
+        finally { if (version == _version) _loading = false; }
+    }
+
+    private void SetFailure(string message)
+    {
+        if (_status is null) _error = message;
+        else _maintenanceError = $"Scheduled maintenance could not be loaded. {message}";
+    }
+
+    private static string StatusClass(string? status) => status switch
+    {
+        "Healthy" => "operational",
+        "Degraded" => "degraded",
+        "Planned" => "planned",
+        "Outage" => "outage",
+        _ => "unknown"
+    };
+
+    private static string StatusLabel(string? status) => status switch
+    {
+        "Healthy" => "Operational",
+        "Degraded" => "Degraded performance",
+        "Planned" => "Planned maintenance",
+        "Outage" => "Outage",
+        _ => "Unknown"
+    };
+}

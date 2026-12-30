@@ -178,6 +178,15 @@ corresponding record and offers a separate add action; adding a downstream
 relationship requires Write access to the selected consumer. Manually added
 relationships remain proposed until approved.
 
+Readable inventory records link to `/inventory/{id}/status`, an authenticated
+component status view. It lists visible approved direct and indirect upstream
+components, highlights affected components above the full list, and shows
+authorized upcoming planned maintenance. Operational, degraded, outage and
+planned-maintenance states have text labels as well as color. Active planned
+outages appear as maintenance unless an independent unplanned impact takes
+precedence; incident details and reference-only data remain access-controlled.
+This view is separate from the public static status page.
+
 The import template uses `Name`, `Kind`, `Component Type`, `Org unit`,
 `Owning group`, `Environment`, `Environment Name`, `Criticality`,
 `Ownership and Visibility`, `Solution Type`, `Lifecycle Stage`, `Description`,

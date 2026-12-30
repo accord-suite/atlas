@@ -256,6 +256,23 @@ tbody tr:last-child td { border-bottom: 0; }
 .accord-status.outage, .public-status.outage { color: #ffb2ad; }
 .accord-status.unknown, .public-status.unknown { color: #c6d1de; }
 .accord-status, .public-status { display: inline-block; border-radius: 1rem; padding: .12rem .45rem; background: #ffffff0d; font-size: .86rem; }
+.component-status-page { max-width: 860px; margin: 0 auto; }
+.component-status-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 2rem 0 1.25rem; }
+.component-status-header h1 { margin: .2rem 0; }
+.component-status-eyebrow { color: #b7c0cc; margin: 0; }
+.component-status-banner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; border: 1px solid currentColor; border-radius: .5rem; padding: 1rem 1.2rem; }
+.component-status-banner.operational { background: #173a2b; color: #b9f4ce; }
+.component-status-banner.degraded, .component-status-banner.planned { background: #473719; color: #ffe3a3; }
+.component-status-banner.outage { background: #4a2529; color: #ffd1ce; }
+.component-status-banner.unknown { background: #303842; color: #e2e8f0; }
+.component-status-list { list-style: none; padding: 0; margin: 0; border: 1px solid #525a65; border-radius: .45rem; }
+.component-status-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; padding: .85rem 1rem; }
+.component-status-list li + li { border-top: 1px solid #525a65; }
+.component-status-label { font-weight: 650; }
+.component-status-label.operational { color: #94e5b3; }
+.component-status-label.degraded, .component-status-label.planned { color: #ffdc8a; }
+.component-status-label.outage { color: #ffb2ad; }
+.component-status-label.unknown { color: #c6d1de; }
 .maintenance-banner { border-left-color: #e8bd62; }
 .month-calendar td, .graph-visual-container { border-color: #525a65; }
 .graph-visual-container { background: #15191e; }

@@ -459,6 +459,115 @@ async function verifyInventoryDependencySections(page) {
     } finally { await reader.close(); }
 }
 
+async function verifyComponentStatus(page) {
+    const origin = "http://127.0.0.1:5187";
+    const post = (path, data) => page.context().request.post(`${origin}${path}`, { headers: { Origin: origin }, data });
+    const createNode = async name => {
+        const response = await post("/api/v1/nodes", {
+            name, nodeKind: 2, orgUnitId: "10000000-0000-0000-0000-000000000001",
+            environment: 1, lifecycleStage: 1, criticalityTier: 2, ownerGroupId: null
+        });
+        assert.equal(response.status(), 201, await response.text());
+        return (await response.json()).id;
+    };
+    const stamp = Date.now();
+    const rootName = `Status application ${stamp}`, middleName = `Status server ${stamp}`,
+        sourceName = `Status network ${stamp}`, proposedName = `Proposed provider ${stamp}`;
+    const root = await createNode(rootName), middle = await createNode(middleName);
+    const source = await createNode(sourceName), proposed = await createNode(proposedName);
+    const softConsumer = await createNode(`Soft status consumer ${stamp}`);
+    for (const [consumer, provider, approved] of [[root, middle, true], [middle, source, true], [root, proposed, false]]) {
+        const edge = await post(`/api/v1/nodes/${consumer}/dependencies`, { providerNodeId: provider });
+        assert.equal(edge.status(), 201, await edge.text());
+        if (approved) {
+            const approval = await post(`/api/v1/nodes/${consumer}/dependencies/${(await edge.json()).id}/approval`, { approvalStatus: 1 });
+            assert.equal(approval.status(), 204, await approval.text());
+        }
+    }
+    const soft = await post(`/api/v1/nodes/${softConsumer}/dependencies`, { providerNodeId: source, severity: 2 });
+    assert.equal(soft.status(), 201, await soft.text());
+    const softApproval = await post(`/api/v1/nodes/${softConsumer}/dependencies/${(await soft.json()).id}/approval`, { approvalStatus: 1 });
+    assert.equal(softApproval.status(), 204, await softApproval.text());
+    const status = async () => {
+        const response = await page.context().request.get(`${origin}/api/v1/nodes/${root}/status-page`);
+        assert.equal(response.status(), 200, await response.text());
+        return response.json();
+    };
+    const initial = await status();
+    assert.equal(initial.component.effectiveStatus, "Healthy");
+    assert.deepEqual(initial.upstream.map(node => node.name).sort(), [middleName, sourceName].sort());
+    await page.goto(`${origin}/inventory/${root}`);
+    await page.getByRole("link", { name: "View component status" }).click();
+    await page.locator(".component-status-banner.operational").getByText("Operational").waitFor();
+    const partner = await page.context().browser().newContext();
+    try {
+        await partner.request.post(`${origin}/api/demo/session`, { headers: { Origin: origin }, data: { personaId: "partner" } });
+        assert.equal((await partner.request.get(`${origin}/api/v1/nodes/${root}/status-page`)).status(), 404);
+    } finally { await partner.close(); }
+    const outage = await post("/api/v1/outages", {
+        title: `Network maintenance ${stamp}`, type: 1, severity: 3, frequency: 3,
+        startsAt: new Date(Date.now() - 60000).toISOString(), endsAt: null, affectedNodeIds: [source]
+    });
+    assert.equal(outage.status(), 201, await outage.text());
+    const scheduled = await post("/api/v1/outages", {
+        title: `Upcoming maintenance ${stamp}`, type: 1, severity: 3, frequency: 3,
+        startsAt: new Date(Date.now() + 86400000).toISOString(), endsAt: null, affectedNodeIds: [middle]
+    });
+    assert.equal(scheduled.status(), 201, await scheduled.text());
+    const planned = await status();
+    assert.equal(planned.component.effectiveStatus, "Planned");
+    assert.ok(planned.upstream.every(node => node.effectiveStatus === "Planned"));
+    const group = "30000000-0000-0000-0000-000000000002";
+    for (const [id, accessLevel] of [[root, 2], [middle, 1]]) {
+        const grant = await post(`/api/v1/nodes/${id}/groups/${group}/checked`, { accessLevel, expectedAccessLevel: null });
+        assert.equal(grant.status(), 204, await grant.text());
+    }
+    const restricted = await page.context().browser().newContext();
+    try {
+        await restricted.request.post(`${origin}/api/demo/session`, { headers: { Origin: origin }, data: { personaId: "partner" } });
+        const response = await restricted.request.get(`${origin}/api/v1/nodes/${root}/status-page`);
+        assert.equal(response.status(), 200, await response.text());
+        const visible = await response.json();
+        assert.deepEqual(visible.upstream.map(node => node.id), [middle]);
+        assert.equal(visible.upstream[0].effectiveStatus, "Outage");
+        assert.equal(visible.component.effectiveStatus, "Outage");
+        assert.equal((await restricted.request.get(`${origin}/api/v1/nodes/${middle}/status-page`)).status(), 404);
+    } finally { await restricted.close(); }
+    await page.goto(`${origin}/inventory/${root}`);
+    await page.getByRole("link", { name: "View component status" }).click();
+    await page.getByRole("heading", { name: rootName }).waitFor();
+    await page.getByRole("heading", { name: "Affected upstream components" }).waitFor();
+    await page.getByText(`Upcoming maintenance ${stamp}`).waitFor();
+    assert.equal(await page.locator(".component-status-banner").innerText(), "Planned maintenance\nCurrent effective health");
+    assert.equal(await page.locator(".component-status-banner").evaluate(element => element.classList.contains("planned")), true);
+    const affected = page.locator('section[aria-labelledby="affected-upstream-heading"]');
+    assert.equal(await affected.locator("li").count(), 2);
+    assert.equal(await affected.getByText(proposedName).count(), 0);
+    const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    const manual = await post(`/api/v1/nodes/${source}/status`, { status: 2 });
+    assert.equal(manual.status(), 204, await manual.text());
+    assert.equal((await status()).component.effectiveStatus, "Outage");
+    const softStatus = await (await page.context().request.get(`${origin}/api/v1/nodes/${softConsumer}/status-page`)).json();
+    assert.equal(softStatus.component.effectiveStatus, "Degraded");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.locator(".component-status-banner.outage").getByText("Outage").waitFor();
+    const degraded = await post(`/api/v1/nodes/${source}/status`, { status: 1 });
+    assert.equal(degraded.status(), 204, await degraded.text());
+    assert.equal((await status()).component.effectiveStatus, "Degraded");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.locator(".component-status-banner.degraded").getByText("Degraded performance").waitFor();
+    await page.route("**/api/v1/outages", route => route.fulfill({ status: 503 }));
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByRole("alert").getByText("Scheduled maintenance could not be loaded (HTTP 503).").waitFor();
+    await page.unroute("**/api/v1/outages");
+    await page.route(`**/api/v1/nodes/${root}/status-page`, route => route.fulfill({ status: 404 }));
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByRole("alert").getByText("This component is unavailable or you do not have permission to view its status.").waitFor();
+    assert.equal(await page.locator(".component-status-banner").count(), 0);
+    await page.unroute(`**/api/v1/nodes/${root}/status-page`);
+}
+
 async function verifyHostingWorkflow(page) {
     const origin = "http://127.0.0.1:5187";
     const taxonomy = await (await page.context().request.get(`${origin}/api/v1/taxonomy`)).json();
@@ -1908,6 +2017,11 @@ async function main() {
         if (process.env.ACCORD_HOSTING_UI_ONLY === "1") {
             await verifyHostingWorkflow(page);
             console.log("Hosting workflow browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_COMPONENT_STATUS_ONLY === "1") {
+            await verifyComponentStatus(page);
+            console.log("Component status browser checks passed.");
             return;
         }
         if (process.env.ACCORD_INVENTORY_DEPENDENCIES_ONLY === "1") {

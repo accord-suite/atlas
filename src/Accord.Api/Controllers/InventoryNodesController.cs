@@ -81,6 +81,13 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
         return result is null ? NotFound() : Ok(result);
     }
 
+    [HttpGet("{id:guid}/status-page")]
+    public async Task<IActionResult> StatusPage(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await graph.GetComponentStatusAsync(User, id, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
     [HttpPost("{id:guid}/dependencies")]
     public async Task<IActionResult> CreateDependency(
         Guid id, [FromBody] CreateDependencyRequest request, CancellationToken cancellationToken)

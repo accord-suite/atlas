@@ -390,6 +390,7 @@
                     </div>
                 }
                 <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />@if (detail.DirectStatus is not null) { <text>; direct status: </text><strong>@detail.DirectStatus</strong> }.</p>
+                <p><a href="@($"/inventory/{detail.Id}/status")">View component status</a></p>
                 @if (!string.IsNullOrWhiteSpace(detail.Description)) { <p>@detail.Description</p> }
                 <dl>
                     @if (!string.IsNullOrWhiteSpace(detail.PublicDisplayName)) { <dt>Public display name</dt><dd>@detail.PublicDisplayName</dd> }
