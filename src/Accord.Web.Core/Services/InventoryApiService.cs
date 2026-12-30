@@ -218,8 +218,8 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<InventoryImportResponse>> ValidateImportAsync(string csv) =>
         SendAsync<InventoryImportResponse>(HttpMethod.Post, "api/v1/nodes/import/validate", new InventoryImportRequest(csv));
 
-    public virtual Task<InventoryApiResponse<InventoryImportResponse>> ImportAsync(string csv) =>
-        SendAsync<InventoryImportResponse>(HttpMethod.Post, "api/v1/nodes/import", new InventoryImportRequest(csv));
+    public virtual Task<InventoryApiResponse<InventoryImportResponse>> ImportAsync(string csv, IReadOnlyList<string> confirmedOrgUnits) =>
+        SendAsync<InventoryImportResponse>(HttpMethod.Post, "api/v1/nodes/import", new InventoryImportRequest(csv, confirmedOrgUnits));
 
     public virtual Task<InventoryApiResponse<bool>> UpdateAsync(Guid id, UpdateNodeRequest request) =>
         SendWithoutContentAsync($"api/v1/nodes/{id}/edit", request);

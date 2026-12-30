@@ -163,14 +163,17 @@ persona switcher to development.
 The inventory API returns `orgUnitName` for readable records; reference-only
 records omit it.
 
-The import template uses `Name`, `Kind`, `Component Type`, `Org unit ID`,
-`Owning group ID`, `Environment`, `Environment Name`, `Criticality`,
+The import template uses `Name`, `Kind`, `Component Type`, `Org unit`,
+`Owning group`, `Environment`, `Environment Name`, `Criticality`,
 `Ownership and Visibility`, `Solution Type`, `Lifecycle Stage`, `Description`,
 `Link`, `Dependencies`, `Documentation`, `Tech Contact`, `Fit`, and `Code Repo`,
-in that order. The wizard lists active choices and org unit/group IDs;
-IDs are database-specific, and the group is optional for administrators.
-Validation identifies the offending field values, including unknown
-org units and groups outside the selected org unit. Files must be UTF-8 CSV, at most 1 MB
+in that order. The wizard lists active choices and org unit/group names.
+Names match case-insensitively and ignore surrounding spaces; an owning group
+is optional but must already exist in the specified org unit. Missing org
+units are presented individually for confirmation and created as root org
+units only when the entire import succeeds. Every proposed org unit must be
+confirmed, including on the API. Ambiguous names and unknown groups are errors.
+Files must be UTF-8 CSV, at most 1 MB
 and 1,000 nonblank data rows, with no multiline fields. Dependency names are
 comma-separated, refer to components in the file or inventory, and cannot
 themselves contain commas. Imported dependencies are Hard and proposed for

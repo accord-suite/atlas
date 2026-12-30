@@ -58,9 +58,10 @@ public sealed record CreateNodeRequest(
     short UpstreamSeverity = 1, short UpstreamRelationshipType = 1, ComponentMetadata? ComponentMetadata = null,
     string? Description = null, string? ServiceUrl = null, string? DocumentationUrl = null, string? CodeRepoUrl = null);
 public sealed record CreateNodeResponse(Guid Id);
-public sealed record InventoryImportRequest(string? Csv);
+public sealed record InventoryImportRequest(string? Csv, IReadOnlyList<string>? ConfirmedOrgUnits = null);
 public sealed record InventoryImportRow(int Line, string Name, IReadOnlyList<string> Errors, Guid? Id = null);
-public sealed record InventoryImportResponse(IReadOnlyList<InventoryImportRow> Rows, bool CanImport, bool Imported);
+public sealed record InventoryImportResponse(
+    IReadOnlyList<InventoryImportRow> Rows, bool CanImport, bool Imported, IReadOnlyList<string> NewOrgUnits);
 public sealed record UpdateNodeRequest(
     uint? RowVersion, string? Name, short? Environment, short? LifecycleStage, short? CriticalityTier,
     string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,

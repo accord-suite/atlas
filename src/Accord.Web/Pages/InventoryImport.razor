@@ -45,25 +45,26 @@ else
             <p><a download="accord-components-template.csv"
                   href="@TemplateUrl">Download template</a></p>
             <details>
-                <summary>Template values and org unit IDs</summary>
+                <summary>Template values and org units</summary>
                 @foreach (var (group, label) in OptionGroups)
                 {
                     <p><strong>@label:</strong> @string.Join(", ", _taxonomy!.ComponentOptions.Where(option => option.Group == group && option.IsActive).Select(option => option.Name)).</p>
                 }
                 <p><strong>Criticality:</strong> Tier 1, Tier 2, Tier 3, or Tier 4.</p>
                 <p>Links must use HTTPS. Technical contact is an email address or team alias.</p>
-                <p>Copy an org unit ID below into each CSV row. IDs are specific to this database; IDs from another installation may not work.
-                    The owning group ID is optional; if supplied, copy an ID belonging to the selected org unit.</p>
+                <p>Enter an org unit name in each row. Names are matched without regard to case or surrounding spaces.
+                    Missing org units can be confirmed for creation as root org units during validation.
+                    The owning group name is optional; if supplied, it must already exist in the specified org unit.</p>
                 <div class="table-container" role="region" aria-label="Available org units" tabindex="0">
-                    <table><thead><tr><th scope="col">Org unit</th><th scope="col">Org unit ID</th></tr></thead>
-                        <tbody>@foreach (var org in _options!.OrgUnits) { <tr><td>@org.Name</td><td>@org.Id</td></tr> }</tbody>
+                    <table><thead><tr><th scope="col">Org unit</th></tr></thead>
+                        <tbody>@foreach (var org in _options!.OrgUnits) { <tr><td>@org.Name</td></tr> }</tbody>
                     </table>
                 </div>
                 @if (_options!.Groups.Count > 0)
                 {
                     <div class="table-container" role="region" aria-label="Available owning groups" tabindex="0">
-                        <table><thead><tr><th scope="col">Group</th><th scope="col">Org unit</th><th scope="col">Owning group ID</th></tr></thead>
-                            <tbody>@foreach (var group in _options.Groups) { <tr><td>@group.Name</td><td>@group.OrgUnitName</td><td>@group.Id</td></tr> }</tbody>
+                        <table><thead><tr><th scope="col">Group</th><th scope="col">Org unit</th></tr></thead>
+                            <tbody>@foreach (var group in _options.Groups) { <tr><td>@group.Name</td><td>@group.OrgUnitName</td></tr> }</tbody>
                         </table>
                     </div>
                 }
@@ -83,7 +84,9 @@ else
         }
         else if (_step == 3 && _validation is not null)
         {
-            <p role="status">@(_validation.CanImport ? "All rows are valid and ready to import." : "Correct the errors and upload the file again. Nothing has been imported.")</p>
+            <p role="status">@(_validation.CanImport
+                ? _validation.NewOrgUnits.Count == 0 ? "All rows are valid and ready to import." : "All rows are valid. Confirm every new org unit before importing."
+                : "Correct the errors and upload the file again. Nothing has been imported.")</p>
             <div class="table-container" role="region" aria-label="Validation results" tabindex="0">
                 <table><thead><tr><th scope="col">Line</th><th scope="col">Name</th><th scope="col">Validation result</th></tr></thead>
                     <tbody>
@@ -97,9 +100,23 @@ else
                     </tbody>
                 </table>
             </div>
+            @if (_validation.NewOrgUnits.Count > 0)
+            {
+                <fieldset class="import-confirmations">
+                    <legend>Confirm new org units</legend>
+                    <p>These root org units do not exist. Each one will be created only if the entire import succeeds.</p>
+                    @foreach (var org in _validation.NewOrgUnits)
+                    {
+                        <label class="inline-option">
+                            <input type="checkbox" checked="@_confirmedOrgUnits.Contains(org)" @onchange="args => ConfirmOrgUnit(org, args)" />
+                            <span>Create org unit: @org</span>
+                        </label>
+                    }
+                </fieldset>
+            }
             <div class="inventory-pagination">
                 <button class="secondary" type="button" @onclick="ChooseAnotherFile" disabled="@_busy">Choose another file</button>
-                <button type="button" @onclick="ImportAsync" disabled="@(_busy || !_validation.CanImport || _csv is null)">Import components</button>
+                <button type="button" @onclick="ImportAsync" disabled="@(_busy || !_validation.CanImport || _csv is null || !AllOrgUnitsConfirmed)">Import components</button>
             </div>
         }
         else if (_step == 4 && _results is not null)
@@ -120,7 +137,7 @@ else
 
 @code {
     private const long MaxFileBytes = 1_000_000;
-    private const string TemplateHeader = "Name,Kind,Component Type,Org unit ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
+    private const string TemplateHeader = "Name,Kind,Component Type,Org unit,Owning group,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
     private static readonly (string Group, string Label)[] OptionGroups =
         [("kind", "Kind"), ("component_type", "Component Type"), ("environment", "Environment"),
          ("management", "Ownership and Visibility"), ("solution_type", "Solution Type"),
@@ -129,11 +146,20 @@ else
     private InventoryOptionsResponse? _options;
     private TaxonomyResponse? _taxonomy;
     private InventoryImportResponse? _validation, _results;
+    private readonly HashSet<string> _confirmedOrgUnits = new(StringComparer.Ordinal);
     private string? _csv, _fileName, _error;
     private bool _loading = true, _allowed, _busy, _focusStep;
     private int _step = 1;
     private ElementReference _stepHeading;
     private string StepTitle => _step switch { 1 => "Download template", 2 => "Upload components", 3 => "Validation", _ => "Results" };
+    private bool AllOrgUnitsConfirmed => _validation is not null &&
+        _validation.NewOrgUnits.All(org => _confirmedOrgUnits.Contains(org));
+
+    private void ConfirmOrgUnit(string name, ChangeEventArgs args)
+    {
+        if (args.Value is true) _confirmedOrgUnits.Add(name);
+        else _confirmedOrgUnits.Remove(name);
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -189,6 +215,7 @@ else
     {
         _csv = _fileName = null;
         _validation = null;
+        _confirmedOrgUnits.Clear();
         _error = null;
         if (args.File.Size > MaxFileBytes)
         {
@@ -220,6 +247,7 @@ else
                 return;
             }
             _validation = response.Value;
+            _confirmedOrgUnits.Clear();
             SetStep(3);
         }
         catch (HttpRequestException) { _error = "Unable to connect to the inventory server."; }
@@ -229,12 +257,12 @@ else
 
     private async Task ImportAsync()
     {
-        if (_busy || _csv is null || _validation?.CanImport != true) return;
+        if (_busy || _csv is null || _validation?.CanImport != true || !AllOrgUnitsConfirmed) return;
         _busy = true;
         _error = null;
         try
         {
-            var response = await Api.ImportAsync(_csv);
+            var response = await Api.ImportAsync(_csv, _confirmedOrgUnits.ToArray());
             if (!response.IsSuccess || response.Value is null)
             {
                 _validation = null;
@@ -245,12 +273,14 @@ else
             if (!response.Value.Imported)
             {
                 _validation = response.Value;
+                _confirmedOrgUnits.Clear();
                 _error = "The file is no longer valid. Review the results below; nothing was imported.";
                 return;
             }
             _results = response.Value;
             _csv = _fileName = null;
             _validation = null;
+            _confirmedOrgUnits.Clear();
             SetStep(4);
         }
         catch (HttpRequestException)

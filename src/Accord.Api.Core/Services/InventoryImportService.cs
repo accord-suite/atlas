@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Net.Mail;
 using System.Text;
 using Accord.Domain.Inventory;
+using Accord.Domain.Organization;
 using Accord.Infrastructure.Inventory;
 using Accord.Shared.Inventory;
 using Microsoft.EntityFrameworkCore;
@@ -10,11 +11,11 @@ namespace Accord.Api.Core.Services;
 
 public class InventoryImportService(
     InventoryDbContext db, NodeAuthorizationService authorization, InventoryMutationLock mutationLock,
-    InventoryNodeService nodes, InventoryGraphService graph)
+    InventoryNodeService nodes, InventoryGraphService graph, InventoryAuditService audit)
 {
     public const int MaxBytes = 1_000_000;
     public const int MaxRows = 1000;
-    private static readonly string[] Header = ["Name", "Kind", "Component Type", "Org unit ID", "Owning group ID",
+    private static readonly string[] Header = ["Name", "Kind", "Component Type", "Org unit", "Owning group",
         "Environment", "Environment Name", "Criticality", "Ownership and Visibility", "Solution Type",
         "Lifecycle Stage", "Description", "Link", "Dependencies", "Documentation", "Tech Contact", "Fit", "Code Repo"];
     private static readonly Dictionary<string, CriticalityTier> Criticalities = new(StringComparer.OrdinalIgnoreCase)
@@ -24,13 +25,13 @@ public class InventoryImportService(
     };
 
     private sealed record ParsedRow(int Line, string Name, List<string> Errors, CreateNodeRequest? Request,
-        IReadOnlyList<string>? Dependencies = null);
-    private enum PermissionFailure { None, OrgUnitNotFound, GroupNotFound, Unauthorized }
-    private sealed record Validation(List<ParsedRow> Rows)
+        IReadOnlyList<string>? Dependencies = null, string OrgName = "", string GroupName = "");
+    private sealed record Validation(List<ParsedRow> Rows, List<OrgUnit> NewOrgUnits)
     {
         public bool CanImport => Rows.Count > 0 && Rows.All(row => row.Errors.Count == 0 && row.Request is not null);
         public InventoryImportResponse Response() =>
-            new(Rows.Select(row => new InventoryImportRow(row.Line, row.Name, row.Errors)).ToArray(), CanImport, false);
+            new(Rows.Select(row => new InventoryImportRow(row.Line, row.Name, row.Errors)).ToArray(), CanImport, false,
+                NewOrgUnits.Select(org => org.Name).ToArray());
     }
 
     public virtual async Task<InventoryImportResponse?> ValidateAsync(
@@ -48,6 +49,18 @@ public class InventoryImportService(
         if (!await authorization.IsSystemAdminAsync(principal, cancellationToken)) return null;
         var validation = await ValidateCoreAsync(principal, request.Csv, cancellationToken);
         if (!validation.CanImport) return validation.Response();
+        var confirmed = request.ConfirmedOrgUnits ?? [];
+        if (confirmed.Count != validation.NewOrgUnits.Count ||
+            !confirmed.ToHashSet(StringComparer.Ordinal).SetEquals(validation.NewOrgUnits.Select(org => org.Name)))
+        {
+            validation.Rows[0].Errors.Add("The org units requiring creation changed or were not all confirmed. Validate the file again.");
+            return validation.Response();
+        }
+        foreach (var org in validation.NewOrgUnits)
+        {
+            db.OrgUnits.Add(org);
+            await audit.RecordAsync(principal, org.Id, "org-unit.create", cancellationToken);
+        }
         var imported = new List<InventoryImportRow>(validation.Rows.Count);
         var created = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var row in validation.Rows)
@@ -84,7 +97,7 @@ public class InventoryImportService(
         }
         await graph.RecomputeStatusesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new(imported, false, true);
+        return new(imported, false, true, []);
     }
 
     private async Task<Validation> ValidateCoreAsync(
@@ -94,13 +107,12 @@ public class InventoryImportService(
         if (string.IsNullOrWhiteSpace(csv) || Encoding.UTF8.GetByteCount(csv) > MaxBytes)
         {
             rows.Add(new(1, "", ["Upload a non-empty CSV file of at most 1 MB."], null));
-            return new(rows);
+            return new(rows, []);
         }
 
         using var input = new StringReader(csv);
         var line = 0;
         var headerSeen = false;
-        var permissions = new Dictionary<(Guid OrgId, Guid? GroupId, ArchitectureLayer Layer), PermissionFailure>();
         var optionRows = await db.ComponentOptions.AsNoTracking().Where(option => option.IsActive).ToListAsync(cancellationToken);
         var optionLookup = optionRows.ToDictionary(option => (option.Group, option.Name.Trim().ToLowerInvariant()));
         while (input.ReadLine() is { } text)
@@ -111,13 +123,13 @@ public class InventoryImportService(
             if (headerSeen && rows.Count == MaxRows)
             {
                 rows.Add(new(line, "", [$"A file may contain at most {MaxRows} rows."], null));
-                return new(rows);
+                return new(rows, []);
             }
             var fields = ParseLine(text);
             if (fields is null)
             {
                 rows.Add(new(line, "", [$"Malformed CSV row '{text}'. Check quotation marks and columns; fields cannot span lines."], null));
-                if (!headerSeen) return new(rows);
+                if (!headerSeen) return new(rows, []);
                 continue;
             }
             if (!headerSeen)
@@ -127,7 +139,7 @@ public class InventoryImportService(
                         .Equals(Header[index], StringComparison.OrdinalIgnoreCase)).All(match => match))
                 {
                     rows.Add(new(line, "", [$"The header '{text}' does not match the template. Download a new template."], null));
-                    return new(rows);
+                    return new(rows, []);
                 }
                 headerSeen = true;
                 continue;
@@ -152,18 +164,17 @@ public class InventoryImportService(
             var kindOption = Option("kind", 1, true);
             var componentType = Option("component_type", 2, true);
             var orgText = fields[3].Trim();
-            var orgOk = Guid.TryParse(orgText, out var orgId) && orgId != Guid.Empty;
             var groupText = fields[4].Trim();
-            var groupOk = groupText.Length == 0 || (Guid.TryParse(groupText, out _) && Guid.Parse(groupText) != Guid.Empty);
-            var groupId = groupText.Length > 0 && groupOk ? Guid.Parse(groupText) : (Guid?)null;
+            var orgOk = orgText.Length is > 0 and <= 200 && !orgText.Any(char.IsControl) && !Guid.TryParse(orgText, out _);
+            var groupOk = groupText.Length <= 200 && !groupText.Any(char.IsControl) && !Guid.TryParse(groupText, out _);
             var environmentOption = Option("environment", 5, true);
             var criticalityOk = Criticalities.TryGetValue(fields[7].Trim(), out var criticality);
             var management = Option("management", 8, true);
             var solutionType = Option("solution_type", 9, false);
             var lifecycle = Option("lifecycle", 10, true);
             var fit = Option("fit", 16, false);
-            if (!orgOk) errors.Add($"Org unit ID '{fields[3]}' is not a valid, non-empty ID.");
-            if (!groupOk) errors.Add($"Owning group ID '{fields[4]}' is not a valid, non-empty ID; leave it blank or enter a valid ID.");
+            if (!orgOk) errors.Add($"Org unit '{fields[3]}' must be a nonempty name of at most 200 characters, not an ID.");
+            if (!groupOk) errors.Add($"Owning group '{fields[4]}' must be a name of at most 200 characters, not an ID.");
             if (!criticalityOk) errors.Add($"Criticality '{fields[7]}' must be a value from the template instructions.");
             if (fields[6].Trim().Length > 50 || fields[6].Any(char.IsControl))
                 errors.Add($"Environment Name '{fields[6]}' must be at most 50 characters and contain no control characters.");
@@ -185,38 +196,68 @@ public class InventoryImportService(
                 criticalityOk && componentType is not null && management is not null && lifecycle?.Behavior is short lifecycleBehavior)
             {
                 var kind = (NodeKind)kindValue;
-                var permissionKey = (OrgId: orgId, GroupId: groupId, Layer: InventoryNodeService.LayerFor(kind));
-                if (!permissions.TryGetValue(permissionKey, out var failure))
-                {
-                    if (!await authorization.CanCreateAsync(principal, orgId, groupId, permissionKey.Layer, cancellationToken))
-                    {
-                        if (!await db.OrgUnits.AnyAsync(org => org.Id == orgId, cancellationToken))
-                            failure = PermissionFailure.OrgUnitNotFound;
-                        else if (groupId is not null && !await db.Groups.AnyAsync(
-                            group => group.Id == groupId && group.OrgUnitId == orgId, cancellationToken))
-                            failure = PermissionFailure.GroupNotFound;
-                        else
-                            failure = PermissionFailure.Unauthorized;
-                    }
-                    permissions.Add(permissionKey, failure);
-                }
-                if (failure == PermissionFailure.OrgUnitNotFound)
-                    errors.Add($"Org unit ID '{fields[3]}' was not found. Copy an ID from the import template instructions.");
-                else if (failure == PermissionFailure.GroupNotFound)
-                    errors.Add($"Owning group ID '{fields[4]}' was not found in org unit ID '{fields[3]}'. Leave it blank or copy a matching ID from the import template instructions.");
-                else if (failure == PermissionFailure.Unauthorized)
-                    errors.Add($"The current account cannot create kind '{fields[1]}' for org unit ID '{fields[3]}' and owning group ID '{fields[4]}'.");
-                request = new(name, (short)kind, orgId, environment, lifecycleBehavior,
-                    (short)criticality, groupId, ComponentMetadata: new(componentType.Id, management.Id, solutionType?.Id,
+                request = new(name, (short)kind, Guid.Empty, environment, lifecycleBehavior,
+                    (short)criticality, null, ComponentMetadata: new(componentType.Id, management.Id, solutionType?.Id,
                         lifecycle.Id, fit?.Id, fields[6].Trim(), contact),
                     Description: fields[11].Trim(), ServiceUrl: fields[12].Trim(),
                     DocumentationUrl: fields[14].Trim(), CodeRepoUrl: fields[17].Trim());
             }
-            rows.Add(new(line, name, errors, request, dependencies));
+            rows.Add(new(line, name, errors, request, dependencies, orgOk ? orgText : "", groupOk ? groupText : ""));
         }
 
         if (rows.Count == 0)
             rows.Add(new(1, "", ["The file must contain at least one component row."], null));
+
+        var referenceNames = rows.SelectMany(row => new[] { row.OrgName, row.GroupName })
+            .Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+        var referenceKeys = await NormalizeNamesAsync(referenceNames, cancellationToken);
+        var referenceLookup = referenceNames.Select((name, index) => (name, Key: referenceKeys[index]))
+            .ToDictionary(item => item.name, item => item.Key, StringComparer.Ordinal);
+        var orgMatches = await db.OrgUnits.AsNoTracking().Where(org => referenceKeys.Contains(org.Name.Trim().ToLower()))
+            .Select(org => new { org.Id, Key = org.Name.Trim().ToLower() }).ToListAsync(cancellationToken);
+        var groupMatches = await db.Groups.AsNoTracking().Where(group => referenceKeys.Contains(group.Name.Trim().ToLower()))
+            .Select(group => new { group.Id, group.OrgUnitId, Key = group.Name.Trim().ToLower() }).ToListAsync(cancellationToken);
+        var newOrgs = new Dictionary<string, OrgUnit>(StringComparer.Ordinal);
+        var permissions = new Dictionary<(Guid OrgId, Guid? GroupId, ArchitectureLayer Layer), bool>();
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (row.OrgName.Length == 0) continue;
+            var orgKey = referenceLookup[row.OrgName];
+            var matchingOrgs = orgMatches.Where(org => org.Key == orgKey).ToArray();
+            if (matchingOrgs.Length > 1)
+            {
+                row.Errors.Add($"Org unit name '{row.OrgName}' matches multiple org units. Rename them before importing.");
+                continue;
+            }
+            var isNew = matchingOrgs.Length == 0;
+            if (isNew && !newOrgs.ContainsKey(orgKey)) newOrgs.Add(orgKey, new OrgUnit { Name = row.OrgName });
+            var orgId = isNew ? newOrgs[orgKey].Id : matchingOrgs[0].Id;
+            Guid? groupId = null;
+            if (row.GroupName.Length > 0)
+            {
+                var matchingGroups = groupMatches.Where(group => group.OrgUnitId == orgId && group.Key == referenceLookup[row.GroupName]).ToArray();
+                if (matchingGroups.Length == 0)
+                    row.Errors.Add($"Owning group '{row.GroupName}' was not found in org unit '{row.OrgName}'. Create it first or leave the group blank.");
+                else if (matchingGroups.Length > 1)
+                    row.Errors.Add($"Owning group '{row.GroupName}' matches multiple groups in org unit '{row.OrgName}'. Rename them before importing.");
+                else groupId = matchingGroups[0].Id;
+            }
+            if (row.Request is null) continue;
+            var resolved = row.Request with { OrgUnitId = orgId, OwnerGroupId = groupId };
+            rows[index] = row with { Request = resolved };
+            if (!isNew && (row.GroupName.Length == 0 || groupId is not null))
+            {
+                var key = (orgId, groupId, InventoryNodeService.LayerFor((NodeKind)resolved.NodeKind));
+                if (!permissions.TryGetValue(key, out var allowed))
+                {
+                    allowed = await authorization.CanCreateAsync(principal, key.orgId, key.groupId, key.Item3, cancellationToken);
+                    permissions.Add(key, allowed);
+                }
+                if (!allowed)
+                    row.Errors.Add($"The current account cannot create kind '{resolved.NodeKind}' for org unit '{row.OrgName}' and owning group '{row.GroupName}'.");
+            }
+        }
 
         var namedRows = rows.Where(row => row.Name.Length is > 0 and <= 200 && !row.Name.Any(char.IsControl)).ToArray();
         var dependencyNames = rows.SelectMany(row => row.Dependencies ?? []).Distinct(StringComparer.Ordinal).ToArray();
@@ -286,7 +327,7 @@ public class InventoryImportService(
                     foreach (var next in upstream.Dependencies ?? []) pending.Push(normalized[next]);
             }
         }
-        return new(rows);
+        return new(rows, newOrgs.Values.OrderBy(org => org.Name, StringComparer.Ordinal).ToList());
     }
 
     private Task<string[]> NormalizeNamesAsync(string[] names, CancellationToken cancellationToken) =>

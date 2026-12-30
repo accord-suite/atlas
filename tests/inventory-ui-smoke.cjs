@@ -505,8 +505,9 @@ async function verifyOutageRedesign(page) {
 
 async function verifyImportWizard(page) {
     const origin = "http://127.0.0.1:5187";
-    const org = "10000000-0000-0000-0000-000000000001";
-    const header = "Name,Kind,Component Type,Org unit ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
+    const orgId = "10000000-0000-0000-0000-000000000001";
+    const org = "Demo faculty";
+    const header = "Name,Kind,Component Type,Org unit,Owning group,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
     const stamp = Date.now();
     const first = `Import app ${stamp}`, second = `Import business ${stamp}`;
     const row = (name, kind = "User application", environment = "Production", dependencies = "") =>
@@ -544,22 +545,20 @@ async function verifyImportWizard(page) {
     assert.equal((await bom.json()).canImport, true, "UTF-8 BOM and quoted headers must be accepted");
     const invalidOwnership = await post("/api/v1/nodes/import/validate", {
         csv: header + [
-            row(`Bad org unit ${stamp}`).replace(org, "ffffffff-ffff-ffff-ffff-ffffffffffff"),
-            row(`Uppercase bad org unit ${stamp}`).replace(org, "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
-            row(`Wrong org unit group ${stamp}`).replace(`${org},,`, `${org},30000000-0000-0000-0000-000000000003,`),
-            row(`Unknown group ${stamp}`).replace(`${org},,`, `${org},ffffffff-ffff-ffff-ffff-ffffffffffff,`),
-            row(`Malformed org unit ${stamp}`).replace(org, "not-an-org-unit-id"),
-            row(`Malformed group ${stamp}`).replace(`${org},,`, `${org},not-a-group-id,`)
+            row(`ID org unit ${stamp}`).replace(org, orgId),
+            row(`Empty org unit ${stamp}`).replace(`${org},,`, ",,"),
+            row(`Wrong org unit group ${stamp}`).replace(`${org},,`, `${org},Other creators,`),
+            row(`Unknown group ${stamp}`).replace(`${org},,`, `${org},Unknown group,`),
+            row(`ID group ${stamp}`).replace(`${org},,`, `${org},30000000-0000-0000-0000-000000000001,`)
         ].join("\r\n")
     });
     const ownershipRows = (await invalidOwnership.json()).rows;
-    assert.equal(ownershipRows.length, 6);
-    assert.ok(ownershipRows[0].errors.some(error => error.includes("Org unit ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found.")));
-    assert.ok(ownershipRows[1].errors.some(error => error.includes("Org unit ID 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF' was not found.")));
-    assert.ok(ownershipRows[2].errors.some(error => error.includes(`Owning group ID '30000000-0000-0000-0000-000000000003' was not found in org unit ID '${org}'.`)));
-    assert.ok(ownershipRows[3].errors.some(error => error.includes(`Owning group ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found in org unit ID '${org}'.`)));
-    assert.ok(ownershipRows[4].errors.some(error => error.includes("Org unit ID 'not-an-org-unit-id' is not a valid, non-empty ID.")));
-    assert.ok(ownershipRows[5].errors.some(error => error.includes("Owning group ID 'not-a-group-id' is not a valid, non-empty ID")));
+    assert.equal(ownershipRows.length, 5);
+    assert.ok(ownershipRows[0].errors.some(error => error.includes(`Org unit '${orgId}'`)));
+    assert.ok(ownershipRows[1].errors.some(error => error.includes("Org unit ''")));
+    assert.ok(ownershipRows[2].errors.some(error => error.includes(`Owning group 'Other creators' was not found in org unit '${org}'`)));
+    assert.ok(ownershipRows[3].errors.some(error => error.includes(`Owning group 'Unknown group' was not found in org unit '${org}'`)));
+    assert.ok(ownershipRows[4].errors.some(error => error.includes("Owning group '30000000-0000-0000-0000-000000000001'")));
     const invalidFields = row(`Invalid fields ${stamp}`).split(",");
     invalidFields[7] = "Tier 9";
     invalidFields[12] = "http://example.test";
@@ -587,8 +586,8 @@ async function verifyImportWizard(page) {
     assert.equal(download.suggestedFilename(), "accord-components-template.csv");
     const contents = await require("node:fs/promises").readFile(await download.path(), "utf8");
     assert.equal(contents, header);
-    await page.getByText("Template values and org unit IDs").click();
-    await page.getByRole("region", { name: "Available org units" }).getByText(org).waitFor();
+    await page.getByText("Template values and org units").click();
+    await page.getByRole("region", { name: "Available org units" }).getByText(org, { exact: true }).waitFor();
     await page.setViewportSize({ width: 320, height: 800 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
         "the template instructions must reflow on a narrow screen");
@@ -631,7 +630,7 @@ async function verifyImportWizard(page) {
     assert.equal(await page.getByRole("button", { name: "Import components" }).isEnabled(), true);
 
     const create = await post("/api/v1/nodes", {
-        name: first, nodeKind: 2, orgUnitId: org, environment: 1, lifecycleStage: 1,
+        name: first, nodeKind: 2, orgUnitId: orgId, environment: 1, lifecycleStage: 1,
         criticalityTier: 2, ownerGroupId: null
     });
     assert.equal(create.status(), 201);
@@ -642,7 +641,7 @@ async function verifyImportWizard(page) {
     let listing = await (await page.context().request.get(`${origin}/api/v1/nodes`)).json();
     assert.equal(listing.filter(item => item.name === second).length, 0, "a stale import must create no rows");
     const duplicateCreate = await post("/api/v1/nodes", {
-        name: ` ${first.toUpperCase()} `, nodeKind: 5, orgUnitId: org, environment: 1,
+        name: ` ${first.toUpperCase()} `, nodeKind: 5, orgUnitId: orgId, environment: 1,
         lifecycleStage: 1, criticalityTier: 2, ownerGroupId: null
     });
     assert.equal(duplicateCreate.status(), 409);
@@ -675,7 +674,7 @@ async function verifyImportWizard(page) {
     assert.equal(listing.find(item => item.name === second).nodeKind, "BusinessService");
     const imported = await (await page.context().request.get(
         `${origin}/api/v1/nodes/${listing.find(item => item.name === importedFirst).id}`)).json();
-    assert.equal(imported.orgUnitId, org);
+    assert.equal(imported.orgUnitId, orgId);
     assert.equal(imported.environment, "Prod");
     assert.equal(imported.lifecycleStage, "Active");
     assert.equal(imported.criticalityTier, "Tier2High");
@@ -684,6 +683,66 @@ async function verifyImportWizard(page) {
     assert.equal(imported.componentMetadata.technicalContact, "team@example.test");
     assert.equal(imported.componentMetadata.environmentName, "Prod");
     assert.equal(imported.serviceUrl, "https://example.test/");
+
+    const newOrgA = `New faculty A ${stamp}`, newOrgB = `New faculty B ${stamp}`;
+    const newOrgCsv = header + [
+        row(`New org first ${stamp}`).replace(org, newOrgA),
+        row(`New org second ${stamp}`).replace(org, ` ${newOrgA.toUpperCase()} `),
+        row(`New org third ${stamp}`).replace(org, newOrgB)
+    ].join("\r\n");
+    const proposed = await (await post("/api/v1/nodes/import/validate", { csv: newOrgCsv })).json();
+    assert.equal(proposed.canImport, true, JSON.stringify(proposed));
+    assert.deepEqual(proposed.newOrgUnits, [newOrgA, newOrgB]);
+    for (const confirmedOrgUnits of [[], [newOrgA]]) {
+        const denied = await (await post("/api/v1/nodes/import", { csv: newOrgCsv, confirmedOrgUnits })).json();
+        assert.equal(denied.imported, false);
+        assert.ok(denied.rows.some(item => item.errors.some(error => error.includes("not all confirmed"))));
+    }
+    let adminData = await (await page.context().request.get(`${origin}/api/v1/org-unit-administration`)).json();
+    assert.equal(adminData.orgUnits.some(item => item.name === newOrgA || item.name === newOrgB), false);
+    await page.getByRole("button", { name: "Import another file" }).click();
+    await page.getByRole("button", { name: "Continue to upload" }).click();
+    await upload(newOrgCsv);
+    await page.getByRole("button", { name: "Validate file" }).click();
+    await page.getByText("All rows are valid. Confirm every new org unit before importing.").waitFor();
+    const importButton = page.getByRole("button", { name: "Import components" });
+    const firstConfirm = page.getByRole("checkbox", { name: `Create org unit: ${newOrgA}` });
+    const secondConfirm = page.getByRole("checkbox", { name: `Create org unit: ${newOrgB}` });
+    assert.equal(await importButton.isDisabled(), true);
+    await firstConfirm.check();
+    assert.equal(await importButton.isDisabled(), true);
+    await secondConfirm.check();
+    assert.equal(await importButton.isEnabled(), true);
+    await firstConfirm.uncheck();
+    assert.equal(await importButton.isDisabled(), true);
+    await firstConfirm.check();
+    await importButton.click();
+    await page.getByText("Imported 3 component(s).").waitFor();
+    adminData = await (await page.context().request.get(`${origin}/api/v1/org-unit-administration`)).json();
+    const createdOrgA = adminData.orgUnits.find(item => item.name === newOrgA);
+    assert.ok(createdOrgA);
+    assert.ok(adminData.orgUnits.some(item => item.name === newOrgB));
+    listing = await (await page.context().request.get(`${origin}/api/v1/nodes`)).json();
+    const firstNewOrgNode = listing.find(item => item.name === `New org first ${stamp}`);
+    const secondNewOrgNode = listing.find(item => item.name === `New org second ${stamp}`);
+    const firstDetails = await (await page.context().request.get(`${origin}/api/v1/nodes/${firstNewOrgNode.id}`)).json();
+    const secondDetails = await (await page.context().request.get(`${origin}/api/v1/nodes/${secondNewOrgNode.id}`)).json();
+    assert.equal(firstDetails.orgUnitId, createdOrgA.id);
+    assert.equal(secondDetails.orgUnitId, createdOrgA.id);
+
+    const groupCsv = header + row(`Named group ${stamp}`).replace(`${org},,`, " demo FACULTY , DEMO CREATORS ,");
+    const groupImport = await (await post("/api/v1/nodes/import", { csv: groupCsv })).json();
+    assert.equal(groupImport.imported, true, JSON.stringify(groupImport));
+    const grants = await (await page.context().request.get(`${origin}/api/v1/nodes/${groupImport.rows[0].id}/groups`)).json();
+    assert.equal(grants.find(item => item.name === "Demo creators").accessLevel, 4);
+
+    const staleOrg = `Concurrent faculty ${stamp}`;
+    const staleOrgCsv = header + row(`Stale org import ${stamp}`).replace(org, staleOrg);
+    assert.deepEqual((await (await post("/api/v1/nodes/import/validate", { csv: staleOrgCsv })).json()).newOrgUnits, [staleOrg]);
+    assert.equal((await post("/api/v1/org-unit-administration/org-units", { name: staleOrg })).status(), 200);
+    const staleOrgResult = await (await post("/api/v1/nodes/import", { csv: staleOrgCsv, confirmedOrgUnits: [staleOrg] })).json();
+    assert.equal(staleOrgResult.imported, false);
+    assert.ok(staleOrgResult.rows[0].errors.some(error => error.includes("changed")));
 
     const provider = `Import provider ${stamp}`, consumer = `Import consumer ${stamp}`;
     const graphCsv = header + [row(provider, "Technology component"), row(consumer, "User application", "Production", provider)].join("\r\n");
