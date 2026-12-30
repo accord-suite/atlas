@@ -806,6 +806,7 @@ async function verifyImportWizard(page) {
 
     await page.getByRole("link", { name: "Import", exact: true }).click();
     await page.getByRole("heading", { name: "Step 1: Download template" }).waitFor();
+    await page.getByText("Imported dependencies are not hosting relationships", { exact: false }).waitFor();
     const [download] = await Promise.all([
         page.waitForEvent("download"),
         page.getByRole("link", { name: "Download template" }).click()

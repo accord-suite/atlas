@@ -163,6 +163,23 @@ async function main() {
                 !graph.getElementById(extra).hasClass("boundary") &&
                 !graph.getElementById(reference).hasClass("boundary");
         }, { host: nodes[0].id, hosted: nodes[1].id, primary: edges[0].id, extra: edges[1].id, reference: edges[2].id });
+        const bounds = await page.evaluate(({ host, hosted }) => {
+            const graph = document.querySelector(".dependency-map-canvas")._cyreg.cy;
+            const parent = graph.getElementById(host);
+            return {
+                host: parent.boundingBox({ includeLabels: false }),
+                hosted: graph.getElementById(hosted).boundingBox({ includeLabels: false }),
+                label: parent.boundingBox({ includeNodes: false, includeLabels: true }),
+                border: parent.style("border-width")
+            };
+        }, { host: nodes[0].id, hosted: nodes[1].id });
+        assert.ok(bounds.host.x1 < bounds.hosted.x1 && bounds.host.x2 > bounds.hosted.x2 &&
+            bounds.host.y1 < bounds.hosted.y1 && bounds.host.y2 > bounds.hosted.y2,
+            `Hosting boundary must visually surround its child: ${JSON.stringify(bounds)}`);
+        assert.ok(parseFloat(bounds.border) > 0, "Hosting boundary must have a visible border");
+        assert.ok(bounds.label.x1 >= bounds.host.x1 - 4 && bounds.label.x2 <= bounds.host.x2 + 4 &&
+            bounds.label.y1 >= bounds.host.y1 - 4 && bounds.label.y2 <= bounds.host.y2 + 4,
+            `Hosting label must fit inside the boundary: ${JSON.stringify(bounds)}`);
         assert.equal(await page.evaluate(id => window.testMapGraph.getElementById(id).style("shape"), nodes[2].id), "ellipse");
         await page.evaluate(id => window.testMapGraph.getElementById(id).emit("tap"), nodes[1].id);
         await page.getByRole("heading", { name: "Selected node: Readable consumer" }).waitFor();
