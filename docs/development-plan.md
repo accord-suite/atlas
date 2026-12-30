@@ -227,6 +227,13 @@ preserved fixture data. All 18 inventory PostgreSQL tests, including Hard and
 HostedOn propagation and edit conflict cases, and the API and browser smoke
 checks passed.
 
+Dependencies may now be created or imported against already-retired endpoints;
+readable component pages flag those relationships for review without disclosing
+reference-only lifecycle information. Active edges still prevent transitioning
+an active node to retired, and cycle and layer checks remain in force. The
+solution build, focused import/API/browser checks and full inventory browser
+workflow passed.
+
 The recursive status query was measured on PostgreSQL 16.13 against a synthetic
 10-layer DAG with 10,000 nodes, 90,000 approved edges, and one active outage
 source. Three `EXPLAIN ANALYZE` runs measured 14.6 ms, 15.6 ms, and 19.7 ms for
