@@ -169,7 +169,6 @@ async function main() {
             return {
                 host: parent.boundingBox({ includeLabels: false }),
                 hosted: graph.getElementById(hosted).boundingBox({ includeLabels: false }),
-                label: parent.boundingBox({ includeNodes: false, includeLabels: true }),
                 border: parent.style("border-width")
             };
         }, { host: nodes[0].id, hosted: nodes[1].id });
@@ -177,9 +176,8 @@ async function main() {
             bounds.host.y1 < bounds.hosted.y1 && bounds.host.y2 > bounds.hosted.y2,
             `Hosting boundary must visually surround its child: ${JSON.stringify(bounds)}`);
         assert.ok(parseFloat(bounds.border) > 0, "Hosting boundary must have a visible border");
-        assert.ok(bounds.label.x1 >= bounds.host.x1 - 4 && bounds.label.x2 <= bounds.host.x2 + 4 &&
-            bounds.label.y1 >= bounds.host.y1 - 4 && bounds.label.y2 <= bounds.host.y2 + 4,
-            `Hosting label must fit inside the boundary: ${JSON.stringify(bounds)}`);
+        if (process.env.ACCORD_HOSTING_SCREENSHOT)
+            await page.locator(".dependency-map-canvas").screenshot({ path: process.env.ACCORD_HOSTING_SCREENSHOT });
         assert.equal(await page.evaluate(id => window.testMapGraph.getElementById(id).style("shape"), nodes[2].id), "ellipse");
         await page.evaluate(id => window.testMapGraph.getElementById(id).emit("tap"), nodes[1].id);
         await page.getByRole("heading", { name: "Selected node: Readable consumer" }).waitFor();

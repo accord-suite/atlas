@@ -26,9 +26,7 @@ export function create(container, callback) {
             { selector: "node[kind = 'BusinessCapability']", style: { shape: "octagon" } },
             { selector: ":parent", style: {
                 shape: "round-rectangle", "background-opacity": 0.25, "border-style": "double",
-                "text-valign": "top", "text-halign": "left", "text-margin-x": 110,
-                "text-margin-y": 30, "text-background-color": "#15191e",
-                "text-background-opacity": 1, "text-background-padding": 3, padding: "60px"
+                "text-valign": "top", "text-margin-y": -8, padding: "30px"
             } },
             { selector: "edge.boundary", style: { display: "none" } },
             { selector: "edge", style: {
