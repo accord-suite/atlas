@@ -245,6 +245,8 @@ built-in types require administrators to review and add their rules.
 The solution build and eight focused PostgreSQL authorization and graph tests
 passed. Fresh initialization and repeatable upgrade from the prior baseline,
 including renamed types and existing data, were checked in isolated PostgreSQL.
+CSV dependency imports remain ordinary dependencies, not inferred hosting
+relationships; the import wizard now explains how to change and approve one.
 
 The recursive status query was measured on PostgreSQL 16.13 against a synthetic
 10-layer DAG with 10,000 nodes, 90,000 approved edges, and one active outage
@@ -551,6 +553,8 @@ not shown as confirmed containment. Browser checks passed for hosting creation,
 approval, rule administration, graph navigation, multiple hosts, redaction,
 filtering and large maps, along with dependency terminology and accessibility
 automation. Manual accessibility review and production identity remain open.
+Hosting boundary labels were repositioned to improve readability; focused
+diagram geometry and import browser regressions passed.
 
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
