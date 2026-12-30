@@ -563,6 +563,15 @@ approval, rule administration, graph navigation, multiple hosts, redaction,
 filtering and large maps, along with dependency terminology and accessibility
 automation. Manual accessibility review and production identity remain open.
 
+Readable inventory records now link to an authenticated component status page.
+It highlights affected visible upstream components, lists approved indirect
+dependencies, and shows authorized scheduled maintenance. Active planned
+impact is distinguished from unplanned health impact without exposing
+reference-only incident details. The solution build, focused component-status
+browser/API checks (including access, maintenance, propagation, error states,
+and automated accessibility), and full dependency-map browser regression
+passed against isolated PostgreSQL. The public static status page is unchanged.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
