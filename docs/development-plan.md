@@ -146,6 +146,10 @@ and editing are implemented. Optional test fixtures provide fictional preset and
 framework-tag examples, not official COBIT or CAUDIT data. Presets are selected
 from a dropdown; active framework tags are currently selected using checkboxes.
 Production defaults are outside task 3 and are tracked in the analysis list.
+CSV import now resolves org-unit and owning-group names rather than IDs.
+Administrators must explicitly confirm every missing org unit before the
+transaction creates it as a root unit; unknown groups remain validation errors.
+The solution build and focused import browser/API checks passed.
 Custom-field administration has also been implemented as part of task 10's
 scope; the remaining task 10 release gates are still open. Manual accessibility
 verification is tracked as a separate release gate. Automated
