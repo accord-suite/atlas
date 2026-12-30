@@ -150,6 +150,12 @@ CSV import now resolves org-unit and owning-group names rather than IDs.
 Administrators must explicitly confirm every missing org unit before the
 transaction creates it as a root unit; unknown groups remain validation errors.
 The solution build and focused import browser/API checks passed.
+Registration and overview editing now group mandatory, technical environment,
+and business fields, with provisional kind-specific defaults and a show-hidden
+control that preserves values. Readable summaries omit empty fields while
+retaining false and zero. The solution build, focused field-visibility and
+read-only profile checks, and full inventory browser workflow passed. These
+defaults remain subject to product and accessibility review.
 Custom-field administration has also been implemented as part of task 10's
 scope; the remaining task 10 release gates are still open. Manual accessibility
 verification is tracked as a separate release gate. Automated
