@@ -80,7 +80,7 @@ if (builder.Configuration.GetValue<bool>("DatabaseBootstrap:Run"))
     await using var scope = app.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>()
         .InitializeEmptyDatabaseAsync(inventoryConnectionString,
-            builder.Configuration["DatabaseBootstrap:OrganizationName"] ?? "Organization", CancellationToken.None);
+            builder.Configuration["DatabaseBootstrap:OrgUnitName"] ?? "Default org unit", CancellationToken.None);
     return;
 }
 

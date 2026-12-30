@@ -10,15 +10,15 @@ schema.
 ## Fresh installation
 
 The standalone Compose stack runs a one-shot initializer. Under a PostgreSQL
-advisory lock, it applies EF migrations and creates an initial organization
+advisory lock, it applies EF migrations and creates an initial org unit
 and impersonation identities in a single transaction, but only if the schema
 is empty. It creates no sample services, incidents, or dependencies. Set
-`ACCORD_ORGANIZATION_NAME` before the first run to change the default
-organization name. Subsequent runs leave existing schemas untouched.
+`ACCORD_ORG_UNIT_NAME` before the first run to change the default
+org unit name. Subsequent runs leave existing schemas untouched.
 
 For manual deployment, an authorized DBA can apply the idempotent
 `db-init/accord-baseline.sql` to an empty database. That SQL creates the schema
-and built-in component options, not the initial organization or impersonation
+and built-in component options, not the initial org unit or impersonation
 identities; provision those separately if not using the initializer.
 
 ## Updates and recovery

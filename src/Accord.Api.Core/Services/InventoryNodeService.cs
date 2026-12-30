@@ -76,7 +76,7 @@ public class InventoryNodeService(
         var details = await (from node in db.Nodes.AsNoTracking()
                              join org in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals org.Id
                              where readableIds.Contains(node.Id)
-                             select new { node.Id, Organization = org.Name, node.Environment, node.LifecycleStage, node.LifecycleOptionId })
+                             select new { node.Id, OrgUnitName = org.Name, node.Environment, node.LifecycleStage, node.LifecycleOptionId })
             .ToDictionaryAsync(node => node.Id, cancellationToken);
         var ownerRows = await (from owner in db.NodeOwners.AsNoTracking()
                                join user in db.Users.AsNoTracking() on owner.UserId equals user.Id
@@ -90,7 +90,7 @@ public class InventoryNodeService(
             details.TryGetValue(node.Id, out var detail);
             return new InventoryListItemResponse(node.Id, node.Name, node.NodeKind.ToString(),
                 statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString(),
-                detail?.Organization, detail?.Environment.ToString(), detail?.LifecycleStage.ToString(),
+                detail?.OrgUnitName, detail?.Environment.ToString(), detail?.LifecycleStage.ToString(),
                 detail is null ? null : owners.GetValueOrDefault(node.Id, []), detail?.LifecycleOptionId);
         }).ToArray();
         await transaction.CommitAsync(cancellationToken);
@@ -280,7 +280,7 @@ public class InventoryNodeService(
         var layer = LayerFor(kind);
         await using var transaction = await mutationLock.BeginAsync(cancellationToken);
         if (!await authorization.CanCreateAsync(principal, request.OrgUnitId, request.OwnerGroupId, layer, cancellationToken))
-            return new(InventoryResultCode.Forbidden, "You cannot create a node for this organization and owner group.");
+            return new(InventoryResultCode.Forbidden, "You cannot create a node for this org unit and owner group.");
         if (!await db.ComponentOptions.AnyAsync(option => option.Group == "kind" && option.Behavior == request.NodeKind && option.IsActive, cancellationToken) ||
             !await db.ComponentOptions.AnyAsync(option => option.Group == "environment" && option.Behavior == request.Environment && option.IsActive, cancellationToken))
             return new(InventoryResultCode.Invalid, "Select an active kind and environment.");
@@ -431,7 +431,7 @@ public class InventoryNodeService(
             .ToListAsync(cancellationToken);
         var orgIds = groups.Select(group => group.OrgUnitId).Distinct().ToArray();
         var orgs = await db.OrgUnits.AsNoTracking().Where(org => isAdmin || orgIds.Contains(org.Id))
-            .OrderBy(org => org.Name).Select(org => new InventoryOrgOption(org.Id, org.Name)).ToListAsync(cancellationToken);
+            .OrderBy(org => org.Name).Select(org => new InventoryOrgUnitOption(org.Id, org.Name)).ToListAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(groups, orgs);
     }

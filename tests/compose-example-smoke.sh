@@ -74,15 +74,15 @@ if [ "$ready" != true ]; then
 fi
 
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -c \
-    "UPDATE org_units SET name = 'Changed organization'"
+    "UPDATE org_units SET name = 'Changed org unit'"
 compose run --rm --no-deps initialize
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
-    "SELECT name FROM org_units" | grep -qx 'Changed organization'
+    "SELECT name FROM org_units" | grep -qx 'Changed org unit'
 
 port=$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "$(compose ps -q api)")
 curl -fsS -c "$temp_dir/cookies" -H 'Origin: http://127.0.0.1:5187' -H 'Content-Type: application/json' \
     --data '{"personaId":"admin"}' "http://127.0.0.1:$port/api/demo/session" | grep -q SystemAdmin
-curl -fsS -b "$temp_dir/cookies" "http://127.0.0.1:$port/api/v1/nodes/options" | grep -q 'Changed organization'
+curl -fsS -b "$temp_dir/cookies" "http://127.0.0.1:$port/api/v1/nodes/options" | grep -q 'Changed org unit'
 org_id=$(compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc 'SELECT id FROM org_units')
 curl -fsS -b "$temp_dir/cookies" -H 'Origin: http://127.0.0.1:5187' -H 'Content-Type: application/json' \
     --data "{\"name\":\"Test application\",\"nodeKind\":2,\"orgUnitId\":\"$org_id\",\"environment\":1,\"lifecycleStage\":1,\"criticalityTier\":1}" \

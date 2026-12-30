@@ -10,10 +10,10 @@ namespace Accord.Api.Core.Services;
 
 public sealed class DatabaseInitializer(ILogger<DatabaseInitializer> logger)
 {
-    public async Task InitializeEmptyDatabaseAsync(string connectionString, string organizationName, CancellationToken cancellationToken)
+    public async Task InitializeEmptyDatabaseAsync(string connectionString, string orgUnitName, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(organizationName) || organizationName.Trim().Length > 200)
-            throw new InvalidOperationException("Set DatabaseBootstrap:OrganizationName to a nonempty organization name of at most 200 characters.");
+        if (string.IsNullOrWhiteSpace(orgUnitName) || orgUnitName.Trim().Length > 200)
+            throw new InvalidOperationException("Set DatabaseBootstrap:OrgUnitName to a nonempty org unit name of at most 200 characters.");
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -50,7 +50,7 @@ public sealed class DatabaseInitializer(ILogger<DatabaseInitializer> logger)
         // Avoid Npgsql's missing-history probe aborting the shared PostgreSQL transaction.
         await db.Database.ExecuteSqlRawAsync(db.GetService<IHistoryRepository>().GetCreateIfNotExistsScript(), cancellationToken);
         await db.Database.MigrateAsync(cancellationToken);
-        db.OrgUnits.Add(new OrgUnit { Name = organizationName.Trim() });
+        db.OrgUnits.Add(new OrgUnit { Name = orgUnitName.Trim() });
         db.Users.AddRange(
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000001"), DisplayName = "Impersonated system administrator", ExternalSubjectId = "admin" },
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000002"), DisplayName = "Impersonated incident administrator", ExternalSubjectId = "incident" },
@@ -58,6 +58,6 @@ public sealed class DatabaseInitializer(ILogger<DatabaseInitializer> logger)
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000004"), DisplayName = "Impersonated federated partner", ExternalSubjectId = "partner" });
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        logger.LogInformation("Initialized an empty database with an organization and impersonation identities.");
+        logger.LogInformation("Initialized an empty database with an org unit and impersonation identities.");
     }
 }

@@ -14,7 +14,7 @@ public class InventoryImportService(
 {
     public const int MaxBytes = 1_000_000;
     public const int MaxRows = 1000;
-    private static readonly string[] Header = ["Name", "Kind", "Component Type", "Organization ID", "Owning group ID",
+    private static readonly string[] Header = ["Name", "Kind", "Component Type", "Org unit ID", "Owning group ID",
         "Environment", "Environment Name", "Criticality", "Ownership and Visibility", "Solution Type",
         "Lifecycle Stage", "Description", "Link", "Dependencies", "Documentation", "Tech Contact", "Fit", "Code Repo"];
     private static readonly Dictionary<string, CriticalityTier> Criticalities = new(StringComparer.OrdinalIgnoreCase)
@@ -25,7 +25,7 @@ public class InventoryImportService(
 
     private sealed record ParsedRow(int Line, string Name, List<string> Errors, CreateNodeRequest? Request,
         IReadOnlyList<string>? Dependencies = null);
-    private enum PermissionFailure { None, OrganizationNotFound, GroupNotFound, Unauthorized }
+    private enum PermissionFailure { None, OrgUnitNotFound, GroupNotFound, Unauthorized }
     private sealed record Validation(List<ParsedRow> Rows)
     {
         public bool CanImport => Rows.Count > 0 && Rows.All(row => row.Errors.Count == 0 && row.Request is not null);
@@ -162,7 +162,7 @@ public class InventoryImportService(
             var solutionType = Option("solution_type", 9, false);
             var lifecycle = Option("lifecycle", 10, true);
             var fit = Option("fit", 16, false);
-            if (!orgOk) errors.Add($"Organization ID '{fields[3]}' is not a valid, non-empty ID.");
+            if (!orgOk) errors.Add($"Org unit ID '{fields[3]}' is not a valid, non-empty ID.");
             if (!groupOk) errors.Add($"Owning group ID '{fields[4]}' is not a valid, non-empty ID; leave it blank or enter a valid ID.");
             if (!criticalityOk) errors.Add($"Criticality '{fields[7]}' must be a value from the template instructions.");
             if (fields[6].Trim().Length > 50 || fields[6].Any(char.IsControl))
@@ -191,7 +191,7 @@ public class InventoryImportService(
                     if (!await authorization.CanCreateAsync(principal, orgId, groupId, permissionKey.Layer, cancellationToken))
                     {
                         if (!await db.OrgUnits.AnyAsync(org => org.Id == orgId, cancellationToken))
-                            failure = PermissionFailure.OrganizationNotFound;
+                            failure = PermissionFailure.OrgUnitNotFound;
                         else if (groupId is not null && !await db.Groups.AnyAsync(
                             group => group.Id == groupId && group.OrgUnitId == orgId, cancellationToken))
                             failure = PermissionFailure.GroupNotFound;
@@ -200,12 +200,12 @@ public class InventoryImportService(
                     }
                     permissions.Add(permissionKey, failure);
                 }
-                if (failure == PermissionFailure.OrganizationNotFound)
-                    errors.Add($"Organization ID '{fields[3]}' was not found. Copy an ID from the import template instructions.");
+                if (failure == PermissionFailure.OrgUnitNotFound)
+                    errors.Add($"Org unit ID '{fields[3]}' was not found. Copy an ID from the import template instructions.");
                 else if (failure == PermissionFailure.GroupNotFound)
-                    errors.Add($"Owning group ID '{fields[4]}' was not found in organization ID '{fields[3]}'. Leave it blank or copy a matching ID from the import template instructions.");
+                    errors.Add($"Owning group ID '{fields[4]}' was not found in org unit ID '{fields[3]}'. Leave it blank or copy a matching ID from the import template instructions.");
                 else if (failure == PermissionFailure.Unauthorized)
-                    errors.Add($"The current account cannot create kind '{fields[1]}' for organization ID '{fields[3]}' and owning group ID '{fields[4]}'.");
+                    errors.Add($"The current account cannot create kind '{fields[1]}' for org unit ID '{fields[3]}' and owning group ID '{fields[4]}'.");
                 request = new(name, (short)kind, orgId, environment, lifecycleBehavior,
                     (short)criticality, groupId, ComponentMetadata: new(componentType.Id, management.Id, solutionType?.Id,
                         lifecycle.Id, fit?.Id, fields[6].Trim(), contact),

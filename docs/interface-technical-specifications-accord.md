@@ -105,7 +105,7 @@ These are design acceptance scenarios; persona descriptions are not evidence
 that a person has tested or approved the interface. In particular, Linda and
 David's source profiles have Read access to business capabilities: My Services
 must eventually support **relevant authorized services**, not just the
-current owned-node list. The precise relevance/subscription and organization
+current owned-node list. The precise relevance/subscription and org unit
 scope contract requires product and API design; do not infer it from names.
 
 ## 3. Application structure and navigation
@@ -158,14 +158,17 @@ persona switcher to development.
 | Governance / attestations | `/governance`, `/attestations/{campaignId}` | Planned; do not create dead navigation or invented counts. |
 | Administration | `/admin` | Planned and subject to scope, API and authorization. |
 
-The import template uses `Name`, `Kind`, `Component Type`, `Organization ID`,
+The inventory API returns `orgUnitName` for readable records; reference-only
+records omit it.
+
+The import template uses `Name`, `Kind`, `Component Type`, `Org unit ID`,
 `Owning group ID`, `Environment`, `Environment Name`, `Criticality`,
 `Ownership and Visibility`, `Solution Type`, `Lifecycle Stage`, `Description`,
 `Link`, `Dependencies`, `Documentation`, `Tech Contact`, `Fit`, and `Code Repo`,
-in that order. The wizard lists active choices and organization/group IDs;
+in that order. The wizard lists active choices and org unit/group IDs;
 IDs are database-specific, and the group is optional for administrators.
 Validation identifies the offending field values, including unknown
-organizations and groups outside the selected organization. Files must be UTF-8 CSV, at most 1 MB
+org units and groups outside the selected org unit. Files must be UTF-8 CSV, at most 1 MB
 and 1,000 nonblank data rows, with no multiline fields. Dependency names are
 comma-separated, refer to components in the file or inventory, and cannot
 themselves contain commas. Imported dependencies are Hard and proposed for
@@ -403,7 +406,7 @@ or controls become available.
 
 **Primary users:** Priya, Liam, Hannah, Elena and authorized maintainers.
 
-* Quick Register targets 5–6 essential fields: name, kind, organization,
+* Quick Register targets 5–6 essential fields: name, kind, org unit,
   owning group where required, environment and criticality. Keep an optional
   upstream provider separate. Use only fields actually required by the server,
   Restricted as the default visibility, and plain-language help about who can

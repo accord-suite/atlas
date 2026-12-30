@@ -45,24 +45,24 @@ else
             <p><a download="accord-components-template.csv"
                   href="@TemplateUrl">Download template</a></p>
             <details>
-                <summary>Template values and organization IDs</summary>
+                <summary>Template values and org unit IDs</summary>
                 @foreach (var (group, label) in OptionGroups)
                 {
                     <p><strong>@label:</strong> @string.Join(", ", _taxonomy!.ComponentOptions.Where(option => option.Group == group && option.IsActive).Select(option => option.Name)).</p>
                 }
                 <p><strong>Criticality:</strong> Tier 1, Tier 2, Tier 3, or Tier 4.</p>
                 <p>Links must use HTTPS. Technical contact is an email address or team alias.</p>
-                <p>Copy an organization ID below into each CSV row. IDs are specific to this database; IDs from another installation may not work.
-                    The owning group ID is optional; if supplied, copy an ID belonging to the selected organization.</p>
-                <div class="table-container" role="region" aria-label="Available organizations" tabindex="0">
-                    <table><thead><tr><th scope="col">Organization</th><th scope="col">Organization ID</th></tr></thead>
+                <p>Copy an org unit ID below into each CSV row. IDs are specific to this database; IDs from another installation may not work.
+                    The owning group ID is optional; if supplied, copy an ID belonging to the selected org unit.</p>
+                <div class="table-container" role="region" aria-label="Available org units" tabindex="0">
+                    <table><thead><tr><th scope="col">Org unit</th><th scope="col">Org unit ID</th></tr></thead>
                         <tbody>@foreach (var org in _options!.OrgUnits) { <tr><td>@org.Name</td><td>@org.Id</td></tr> }</tbody>
                     </table>
                 </div>
                 @if (_options!.Groups.Count > 0)
                 {
                     <div class="table-container" role="region" aria-label="Available owning groups" tabindex="0">
-                        <table><thead><tr><th scope="col">Group</th><th scope="col">Organization</th><th scope="col">Owning group ID</th></tr></thead>
+                        <table><thead><tr><th scope="col">Group</th><th scope="col">Org unit</th><th scope="col">Owning group ID</th></tr></thead>
                             <tbody>@foreach (var group in _options.Groups) { <tr><td>@group.Name</td><td>@group.OrgUnitName</td><td>@group.Id</td></tr> }</tbody>
                         </table>
                     </div>
@@ -120,7 +120,7 @@ else
 
 @code {
     private const long MaxFileBytes = 1_000_000;
-    private const string TemplateHeader = "Name,Kind,Component Type,Organization ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
+    private const string TemplateHeader = "Name,Kind,Component Type,Org unit ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
     private static readonly (string Group, string Label)[] OptionGroups =
         [("kind", "Kind"), ("component_type", "Component Type"), ("environment", "Environment"),
          ("management", "Ownership and Visibility"), ("solution_type", "Solution Type"),

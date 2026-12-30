@@ -506,7 +506,7 @@ async function verifyOutageRedesign(page) {
 async function verifyImportWizard(page) {
     const origin = "http://127.0.0.1:5187";
     const org = "10000000-0000-0000-0000-000000000001";
-    const header = "Name,Kind,Component Type,Organization ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
+    const header = "Name,Kind,Component Type,Org unit ID,Owning group ID,Environment,Environment Name,Criticality,Ownership and Visibility,Solution Type,Lifecycle Stage,Description,Link,Dependencies,Documentation,Tech Contact,Fit,Code Repo\r\n";
     const stamp = Date.now();
     const first = `Import app ${stamp}`, second = `Import business ${stamp}`;
     const row = (name, kind = "User application", environment = "Production", dependencies = "") =>
@@ -544,21 +544,21 @@ async function verifyImportWizard(page) {
     assert.equal((await bom.json()).canImport, true, "UTF-8 BOM and quoted headers must be accepted");
     const invalidOwnership = await post("/api/v1/nodes/import/validate", {
         csv: header + [
-            row(`Bad organization ${stamp}`).replace(org, "ffffffff-ffff-ffff-ffff-ffffffffffff"),
-            row(`Uppercase bad organization ${stamp}`).replace(org, "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
-            row(`Wrong organization group ${stamp}`).replace(`${org},,`, `${org},30000000-0000-0000-0000-000000000003,`),
+            row(`Bad org unit ${stamp}`).replace(org, "ffffffff-ffff-ffff-ffff-ffffffffffff"),
+            row(`Uppercase bad org unit ${stamp}`).replace(org, "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
+            row(`Wrong org unit group ${stamp}`).replace(`${org},,`, `${org},30000000-0000-0000-0000-000000000003,`),
             row(`Unknown group ${stamp}`).replace(`${org},,`, `${org},ffffffff-ffff-ffff-ffff-ffffffffffff,`),
-            row(`Malformed organization ${stamp}`).replace(org, "not-an-organization-id"),
+            row(`Malformed org unit ${stamp}`).replace(org, "not-an-org-unit-id"),
             row(`Malformed group ${stamp}`).replace(`${org},,`, `${org},not-a-group-id,`)
         ].join("\r\n")
     });
     const ownershipRows = (await invalidOwnership.json()).rows;
     assert.equal(ownershipRows.length, 6);
-    assert.ok(ownershipRows[0].errors.some(error => error.includes("Organization ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found.")));
-    assert.ok(ownershipRows[1].errors.some(error => error.includes("Organization ID 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF' was not found.")));
-    assert.ok(ownershipRows[2].errors.some(error => error.includes(`Owning group ID '30000000-0000-0000-0000-000000000003' was not found in organization ID '${org}'.`)));
-    assert.ok(ownershipRows[3].errors.some(error => error.includes(`Owning group ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found in organization ID '${org}'.`)));
-    assert.ok(ownershipRows[4].errors.some(error => error.includes("Organization ID 'not-an-organization-id' is not a valid, non-empty ID.")));
+    assert.ok(ownershipRows[0].errors.some(error => error.includes("Org unit ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found.")));
+    assert.ok(ownershipRows[1].errors.some(error => error.includes("Org unit ID 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF' was not found.")));
+    assert.ok(ownershipRows[2].errors.some(error => error.includes(`Owning group ID '30000000-0000-0000-0000-000000000003' was not found in org unit ID '${org}'.`)));
+    assert.ok(ownershipRows[3].errors.some(error => error.includes(`Owning group ID 'ffffffff-ffff-ffff-ffff-ffffffffffff' was not found in org unit ID '${org}'.`)));
+    assert.ok(ownershipRows[4].errors.some(error => error.includes("Org unit ID 'not-an-org-unit-id' is not a valid, non-empty ID.")));
     assert.ok(ownershipRows[5].errors.some(error => error.includes("Owning group ID 'not-a-group-id' is not a valid, non-empty ID")));
     const invalidFields = row(`Invalid fields ${stamp}`).split(",");
     invalidFields[7] = "Tier 9";
@@ -587,8 +587,8 @@ async function verifyImportWizard(page) {
     assert.equal(download.suggestedFilename(), "accord-components-template.csv");
     const contents = await require("node:fs/promises").readFile(await download.path(), "utf8");
     assert.equal(contents, header);
-    await page.getByText("Template values and organization IDs").click();
-    await page.getByRole("region", { name: "Available organizations" }).getByText(org).waitFor();
+    await page.getByText("Template values and org unit IDs").click();
+    await page.getByRole("region", { name: "Available org units" }).getByText(org).waitFor();
     await page.setViewportSize({ width: 320, height: 800 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
         "the template instructions must reflow on a narrow screen");
@@ -856,7 +856,7 @@ async function verifyInventoryRedesign(page) {
         id: `90000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
         name: `Example ${String(index).padStart(2, "0")}`, nodeKind: "UserApplication",
         effectiveStatus: index === 0 ? "Degraded" : "Healthy",
-        ...(index === 0 ? {} : { organization: "Example faculty", environment: "Prod",
+        ...(index === 0 ? {} : { orgUnitName: "Example faculty", environment: "Prod",
             lifecycleStage: "Active", owners: ["Example owner"] })
     }));
     await page.route("**/api/v1/nodes/inventory", route => route.fulfill({ status: 200, json: records }));
@@ -867,6 +867,11 @@ async function verifyInventoryRedesign(page) {
     await page.getByText("Showing 1–20 of 26 visible items.").waitFor();
     const grid = page.getByRole("region", { name: "Inventory results" });
     await grid.getByText("Not available").first().waitFor();
+    await grid.getByRole("columnheader", { name: "Org unit" }).waitFor();
+    await grid.getByText("Example faculty").first().waitFor();
+    await page.locator("#inventory-search").fill("Example faculty");
+    await page.getByText("Showing 1–20 of 25 visible items.").waitFor();
+    await page.getByRole("button", { name: "Clear filters" }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByText("Showing 21–26 of 26 visible items.").waitFor();
     await page.locator("#inventory-status").selectOption("Degraded");

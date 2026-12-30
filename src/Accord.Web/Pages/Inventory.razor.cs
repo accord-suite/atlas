@@ -90,7 +90,7 @@ public partial class Inventory
             var filtered = _inventory.Where(node =>
                 (node.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                  KindLabel(node.NodeKind).Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                 (node.Organization?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                 (node.OrgUnitName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                  (node.Owners?.Any(owner => owner.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? false)) &&
                 (_kindFilter == "" || node.NodeKind == _kindFilter) &&
                 (_statusFilter == "" || node.EffectiveStatus == _statusFilter) &&
@@ -449,7 +449,7 @@ public partial class Inventory
         var org = _options?.OrgUnits.FirstOrDefault(org => org.Id == _newOrg);
         var group = _options?.Groups.FirstOrDefault(group => group.Id == _newGroup);
         if (org is null || (!_isAdmin && group is null) || (group is not null && group.OrgUnitId != org.Id))
-        { _error = "Select an authorized organization and owning group."; return; }
+        { _error = "Select an authorized org unit and owning group."; return; }
         var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment,
             ComponentOptionBehavior(_newLifecycleOption) ?? 1, _newCriticality, group?.Id,
             _newUpstreamProvider, _newUpstreamSeverity, _newUpstreamRelationship,

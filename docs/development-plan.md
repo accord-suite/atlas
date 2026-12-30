@@ -86,7 +86,7 @@ criticality, visibility, and health types. Introduce the production-oriented
 node schema, PostgreSQL mappings and migrations, UUIDv7 IDs, concurrency and
 soft-delete rules, and DBA-run deployment scripts without runtime DDL.
 
-Model organizations, people, groups, owners, and node grants sufficiently to
+Model org units, people, groups, owners, and node grants sufficiently to
 support authorization and inventory. The simulated model has been retired and
 its data is not automatically imported into inventory. See
 [inventory database operations](./inventory-database-operations.md).
@@ -97,7 +97,7 @@ tested against PostgreSQL.
 
 ### 2. Federated authorization and visibility
 
-Implement group membership, organization-scoped creation, cumulative
+Implement group membership, org-unit-scoped creation, cumulative
 Reference/Read/Write/Owner grants, privileged roles, and Restricted/Internal/
 Public visibility. Default to Restricted. Ensure Reference responses expose
 only the permitted sanitized fields and enforce authorization on the server

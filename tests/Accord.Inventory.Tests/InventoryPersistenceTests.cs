@@ -80,7 +80,7 @@ public sealed class InventoryPersistenceTests
     }
 
     [Fact]
-    public async Task RejectsInvalidNodeKindsAndDeletingReferencedOrganizations()
+    public async Task RejectsInvalidNodeKindsAndDeletingReferencedOrgUnits()
     {
         await using var db = CreateContext();
         var org = new OrgUnit { Name = "Constraint test" };

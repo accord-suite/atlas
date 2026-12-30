@@ -27,7 +27,7 @@ Key design decisions:
 
 1. **Taxonomy, Dropdown Presets, UI Labels & Custom Fields:** `taxonomy_presets`, `lookup_options`, `node_framework_tags`, `ui_label_overrides`, `custom_field_definitions`
 2. **Federated Dependency Graph & 1:1 Profiles:** `nodes`, `dependency_edges`, `vendors`, `application_profiles`, `integration_profiles`, `component_profiles`
-3. **Organization, People, Groups & In-App Node RBAC:** `org_units`, `users`, `groups`, `group_members`, `node_group_permissions`, `node_owners`
+3. **Org Units, People, Groups & In-App Node RBAC:** `org_units`, `users`, `groups`, `group_members`, `node_group_permissions`, `node_owners`
 4. **Outages, Updates, Health Checks, Attestation, Calendar & M365 Teams Sync:** `outages`, `outage_components`, `outage_updates`, `outage_impact_snapshots`, `outage_mutes`, `outage_health_check_requests`, `outage_health_check_responses`, `attestation_campaigns`, `attestation_responses`
 5. **Worker Control Queue, Notifications & Integrations:** `dispatch_control_records`, `node_notification_subscriptions`, `notification_logs`, `cdn_publish_jobs`, `webhook_endpoints` (publication and integrations remain deferred)
 

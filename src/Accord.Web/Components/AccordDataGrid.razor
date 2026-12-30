@@ -4,7 +4,7 @@
     <table aria-label="Inventory">
         <thead>
             <tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Status</th>
-                <th scope="col">Organization</th><th scope="col">Environment</th>
+                <th scope="col">Org unit</th><th scope="col">Environment</th>
                 <th scope="col">Lifecycle</th><th scope="col">Owners</th></tr>
         </thead>
         <tbody>
@@ -14,7 +14,7 @@
                     <td><a href="@($"/inventory/{node.Id}")">@node.Name</a></td>
                     <td>@LabelForKind(node.NodeKind)</td>
                     <td><AccordStatus Status="@node.EffectiveStatus" /></td>
-                    <td>@(node.Organization ?? "Not available")</td>
+                    <td>@(node.OrgUnitName ?? "Not available")</td>
                     <td>@LabelForEnvironment(node.Environment)</td>
                     <td>@LabelForLifecycle(node.LifecycleOptionId, node.LifecycleStage)</td>
                     <td>@(node.Owners is null ? "Not available" : node.Owners.Count == 0 ? "None assigned" : string.Join(", ", node.Owners))</td>

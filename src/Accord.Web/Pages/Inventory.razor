@@ -43,7 +43,7 @@
                 </div>
                 <div class="inventory-filters">
                     <div><label for="inventory-search">Search visible items</label>
-                        <input id="inventory-search" type="search" placeholder="Name, kind, organization or owner"
+                        <input id="inventory-search" type="search" placeholder="Name, kind, org unit or owner"
                                @bind="_search" @bind:event="oninput" @bind:after="ResetPage" /></div>
                     <div><label for="inventory-kind">Kind</label><select id="inventory-kind" @bind="_kindFilter" @bind:after="ResetPage">
                         <option value="">All kinds</option>
@@ -107,9 +107,9 @@
                         <option value="">Select a component type</option>
                         @foreach (var option in ComponentOptions("component_type")) { <option value="@option.Id">@option.Name</option> }
                     </select>
-                    <label for="new-org">Organization (required)</label>
+                    <label for="new-org">Org unit (required)</label>
                     <select id="new-org" @bind="_newOrg" @bind:after="ClearNewGroup" required>
-                        <option value="">Select an organization</option>
+                        <option value="">Select an org unit</option>
                         @foreach (var org in _options.OrgUnits) { <option value="@org.Id">@org.Name</option> }
                     </select>
                     <label for="new-group">Owning group @(!_isAdmin ? "(required)" : "(optional)")</label>
@@ -163,7 +163,7 @@
         }
         else if (IsCreate)
         {
-            <p>There are no organizations where your account can register an item.</p>
+            <p>There are no org units where your account can register an item.</p>
             <p><a href="/inventory">Back to inventory</a></p>
         }
         @if (IsAdministration && !_isAdmin)

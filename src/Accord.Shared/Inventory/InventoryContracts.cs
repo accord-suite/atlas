@@ -6,7 +6,7 @@ namespace Accord.Shared.Inventory;
 public sealed record NodeReferenceResponse(Guid Id, string Name, string NodeKind, string? EffectiveStatus);
 public sealed record InventoryListItemResponse(
     Guid Id, string Name, string NodeKind, string? EffectiveStatus,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Organization,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OrgUnitName,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Environment,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleStage,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Owners,
@@ -48,9 +48,9 @@ public sealed record NodeOwnerResponse(Guid UserId, string Name, string? Email, 
 public sealed record OwnerAssignment(Guid UserId, short OwnerType);
 public sealed record InventoryUserOption(Guid Id, string Name);
 public sealed record InventoryGroupOption(Guid Id, string Name, Guid OrgUnitId, string OrgUnitName);
-public sealed record InventoryOrgOption(Guid Id, string Name);
+public sealed record InventoryOrgUnitOption(Guid Id, string Name);
 public sealed record InventoryOptionsResponse(
-    IReadOnlyList<InventoryGroupOption> Groups, IReadOnlyList<InventoryOrgOption> OrgUnits);
+    IReadOnlyList<InventoryGroupOption> Groups, IReadOnlyList<InventoryOrgUnitOption> OrgUnits);
 public sealed record CreateNodeRequest(
     string? Name, short NodeKind, Guid OrgUnitId, short Environment, short LifecycleStage,
     short CriticalityTier, Guid? OwnerGroupId, Guid? UpstreamProviderId = null,

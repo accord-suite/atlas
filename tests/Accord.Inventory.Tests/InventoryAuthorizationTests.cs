@@ -45,7 +45,7 @@ public sealed class InventoryAuthorizationTests
         await using var db = CreateContext();
         var subject = Guid.NewGuid().ToString();
         var admin = new User { DisplayName = "Catalog administrator", ExternalSubjectId = subject };
-        var org = new OrgUnit { Name = $"Catalog organization {Guid.NewGuid():N}" };
+        var org = new OrgUnit { Name = $"Catalog org unit {Guid.NewGuid():N}" };
         db.AddRange(admin, org);
         await db.SaveChangesAsync();
         var auth = new NodeAuthorizationService(db);
@@ -571,7 +571,10 @@ public sealed class InventoryAuthorizationTests
         var inventory = await Nodes(db).ListInventoryAsync(Principal(subject), default)
             ?? throw new InvalidOperationException("Inventory should be available to the mapped user.");
         var readableInventory = Assert.Single(inventory, node => node.Id == internalOwned.Id);
-        Assert.Equal(org.Name, readableInventory.Organization);
+        Assert.Equal(org.Name, readableInventory.OrgUnitName);
+        using var readableJson = JsonSerializer.SerializeToDocument(readableInventory, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(org.Name, readableJson.RootElement.GetProperty("orgUnitName").GetString());
+        Assert.False(readableJson.RootElement.TryGetProperty("organization", out _));
         Assert.Equal(internalOwned.Environment.ToString(), readableInventory.Environment);
         Assert.Equal(internalOwned.LifecycleStage.ToString(), readableInventory.LifecycleStage);
         Assert.Equal(["Owner"], readableInventory.Owners);
@@ -635,7 +638,7 @@ public sealed class InventoryAuthorizationTests
         await using var db = CreateContext();
         var subject = Guid.NewGuid().ToString();
         var org = new OrgUnit { Name = "Creation test" };
-        var otherOrg = new OrgUnit { Name = "Other organization" };
+        var otherOrg = new OrgUnit { Name = "Other org unit" };
         var user = new User { DisplayName = "Creator", ExternalSubjectId = subject };
         var group = new Group { Name = "Creators", OrgUnitId = org.Id, CanCreateNodes = true };
         db.AddRange(org, otherOrg, user, group, new GroupMember { GroupId = group.Id, UserId = user.Id });

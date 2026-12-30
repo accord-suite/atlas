@@ -24,9 +24,9 @@ The stack uses `thestamp/accord-api`, `thestamp/accord-web`, and
 `thestamp/accord-worker` with the `latest-feature-initial` tag, plus PostgreSQL and
 Mailpit. Those application images must first have been published to Docker Hub.
 On the first start, an initialization container applies the inventory EF
-baseline to an empty database. It creates an organization named `Organization`
+baseline to an empty database. It creates an org unit named `Default org unit`
 and four impersonation identities, but no example services or incidents. Set
-`ACCORD_ORGANIZATION_NAME` before the first start to choose another name.
+`ACCORD_ORG_UNIT_NAME` before the first start to choose another name.
 Mailpit captures mail rather than delivering it externally.
 
 **Use fictional data only.** This example has a publicly known database
@@ -47,10 +47,10 @@ check `/health/ready` for application schema readiness.
 Install the .NET 10 SDK and PostgreSQL 16 or later. Set
 `ConnectionStrings__Inventory` to an empty dedicated database, set
 `DatabaseBootstrap__Run=true` and run the API once to apply migrations and
-create the organization and impersonation identities. Optionally set
-`DatabaseBootstrap__OrganizationName`. Then unset `DatabaseBootstrap__Run`
+create the org unit and impersonation identities. Optionally set
+`DatabaseBootstrap__OrgUnitName`. Then unset `DatabaseBootstrap__Run`
 and start the API normally. Alternatively, a DBA can apply
-`db-init/accord-baseline.sql`; identity mappings and an organization must then
+`db-init/accord-baseline.sql`; identity mappings and an org unit must then
 be provisioned separately.
 
 Open [http://127.0.0.1:5187](http://127.0.0.1:5187), select a persona, and
