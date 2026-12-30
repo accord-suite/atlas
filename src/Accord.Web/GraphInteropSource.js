@@ -44,7 +44,10 @@ export function create(container, callback) {
             graph.elements().remove();
             graph.add(nodes.map(node => ({ group: "nodes", data: node })));
             graph.add(edges.map(edge => ({ group: "edges", data: edge })));
-            graph.layout({ name: "dagre", rankDir: "TB", animate: false, fit: true, padding: 30 }).run();
+            graph.layout({
+                name: nodes.length > 150 || edges.length > 400 ? "breadthfirst" : "dagre",
+                directed: true, rankDir: "TB", animate: false, fit: true, padding: 30
+            }).run();
         },
         select(id) {
             graph.nodes().unselect();

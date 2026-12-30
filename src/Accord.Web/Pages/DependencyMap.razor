@@ -17,7 +17,7 @@
 <FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh dependency map</FluentButton>
 <label for="map-scope">Map scope</label>
 <select id="map-scope" @bind="_scope" @bind:after="ScopeChangedAsync" disabled="@_loading">
-    <option value="overview">Bounded overview</option>
+    <option value="overview">All visible components</option>
     <option value="relationships">Browse relationships</option>
     <option value="nodes">Browse nodes</option>
 </select>
@@ -39,7 +39,7 @@ else if (_map is not null)
 {
     @if (_map.IsPartial)
     {
-        <p class="notice">This map is limited to the first 500 visible nodes and 2,000 visible relationships. It is not a complete view of your authorized inventory.</p>
+        <p class="notice">This is not a complete view of your authorized inventory.</p>
     }
     <section aria-labelledby="map-filters-heading">
         <h2 id="map-filters-heading">Map filters</h2>
@@ -80,19 +80,12 @@ else if (_map is not null)
         <p role="status">@VisibleNodes.Count visible nodes and @VisibleEdges.Count visible relationships match the current filters.</p>
         <p>A downstream consumer relies on an upstream provider.</p>
         <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Dashed lines indicate unapproved or approved Soft dependencies." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow; unapproved relationships are dashed.")</p>
-        @if (CanRenderGraph)
-        {
-            <div class="map-controls">
-                <button class="secondary" @onclick="FitAsync" disabled="@(_graph is null)">Fit map</button>
-                <button class="secondary" @onclick="ZoomInAsync" disabled="@(_graph is null)">Zoom in</button>
-                <button class="secondary" @onclick="ZoomOutAsync" disabled="@(_graph is null)">Zoom out</button>
-            </div>
-            <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
-        }
-        else
-        {
-            <p class="notice">The diagram is limited to 150 visible nodes and 400 visible relationships. Use the filters to narrow the diagram or use the tables below.</p>
-        }
+        <div class="map-controls">
+            <button class="secondary" @onclick="FitAsync" disabled="@(_graph is null)">Fit map</button>
+            <button class="secondary" @onclick="ZoomInAsync" disabled="@(_graph is null)">Zoom in</button>
+            <button class="secondary" @onclick="ZoomOutAsync" disabled="@(_graph is null)">Zoom out</button>
+        </div>
+        <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
         @if (VisibleNodes.Count == 0)
         {
             <p>No visible nodes match the current filters.</p>

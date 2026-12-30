@@ -83,7 +83,7 @@ async function main() {
         }));
         await page.goto("http://127.0.0.1:5187/dependencies");
         await page.getByRole("heading", { name: "Dependency map", exact: true }).waitFor();
-        await page.getByText("It is not a complete view of your authorized inventory.", { exact: false }).waitFor();
+        await page.getByText("This is not a complete view of your authorized inventory.", { exact: false }).waitFor();
         await page.getByRole("status").filter({ hasText: "3 visible nodes and 3 visible relationships" }).waitFor();
         await page.locator(".dependency-map-canvas canvas").first().waitFor();
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
@@ -156,13 +156,12 @@ async function main() {
             status: 200, contentType: "application/json", body: JSON.stringify({ nodes: largeNodes, edges: [], isPartial: false })
         }));
         await page.getByRole("button", { name: "Refresh dependency map" }).click();
-        await page.getByText("The diagram is limited to 150 visible nodes", { exact: false }).waitFor();
-        assert.equal(await page.locator(".dependency-map-canvas").count(), 0);
+        await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 151);
         assert.equal(await nodeTable.getByRole("row").count(), 152);
         await page.getByLabel("Search visible node names").fill("Large service");
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 150);
         await page.getByLabel("Search visible node names").fill("");
-        await page.getByText("The diagram is limited to 150 visible nodes", { exact: false }).waitFor();
+        await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 151);
         await page.unroute("**/api/v1/nodes/dependency-map");
         const boundaryNodes = Array.from({ length: 41 }, (_, index) => ({
             id: `40000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
@@ -191,8 +190,10 @@ async function main() {
             body: JSON.stringify({ nodes: boundaryNodes, edges: boundaryEdges, isPartial: false })
         }));
         await page.getByRole("button", { name: "Refresh dependency map" }).click();
-        await page.getByText("The diagram is limited to 150 visible nodes", { exact: false }).waitFor();
-        assert.equal(await page.locator(".dependency-map-canvas").count(), 0);
+        await page.waitForFunction(() => {
+            const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
+            return graph?.nodes().length === 41 && graph.edges().length === 401;
+        }, null, { timeout: 20000 });
         await page.getByLabel("Search visible node names").fill("Boundary service");
         await page.waitForFunction(() => {
             const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;

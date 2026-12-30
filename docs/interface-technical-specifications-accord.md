@@ -153,7 +153,7 @@ persona switcher to development.
 | Org units and groups | `/administration/org-units` | System administrators manage users, identity mappings, org-unit hierarchy, groups and memberships. Group moves retain members and grants; deletion is blocked while references remain. Identity mappings do not enable Entra sign-in. |
 | Customization | `/administration/customization` | System administrators manage typed custom-field definitions and edit taxonomy preset and option labels. Writers edit active custom-field values on component details; stable keys, types and codes cannot be changed. |
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
-| Dependency explorer | `/dependencies` | An authorized bounded overview and paginated node/relationship browsing provide Cytoscape/Dagre and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
+| Dependency explorer | `/dependencies` | An authorized complete overview and optional paginated node/relationship browsing provide a graph and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
 | Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate and authorized pending-request views exist. Development sign-in requires returning to the link; production Entra sign-in is task 9. |
 | Status preview | `/public-status-preview` | Authenticated internal re-render, not a public static page. |
@@ -172,6 +172,11 @@ restrictions: **Show hidden fields** reveals the remaining fields, and hiding
 them or changing kind retains their values. Required fields stay visible.
 New records retain the selected default environment even when its control is
 hidden. Readable summaries omit empty values, but include false and zero.
+An inventory record shows a clickable graph of its directly connected visible
+nodes and separate upstream and downstream lists. Each list links to the
+corresponding record and offers a separate add action; adding a downstream
+relationship requires Write access to the selected consumer. Manually added
+relationships remain proposed until approved.
 
 The import template uses `Name`, `Kind`, `Component Type`, `Org unit`,
 `Owning group`, `Environment`, `Environment Name`, `Criticality`,
@@ -186,8 +191,9 @@ confirmed, including on the API. Ambiguous names and unknown groups are errors.
 Files must be UTF-8 CSV, at most 1 MB
 and 1,000 nonblank data rows, with no multiline fields. Dependency names are
 comma-separated, refer to components in the file or inventory, and cannot
-themselves contain commas. Imported dependencies are Hard and proposed for
-approval; imported nodes are restricted. Dependencies may connect retired
+themselves contain commas. Imported dependencies are Hard and approved, so
+they propagate status immediately; imported nodes are restricted. Previously
+imported proposed dependencies are not automatically changed. Dependencies may connect retired
 components, including in the import; component pages identify readable retired
 endpoints and ask users to review and address the relationship. Lifecycle
 information remains hidden for reference-only endpoints. Active dependencies

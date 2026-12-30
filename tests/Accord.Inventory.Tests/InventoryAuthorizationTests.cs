@@ -233,7 +233,7 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
-    public async Task DependencyMapReportsAuthorizedNodeLimit()
+    public async Task DependencyMapIncludesNodesBeyondFormerLimit()
     {
         await using var db = CreateContext();
         var subject = Guid.NewGuid().ToString();
@@ -247,7 +247,7 @@ public sealed class InventoryAuthorizationTests
         var baseline = await graph.GetMapAsync(principal, default);
         Assert.NotNull(baseline);
         Assert.False(baseline.IsPartial);
-        var newNodeCount = InventoryGraphService.MapNodeLimit - baseline.Nodes.Count;
+        var newNodeCount = 500 - baseline.Nodes.Count;
         foreach (var index in Enumerable.Range(0, newNodeCount))
         {
             var node = NewNode(org.Id);
@@ -259,18 +259,19 @@ public sealed class InventoryAuthorizationTests
         var exact = await graph.GetMapAsync(principal, default);
         Assert.NotNull(exact);
         Assert.False(exact.IsPartial);
-        Assert.Equal(InventoryGraphService.MapNodeLimit, exact.Nodes.Count);
+        Assert.Equal(500, exact.Nodes.Count);
         var extra = NewNode(org.Id);
         db.AddRange(extra, new NodeGroupPermission { NodeId = extra.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference });
         await db.SaveChangesAsync();
         var map = await graph.GetMapAsync(principal, default);
         Assert.NotNull(map);
-        Assert.True(map.IsPartial);
-        Assert.Equal(InventoryGraphService.MapNodeLimit, map.Nodes.Count);
+        Assert.False(map.IsPartial);
+        Assert.Equal(501, map.Nodes.Count);
+        Assert.Contains(map.Nodes, node => node.Id == extra.Id);
     }
 
     [Fact]
-    public async Task DependencyMapReportsAuthorizedEdgeLimit()
+    public async Task DependencyMapIncludesEdgesBeyondFormerLimit()
     {
         await using var db = CreateContext();
         var subject = Guid.NewGuid().ToString();
@@ -294,7 +295,7 @@ public sealed class InventoryAuthorizationTests
         var baseline = await graph.GetMapAsync(principal, default);
         Assert.NotNull(baseline);
         Assert.False(baseline.IsPartial);
-        var edgeCount = InventoryGraphService.MapEdgeLimit - baseline.Edges.Count;
+        var edgeCount = 2000 - baseline.Edges.Count;
         var pairs = (from source in Enumerable.Range(0, nodes.Length)
                      from target in Enumerable.Range(source + 1, nodes.Length - source - 1)
                      select (Source: nodes[source].Id, Target: nodes[target].Id)).Take(edgeCount + 1).ToArray();
@@ -305,14 +306,14 @@ public sealed class InventoryAuthorizationTests
         var exact = await graph.GetMapAsync(principal, default);
         Assert.NotNull(exact);
         Assert.False(exact.IsPartial);
-        Assert.Equal(InventoryGraphService.MapEdgeLimit, exact.Edges.Count);
+        Assert.Equal(2000, exact.Edges.Count);
         db.Add(new DependencyEdge
             { SourceNodeId = pairs[^1].Source, TargetNodeId = pairs[^1].Target, CreatedByUserId = user.Id });
         await db.SaveChangesAsync();
-        var truncated = await graph.GetMapAsync(principal, default);
-        Assert.NotNull(truncated);
-        Assert.True(truncated.IsPartial);
-        Assert.Equal(InventoryGraphService.MapEdgeLimit, truncated.Edges.Count);
+        var complete = await graph.GetMapAsync(principal, default);
+        Assert.NotNull(complete);
+        Assert.False(complete.IsPartial);
+        Assert.Equal(2001, complete.Edges.Count);
     }
 
     [Fact]

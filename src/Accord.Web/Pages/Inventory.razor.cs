@@ -65,7 +65,7 @@ public partial class Inventory
     private int _componentOptionSelectionVersion;
     private bool _componentOptionActive = true;
     private Guid? _selectedPreset;
-    private Guid? _newUpstreamProvider, _selectedProvider;
+    private Guid? _newUpstreamProvider, _selectedProvider, _selectedConsumer;
     private Guid? _editDependencyProvider;
     private Guid? _selectedVendor;
     private Guid? _newOrg, _newGroup;
@@ -74,11 +74,13 @@ public partial class Inventory
     private short _newKind = 2, _newEnvironment = 1, _newCriticality = 1;
     private short _newUpstreamSeverity = 1, _newUpstreamRelationship = 1;
     private short _dependencySeverity = 1, _dependencyRelationship = 1, _manualStatus;
+    private short _downstreamSeverity = 1;
     private short _editDependencySeverity, _editDependencyRelationship, _editDependencyDirection;
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
     private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove;
     private bool _upstreamContextUnavailable, _showHiddenCreate, _showHiddenEdit;
+    private bool _addingUpstream, _addingDownstream;
     private int _page;
     private const int PageSize = 20;
     private long _loadVersion;
@@ -303,11 +305,13 @@ public partial class Inventory
     private async Task LoadNodeAsync(Guid id, long version)
     {
         _editingDependency = null;
+        _addingUpstream = _addingDownstream = false;
         var result = await Api.GetAsync(id);
         if (version != _loadVersion || !Check(result)) return;
         _node = result.Value;
         if (_node?.Details is not { } details) return;
         _selectedProvider = null;
+        _selectedConsumer = null;
         _profile = details.Profile ?? details.NodeKind switch
         {
             "UserApplication" => new(new ApplicationProfileData(), null, null),
@@ -393,6 +397,8 @@ public partial class Inventory
     private IEnumerable<NodeReferenceResponse> UpstreamOptions(short consumerKind, Guid? consumerId) =>
         _nodes.Where(node => node.Id != consumerId && LayerForKind(node.NodeKind) <=
             LayerForKind(Kinds.Single(choice => choice.Value == consumerKind).Key));
+    private IEnumerable<NodeReferenceResponse> DownstreamOptions(string providerKind, Guid providerId) =>
+        _nodes.Where(node => node.Id != providerId && LayerForKind(node.NodeKind) >= LayerForKind(providerKind));
     private static string ApprovalLabel(short status) => status switch
     {
         0 => "Proposed",
@@ -660,6 +666,23 @@ public partial class Inventory
             new(providerId, _dependencySeverity, _dependencyRelationship)))) return;
         await RefreshAsync(detail.Id, "Dependency proposed for approval.");
     }, "dependency-create", true);
+
+    private Task CreateDownstreamDependencyAsync() => RunAsync(async () =>
+    {
+        if (_node?.Details is not { } detail || _selectedConsumer is not Guid consumerId)
+        { _error = "Select a downstream consumer."; return; }
+        if (!Check(await Api.CreateDependencyAsync(consumerId, new(detail.Id, _downstreamSeverity)))) return;
+        await RefreshAsync(detail.Id, "Dependency proposed for approval.");
+    }, "downstream-create", true);
+
+    private async Task CancelDependencyCreateAsync(bool upstream)
+    {
+        var section = upstream ? "dependency-create" : "downstream-create";
+        if (_dirtySections.Contains(section) && !await ConfirmAsync("Discard the unsaved dependency changes?")) return;
+        _dirtySections.Remove(section);
+        if (upstream) { _addingUpstream = false; _selectedProvider = null; }
+        else { _addingDownstream = false; _selectedConsumer = null; }
+    }
 
     private async Task BeginEditDependency(DependencyResponse dependency)
     {

@@ -383,6 +383,82 @@ async function verifyHealthCheckDeepLinks(page) {
     await page.unroute(`**/api/v1/outages/health-check-requests/${requestId}/response`);
 }
 
+async function verifyInventoryDependencySections(page) {
+    const origin = "http://127.0.0.1:5187";
+    const stamp = Date.now();
+    const post = (path, data) => page.context().request.post(`${origin}${path}`, {
+        headers: { Origin: origin }, data
+    });
+    const createNode = async name => {
+        const result = await post("/api/v1/nodes", {
+            name, nodeKind: 2, orgUnitId: "10000000-0000-0000-0000-000000000001",
+            environment: 1, lifecycleStage: 1, criticalityTier: 2, ownerGroupId: null
+        });
+        assert.equal(result.status(), 201, await result.text());
+        return (await result.json()).id;
+    };
+    const providerName = `Graph provider ${stamp}`, consumerName = `Graph consumer ${stamp}`,
+        otherName = `Graph downstream ${stamp}`;
+    const provider = await createNode(providerName), consumer = await createNode(consumerName), other = await createNode(otherName);
+    await page.goto(`${origin}/inventory/${consumer}`);
+    await page.getByRole("heading", { name: consumerName, exact: true }).waitFor();
+    await page.locator("#inventory-dependencies > summary").click();
+    assert.equal(await page.locator("#upstream-provider, #downstream-consumer").count(), 0);
+    await page.getByRole("button", { name: "Add upstream dependency" }).click();
+    await page.locator("#upstream-provider").selectOption(provider);
+    await page.locator("#dependency-severity").selectOption("2");
+    await page.getByRole("button", { name: "Add dependency", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "Dependency proposed for approval." }).waitFor();
+    const upstream = page.getByRole("region", { name: "Upstream providers" });
+    if (!await page.locator("#inventory-dependencies").evaluate(element => element.open))
+        await page.locator("#inventory-dependencies > summary").click();
+    assert.equal(await upstream.getByRole("link", { name: providerName }).getAttribute("href"), `/inventory/${provider}`);
+    let edges = await (await page.context().request.get(`${origin}/api/v1/nodes/${consumer}/dependencies`)).json();
+    assert.equal(edges[0].approvalStatus, 0);
+    assert.equal(edges[0].severity, 2);
+    await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 2);
+    await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), provider);
+    await page.getByRole("heading", { name: providerName, exact: true }).waitFor();
+    await page.locator("#inventory-dependencies > summary").click();
+    const downstream = page.getByRole("region", { name: "Downstream consumers" });
+    assert.equal(await downstream.getByRole("link", { name: consumerName }).getAttribute("href"), `/inventory/${consumer}`);
+    await page.getByRole("button", { name: "Add downstream dependency" }).click();
+    await page.locator("#downstream-consumer").selectOption(other);
+    await page.locator("#downstream-severity").selectOption("1");
+    await page.getByRole("button", { name: "Add dependency", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "Dependency proposed for approval." }).waitFor();
+    edges = await (await page.context().request.get(`${origin}/api/v1/nodes/${other}/dependencies`)).json();
+    assert.equal(edges[0].providerNodeId, provider);
+    assert.equal(edges[0].consumerNodeId, other);
+    assert.equal(edges[0].approvalStatus, 0);
+    await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
+    await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), other);
+    await page.getByRole("heading", { name: otherName, exact: true }).waitFor();
+    await page.locator("#inventory-dependencies > summary").click();
+    await page.getByRole("region", { name: "Upstream providers" }).getByRole("link", { name: providerName }).waitFor();
+
+    const group = "30000000-0000-0000-0000-000000000002";
+    for (const [id, accessLevel] of [[provider, 2], [other, 1]]) {
+        const grant = await post(`/api/v1/nodes/${id}/groups/${group}/checked`, { accessLevel, expectedAccessLevel: null });
+        assert.equal(grant.status(), 204, await grant.text());
+    }
+    const reader = await page.context().browser().newContext();
+    try {
+        await reader.request.post(`${origin}/api/demo/session`, {
+            headers: { Origin: origin }, data: { personaId: "partner" }
+        });
+        const readerPage = await reader.newPage();
+        await readerPage.goto(`${origin}/inventory/${provider}`);
+        await readerPage.getByRole("heading", { name: providerName, exact: true }).waitFor();
+        await readerPage.locator("#inventory-dependencies > summary").click();
+        assert.equal(await readerPage.getByRole("button", { name: "Add upstream dependency" }).count(), 0);
+        await readerPage.getByRole("button", { name: "Add downstream dependency" }).click();
+        await readerPage.locator("#downstream-consumer").selectOption(other);
+        await readerPage.getByRole("button", { name: "Add dependency", exact: true }).click();
+        await readerPage.getByRole("alert").filter({ hasText: "Write access" }).waitFor();
+    } finally { await reader.close(); }
+}
+
 async function verifyDependencyTerminology(page) {
     const providerId = "40000000-0000-0000-0000-000000000001";
     const consumerId = "40000000-0000-0000-0000-000000000002";
@@ -395,7 +471,7 @@ async function verifyDependencyTerminology(page) {
         severity: 1, approvalStatus: 1, relationshipType: 1, requestDirection: 0,
         notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
     };
-    const edges = [edge, { ...edge, id: "80000000-0000-0000-0000-000000000002", relationshipType: 2 }];
+    const edges = [edge, { ...edge, id: "80000000-0000-0000-0000-000000000002", relationshipType: 2, severity: 2 }];
     await page.route(`**/api/v1/nodes/${consumerId}/dependencies`, route => route.fulfill({ status: 200, json: edges }));
     await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({ status: 200, json: {
         nodes: [
@@ -406,12 +482,17 @@ async function verifyDependencyTerminology(page) {
 
     await page.goto(`http://127.0.0.1:5187/inventory/${consumerId}`);
     await page.getByRole("heading", { name: consumerName, exact: true }).waitFor();
+    await page.waitForFunction(edgeId => {
+        const edge = document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.getElementById(edgeId);
+        return edge?.data("label") === "Hard; Approved" && edge.data("lineStyle") === "solid";
+    }, edges[1].id);
     await page.locator("#inventory-dependencies > summary").click();
+    assert.equal(await page.locator("#upstream-provider").count(), 0);
+    await page.getByRole("button", { name: "Add upstream dependency" }).click();
     assert.equal(await page.locator('label[for="upstream-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="dependency-severity"]').innerText(), "Dependency strength");
     assert.equal(await page.locator("#dependency-relationship").count(), 0);
-    await page.getByText(`${consumerName} depends on ${providerName}`, { exact: false }).waitFor();
-    await page.getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).waitFor();
+    assert.equal(await page.getByRole("region", { name: "Upstream providers" }).getByRole("link", { name: providerName }).count(), 2);
     await page.getByRole("button", { name: "Edit dependency" }).first().click();
     assert.equal(await page.locator('label[for="edit-dependency-provider"]').innerText(), "Upstream provider");
     assert.equal(await page.locator('label[for="edit-dependency-severity"]').innerText(), "Dependency strength");
@@ -436,8 +517,7 @@ async function verifyDependencyTerminology(page) {
     await page.goto("http://127.0.0.1:5187/operations");
     await page.locator("#graph-service").selectOption(consumerId);
     await page.getByText("A downstream consumer relies on an upstream provider.", { exact: false }).waitFor();
-    await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).waitFor();
-    await page.locator("#graph").getByText(`${consumerName} is hosted on ${providerName}`, { exact: false }).waitFor();
+    assert.equal(await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).count(), 2);
     await page.unroute(`**/api/v1/nodes/${consumerId}/dependencies`);
     await page.unroute("**/api/v1/nodes/dependency-map");
 }
@@ -847,7 +927,7 @@ async function verifyImportWizard(page) {
     assert.equal(edges.length, 1);
     assert.equal(edges[0].providerName, provider);
     assert.equal(edges[0].relationshipType, 1);
-    assert.equal(edges[0].approvalStatus, 0);
+    assert.equal(edges[0].approvalStatus, 1);
     const cycleCsv = header + [row(`Cycle A ${stamp}`, "User application", "Production", `Cycle B ${stamp}`),
         row(`Cycle B ${stamp}`, "User application", "Production", `Cycle A ${stamp}`)].join("\r\n");
     const cycle = await (await post("/api/v1/nodes/import", { csv: cycleCsv })).json();
@@ -865,9 +945,14 @@ async function verifyImportWizard(page) {
         row(`Technology consumer ${stamp}`, "Technology component", "Production", `Business provider ${stamp}`)].join("\r\n");
     const reversedResult = await (await post("/api/v1/nodes/import/validate", { csv: reversed })).json();
     assert.ok(reversedResult.rows[1].errors.some(error => error.includes("higher architecture layer")));
+    const existingProviderId = "40000000-0000-0000-0000-000000000001";
+    assert.equal((await post(`/api/v1/nodes/${existingProviderId}/status`, { status: 2 })).status(), 204);
     const existingDependency = header + row(`Existing provider consumer ${stamp}`, "User application", "Production", " DEMO RESTRICTED APPLICATION ");
     const existingResult = await (await post("/api/v1/nodes/import", { csv: existingDependency })).json();
     assert.equal(existingResult.imported, true, JSON.stringify(existingResult));
+    const impacted = await (await page.context().request.get(`${origin}/api/v1/nodes/${existingResult.rows[0].id}`)).json();
+    assert.equal(impacted.effectiveStatus, "Outage", "approved imported dependencies must propagate existing status");
+    assert.equal((await post(`/api/v1/nodes/${existingProviderId}/status`, { status: null })).status(), 204);
 
     const retiredExistingName = `Existing retired provider ${stamp}`;
     const retiredExisting = await post("/api/v1/nodes", {
@@ -1694,6 +1779,11 @@ async function main() {
         if (process.env.ACCORD_DEPENDENCY_TERMS_ONLY === "1") {
             await verifyDependencyTerminology(page);
             console.log("Dependency terminology browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_INVENTORY_DEPENDENCIES_ONLY === "1") {
+            await verifyInventoryDependencySections(page);
+            console.log("Inventory dependency browser checks passed.");
             return;
         }
         if (process.env.ACCORD_INCIDENT_TIMELINE_ONLY === "1") {

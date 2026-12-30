@@ -10,8 +10,6 @@ namespace Accord.Web.Pages;
 
 public partial class DependencyMap
 {
-    private const int VisualNodeLimit = 150;
-    private const int VisualEdgeLimit = 400;
     [Inject] private InventoryApiService Api { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
@@ -32,7 +30,6 @@ public partial class DependencyMap
     private readonly CancellationTokenSource _cancellation = new();
     private Task? _polling, _visibilityInitialization;
     private TaskCompletionSource? _graphCompletion;
-    private bool CanRenderGraph => VisibleNodes.Count <= VisualNodeLimit && VisibleEdges.Count <= VisualEdgeLimit;
 
     private List<NodeReferenceResponse> VisibleNodes => _map?.Nodes.Where(node =>
         (_kind.Length == 0 || node.NodeKind == _kind) &&
@@ -65,7 +62,7 @@ public partial class DependencyMap
         }
 
         if (_disposed || _graphUpdating) return;
-        if (_map is null || !CanRenderGraph)
+        if (_map is null)
         {
             await DisposeGraphAsync();
             return;
@@ -106,7 +103,7 @@ public partial class DependencyMap
             _graphUpdating = false;
             completion.TrySetResult();
         }
-        if (!_disposed && (_map is null || !CanRenderGraph || (_graphDirty && _graphError is null)))
+        if (!_disposed && (_map is null || (_graphDirty && _graphError is null)))
             await InvokeAsync(StateHasChanged);
     }
 

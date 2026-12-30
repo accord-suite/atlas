@@ -12,8 +12,6 @@ namespace Accord.Api.Core.Services;
 public class InventoryGraphService(
     InventoryDbContext db, NodeAuthorizationService authorization, InventoryMutationLock mutationLock, InventoryAuditService audit)
 {
-    public const int MapNodeLimit = 500;
-    public const int MapEdgeLimit = 2000;
     public const int MapPageNodeLimit = 150;
     public const int MapPageEdgeLimit = 75;
 
@@ -25,10 +23,9 @@ public class InventoryGraphService(
         if (userId is null) return null;
 
         var visible = await authorization.VisibleNodes(principal, userId.Value)
-            .OrderBy(node => node.Name).ThenBy(node => node.Id).Take(MapNodeLimit + 1)
+            .OrderBy(node => node.Name).ThenBy(node => node.Id)
             .ToListAsync(cancellationToken);
-        var partial = visible.Count > MapNodeLimit;
-        var included = visible.Take(MapNodeLimit).ToArray();
+        var included = visible.ToArray();
         var byId = included.ToDictionary(node => node.Id);
         var ids = byId.Keys.ToArray();
         var readableIds = included.Where(node => node.CanRead).Select(node => node.Id).ToArray();
@@ -38,15 +35,14 @@ public class InventoryGraphService(
         var edges = await db.DependencyEdges.AsNoTracking()
             .Where(edge => edge.EndedAt == null && ids.Contains(edge.SourceNodeId) && ids.Contains(edge.TargetNodeId) &&
                 (readableIds.Contains(edge.SourceNodeId) || readableIds.Contains(edge.TargetNodeId)))
-            .OrderBy(edge => edge.CreatedAt).ThenBy(edge => edge.Id).Take(MapEdgeLimit + 1)
+            .OrderBy(edge => edge.CreatedAt).ThenBy(edge => edge.Id)
             .ToListAsync(cancellationToken);
-        partial |= edges.Count > MapEdgeLimit;
         var nodes = included.Select(node => new NodeReferenceResponse(node.Id, node.Name, node.NodeKind.ToString(),
             statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString())).ToArray();
-        var relationships = edges.Take(MapEdgeLimit)
+        var relationships = edges
             .Select(edge => ProjectMapEdge(edge, byId[edge.SourceNodeId], byId[edge.TargetNodeId])).ToArray();
         await transaction.CommitAsync(cancellationToken);
-        return new DependencyMapResponse(nodes, relationships, partial);
+        return new DependencyMapResponse(nodes, relationships, false);
     }
 
     public virtual async Task<IReadOnlyList<DependencyResponse>?> ListForNodeAsync(
@@ -180,7 +176,7 @@ public class InventoryGraphService(
         ClaimsPrincipal principal, Guid consumerId, CreateDependencyRequest request, CancellationToken cancellationToken)
     {
         if (!Valid(request)) return new(InventoryResultCode.Invalid, "Provide valid dependency attributes.");
-        var result = await AddWithinTransactionAsync(principal, consumerId, request, cancellationToken);
+        var result = await AddWithinTransactionAsync(principal, consumerId, request, cancellationToken, approved: true);
         if (result.Code == InventoryResultCode.Success) await db.SaveChangesAsync(cancellationToken);
         return result;
     }
@@ -274,7 +270,8 @@ public class InventoryGraphService(
     }
 
     private async Task<InventoryResult> AddWithinTransactionAsync(
-        ClaimsPrincipal principal, Guid consumerId, CreateDependencyRequest request, CancellationToken cancellationToken)
+        ClaimsPrincipal principal, Guid consumerId, CreateDependencyRequest request, CancellationToken cancellationToken,
+        bool approved = false)
     {
         var providerAccess = await authorization.GetAccessAsync(principal, request.ProviderNodeId, cancellationToken);
         var consumerAccess = await authorization.GetAccessAsync(principal, consumerId, cancellationToken);
@@ -311,7 +308,7 @@ public class InventoryGraphService(
             SourceNodeId = provider.Id,
             TargetNodeId = consumer.Id,
             Severity = (DependencySeverity)request.Severity,
-            ApprovalStatus = DependencyApprovalStatus.ProposedByDept,
+            ApprovalStatus = approved ? DependencyApprovalStatus.Approved : DependencyApprovalStatus.ProposedByDept,
             RelationshipType = (DependencyRelationshipType)request.RelationshipType,
             RequestDirection = (DependencyRequestDirection)request.RequestDirection,
             Notes = NormalizeOptional(request.Notes),
@@ -322,6 +319,7 @@ public class InventoryGraphService(
         };
         db.DependencyEdges.Add(edge);
         await audit.RecordAsync(principal, consumerId, "dependency.create", cancellationToken, edge.Id);
+        if (approved) await audit.RecordAsync(principal, consumerId, "dependency.approval", cancellationToken, edge.Id);
         return new(InventoryResultCode.Success, Id: edge.Id);
     }
 

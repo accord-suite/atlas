@@ -354,6 +354,7 @@
                     @if (!string.IsNullOrWhiteSpace(detail.CodeRepoUrl)) { <dt>Code repository</dt><dd>@if (SafeExternalUrl(detail.CodeRepoUrl) is string repoUrl) { <a href="@repoUrl">@repoUrl</a> } else { @detail.CodeRepoUrl }</dd> }
                 </dl>
                 @if (detail.Owners.Count > 0) { <h3>Owners</h3><ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
+                <InventoryDependencyGraph @key="detail.Id" Node="detail" Dependencies="_dependencies" />
                 <nav class="section-navigation" aria-label="Inventory record sections">
                     <a href="#inventory-dependencies">Dependencies</a>
                     @if (CanWrite(detail)) { <a href="#inventory-edit">Overview and ownership</a><a href="#inventory-history">Status and history</a> }
@@ -365,15 +366,21 @@
                 <summary><h3>Dependencies</h3></summary>
                 <p>An upstream provider is a component, service, or application that a downstream consumer relies on.
                     Once approved, status can propagate from the upstream provider to the downstream consumer.</p>
-                @if (_dependencies.Count == 0) { <p>No visible active dependencies.</p> }
-                else
+                @foreach (var upstream in new[] { true, false })
                 {
+                    var matchingDependencies = _dependencies.Where(dependency =>
+                        upstream ? dependency.ConsumerNodeId == detail.Id : dependency.ProviderNodeId == detail.Id).ToArray();
+                    <section aria-label="@(upstream ? "Upstream providers" : "Downstream consumers")">
+                    <h4>@(upstream ? "Upstream providers" : "Downstream consumers")</h4>
+                    @if (matchingDependencies.Length == 0) { <p>No visible @(upstream ? "upstream providers" : "downstream consumers").</p> }
+                    else
+                    {
                     <ul>
-                        @foreach (var dependency in _dependencies)
+                        @foreach (var dependency in matchingDependencies)
                         {
                             <li>
-                                @dependency.ConsumerName depends on @dependency.ProviderName
-                                (@(dependency.Severity == 2 ? "Soft" : "Hard"),
+                                <a href="@($"/inventory/{(upstream ? dependency.ProviderNodeId : dependency.ConsumerNodeId)}")">@(upstream ? dependency.ProviderName : dependency.ConsumerName)</a>
+                                (@(dependency.RelationshipType == 2 || dependency.Severity == 1 ? "Hard" : "Soft"),
                                 @ApprovalLabel(dependency.ApprovalStatus))
                                 @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
                                 { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
@@ -422,21 +429,51 @@
                             </li>
                         }
                     </ul>
-                }
-                @if (CanWrite(detail))
-                {
-                    <form class="inventory-form" @onsubmit="CreateDependencyAsync" @onsubmit:preventDefault
-                          @oninput='() => MarkDirty("dependency-create")' @onchange='() => MarkDirty("dependency-create")'>
-                        <label for="upstream-provider">Upstream provider</label>
-                        <select id="upstream-provider" @bind="_selectedProvider" required>
-                            <option value="">Select an upstream provider</option>
-                            @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
-                            { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
-                        </select>
-                        <label for="dependency-severity">Dependency strength</label>
-                        <select id="dependency-severity" @bind="_dependencySeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
-                        <button type="submit" disabled="@_busy">Add dependency</button>
-                    </form>
+                    }
+                    @if (upstream && CanWrite(detail))
+                    {
+                        @if (!_addingUpstream)
+                        { <button type="button" class="secondary" @onclick="() => _addingUpstream = true">Add upstream dependency</button> }
+                        else
+                        {
+                            <form class="inventory-form" @onsubmit="CreateDependencyAsync" @onsubmit:preventDefault
+                                  @oninput='() => MarkDirty("dependency-create")' @onchange='() => MarkDirty("dependency-create")'>
+                                <label for="upstream-provider">Upstream provider</label>
+                                <select id="upstream-provider" @bind="_selectedProvider" required>
+                                    <option value="">Select an upstream provider</option>
+                                    @foreach (var provider in UpstreamOptions(ValueFor(Kinds, detail.NodeKind), detail.Id))
+                                    { <option value="@provider.Id">@provider.Name (@KindLabel(provider.NodeKind))</option> }
+                                </select>
+                                <label for="dependency-severity">Dependency strength</label>
+                                <select id="dependency-severity" @bind="_dependencySeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
+                                <button type="submit" disabled="@_busy">Add dependency</button>
+                                <button type="button" class="secondary" @onclick="() => CancelDependencyCreateAsync(true)" disabled="@_busy">Cancel</button>
+                            </form>
+                        }
+                    }
+                    @if (!upstream)
+                    {
+                        @if (!_addingDownstream)
+                        { <button type="button" class="secondary" @onclick="() => _addingDownstream = true">Add downstream dependency</button> }
+                        else
+                        {
+                            <form class="inventory-form" @onsubmit="CreateDownstreamDependencyAsync" @onsubmit:preventDefault
+                                  @oninput='() => MarkDirty("downstream-create")' @onchange='() => MarkDirty("downstream-create")'>
+                                <p>You need Write access to the selected downstream consumer.</p>
+                                <label for="downstream-consumer">Downstream consumer</label>
+                                <select id="downstream-consumer" @bind="_selectedConsumer" required>
+                                    <option value="">Select a downstream consumer</option>
+                                    @foreach (var consumer in DownstreamOptions(detail.NodeKind, detail.Id))
+                                    { <option value="@consumer.Id">@consumer.Name (@KindLabel(consumer.NodeKind))</option> }
+                                </select>
+                                <label for="downstream-severity">Dependency strength</label>
+                                <select id="downstream-severity" @bind="_downstreamSeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
+                                <button type="submit" disabled="@_busy">Add dependency</button>
+                                <button type="button" class="secondary" @onclick="() => CancelDependencyCreateAsync(false)" disabled="@_busy">Cancel</button>
+                            </form>
+                        }
+                    }
+                    </section>
                 }
                 </details>
                 @if (CanWrite(detail))
