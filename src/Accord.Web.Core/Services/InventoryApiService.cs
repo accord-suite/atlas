@@ -64,6 +64,14 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<InventoryOptionsResponse>> GetOptionsAsync() =>
         SendAsync<InventoryOptionsResponse>(HttpMethod.Get, "api/v1/nodes/options", null);
 
+    public virtual Task<InventoryApiResponse<List<NodeGroupAccessOption>>> GetGroupAccessAsync(Guid id) =>
+        SendAsync<List<NodeGroupAccessOption>>(HttpMethod.Get, $"api/v1/nodes/{id}/groups", null);
+
+    public virtual Task<InventoryApiResponse<bool>> SetGroupAccessAsync(
+        Guid id, Guid groupId, short? accessLevel, short? expectedAccessLevel) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/groups/{groupId}/checked",
+            new SetNodeGroupAccessCheckedRequest(accessLevel, expectedAccessLevel));
+
     public virtual Task<InventoryApiResponse<OrgUnitAdministrationResponse>> GetOrgUnitAdministrationAsync() =>
         SendAsync<OrgUnitAdministrationResponse>(HttpMethod.Get, "api/v1/org-unit-administration", null);
 
@@ -73,11 +81,35 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<OrgUnitAdministrationIdResponse>> SaveGroupAsync(Guid? id, SaveGroupRequest request) =>
         SendAsync<OrgUnitAdministrationIdResponse>(HttpMethod.Post, $"api/v1/org-unit-administration/groups{(id is null ? "" : $"/{id}")}", request);
 
+    public virtual Task<InventoryApiResponse<OrgUnitAdministrationIdResponse>> SaveAdminUserAsync(Guid? id, SaveAdminUserRequest request) =>
+        SendAsync<OrgUnitAdministrationIdResponse>(HttpMethod.Post, $"api/v1/org-unit-administration/users{(id is null ? "" : $"/{id}")}", request);
+
+    public virtual Task<InventoryApiResponse<OrgUnitAdministrationIdResponse>> DeleteOrgUnitAsync(Guid id) =>
+        SendAsync<OrgUnitAdministrationIdResponse>(HttpMethod.Post, $"api/v1/org-unit-administration/org-units/{id}/delete", new { });
+
+    public virtual Task<InventoryApiResponse<OrgUnitAdministrationIdResponse>> DeleteGroupAsync(Guid id) =>
+        SendAsync<OrgUnitAdministrationIdResponse>(HttpMethod.Post, $"api/v1/org-unit-administration/groups/{id}/delete", new { });
+
     public virtual Task<InventoryApiResponse<List<Guid>>> GetGroupMembersAsync(Guid groupId) =>
         SendAsync<List<Guid>>(HttpMethod.Get, $"api/v1/groups/{groupId}/members", null);
 
     public virtual Task<InventoryApiResponse<bool>> SetGroupMemberAsync(Guid groupId, Guid userId, bool member) =>
         SendWithoutContentAsync($"api/v1/groups/{groupId}/members/{userId}{(member ? "" : "/remove")}", new { });
+
+    public virtual Task<InventoryApiResponse<CustomizationAdministrationResponse>> GetCustomizationAdministrationAsync() =>
+        SendAsync<CustomizationAdministrationResponse>(HttpMethod.Get, "api/v1/customization", null);
+
+    public virtual Task<InventoryApiResponse<CustomizationIdResponse>> SaveCustomFieldAsync(Guid? id, SaveCustomFieldRequest request) =>
+        SendAsync<CustomizationIdResponse>(HttpMethod.Post, $"api/v1/customization/fields{(id is null ? "" : $"/{id}")}", request);
+
+    public virtual Task<InventoryApiResponse<CustomizationIdResponse>> EditTaxonomyPresetAsync(Guid id, EditTaxonomyPresetRequest request) =>
+        SendAsync<CustomizationIdResponse>(HttpMethod.Post, $"api/v1/customization/presets/{id}", request);
+
+    public virtual Task<InventoryApiResponse<CustomizationIdResponse>> EditTaxonomyOptionAsync(Guid id, EditTaxonomyOptionRequest request) =>
+        SendAsync<CustomizationIdResponse>(HttpMethod.Post, $"api/v1/customization/options/{id}", request);
+
+    public virtual Task<InventoryApiResponse<CustomizationIdResponse>> SaveCustomValuesAsync(Guid id, SetCustomFieldValuesRequest request) =>
+        SendAsync<CustomizationIdResponse>(HttpMethod.Post, $"api/v1/customization/nodes/{id}/values", request);
 
     public virtual Task<InventoryApiResponse<List<InventoryUserOption>>> GetOwnerOptionsAsync(Guid id) =>
         SendAsync<List<InventoryUserOption>>(HttpMethod.Get, $"api/v1/nodes/{id}/owner-options", null);

@@ -8,7 +8,7 @@
 @inject IJSRuntime JS
 
 <PageTitle>Org units and groups - Accord</PageTitle>
-<NavigationLock ConfirmExternalNavigation="@(_orgDirty || _groupDirty)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+<NavigationLock ConfirmExternalNavigation="@(_orgDirty || _groupDirty || _userDirty)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
 <h1>Org units and groups</h1>
 <p><a href="/inventory">Back to inventory</a></p>
 @if (_error is not null) { <p class="error" role="alert">@_error</p> }
@@ -30,16 +30,25 @@ else
             @foreach (var org in _data.OrgUnits) { <option value="@org.Id">@org.Name (@org.Id)</option> }
         </select>
         <form class="inventory-form" @onsubmit="SaveOrgAsync" @onsubmit:preventDefault
-              @oninput="() => _orgDirty = true">
+              @oninput="() => _orgDirty = true" @onchange="() => _orgDirty = true">
             <label for="org-name">Org unit name</label>
             <input id="org-name" @bind="_orgName" maxlength="200" required />
+            <label for="org-parent">Parent org unit</label>
+            <select id="org-parent" @bind="_orgParentId">
+                <option value="">No parent</option>
+                @foreach (var org in _data.OrgUnits.Where(item => item.Id != _orgId))
+                { <option value="@org.Id">@org.Name (@org.Id)</option> }
+            </select>
             <button type="submit" disabled="@_busy">@(_orgId is null ? "Add org unit" : "Save org unit")</button>
+            @if (_orgId is not null)
+            { <button type="button" class="secondary" disabled="@_busy" @onclick="DeleteOrgAsync">Delete org unit</button> }
         </form>
     </section>
     <section class="inventory-section" aria-labelledby="groups-heading">
         <h2 id="groups-heading">Groups</h2>
         <p>Groups belong to one org unit. Selecting an owning group when creating a component grants that group owner access.
-            The creation permission lets group members register eligible components; it does not grant access to existing components.</p>
+            The creation permission lets group members register eligible components; it does not grant access to existing components.
+            Moving a group retains its memberships and existing component grants.</p>
         <label for="group-select">Group</label>
         <select id="group-select" @key="@($"group-{_groupSelectionVersion}")" value="@_groupId" @onchange="SelectGroupAsync" disabled="@_busy">
             <option value="">Add a group</option>
@@ -52,14 +61,18 @@ else
         <form class="inventory-form" @onsubmit="SaveGroupAsync" @onsubmit:preventDefault
               @oninput="() => _groupDirty = true" @onchange="() => _groupDirty = true">
             <label for="group-org">Org unit</label>
-            <select id="group-org" @bind="_groupOrgId" required disabled="@(_groupId is not null)">
+            <select id="group-org" @bind="_groupOrgId" required>
                 <option value="">Select an org unit</option>
                 @foreach (var org in _data.OrgUnits) { <option value="@org.Id">@org.Name (@org.Id)</option> }
             </select>
             <label for="group-name">Group name</label>
             <input id="group-name" @bind="_groupName" maxlength="200" required />
+            <label for="group-source">External group key</label>
+            <input id="group-source" @bind="_groupSourceKey" maxlength="200" />
             <label><input id="group-create" type="checkbox" @bind="_groupCanCreate" /> Members can create components</label>
             <button type="submit" disabled="@_busy">@(_groupId is null ? "Add group" : "Save group")</button>
+            @if (_groupId is not null)
+            { <button type="button" class="secondary" disabled="@_busy" @onclick="DeleteGroupAsync">Delete group</button> }
         </form>
         @if (_groupId is not null)
         {
@@ -76,9 +89,9 @@ else
                     @foreach (var user in _data.Users)
                     {
                         var member = _members.Contains(user.Id);
-                        <li>@user.Name (@user.Id)
+                        <li>@user.DisplayName (@user.Id)
                             <button class="secondary" type="button" disabled="@_busy"
-                                    aria-label="@($"{(member ? "Remove" : "Add")} {user.Name} ({user.Id}) {(member ? "from" : "to")} group")"
+                                    aria-label="@($"{(member ? "Remove" : "Add")} {user.DisplayName} ({user.Id}) {(member ? "from" : "to")} group")"
                                     @onclick="() => SetMemberAsync(user.Id, !member)">@(member ? "Remove" : "Add")</button>
                         </li>
                     }
@@ -86,17 +99,34 @@ else
             }
         }
     </section>
+    <section class="inventory-section" aria-labelledby="users-heading">
+        <h2 id="users-heading">Users and identity mappings</h2>
+        <p>External subject IDs identify users after authentication; creating a mapping does not enable sign-in or assign a role.</p>
+        <label for="user-select">User</label>
+        <select id="user-select" @key="@($"user-{_userSelectionVersion}")" value="@_userId" @onchange="SelectUserAsync" disabled="@_busy">
+            <option value="">Add a user</option>
+            @foreach (var user in _data.Users) { <option value="@user.Id">@user.DisplayName (@user.Id)</option> }
+        </select>
+        <form class="inventory-form" @onsubmit="SaveUserAsync" @onsubmit:preventDefault
+              @oninput="() => _userDirty = true">
+            <label for="user-name">Display name</label><input id="user-name" @bind="_userName" maxlength="200" required />
+            <label for="user-email">Email</label><input id="user-email" type="email" @bind="_userEmail" maxlength="256" />
+            <label for="user-subject">External subject ID</label><input id="user-subject" @bind="_userSubject" maxlength="200" />
+            <button type="submit" disabled="@_busy">@(_userId is null ? "Add user" : "Save user")</button>
+        </form>
+    </section>
 }
 
 @code {
     private OrgUnitAdministrationResponse? _data;
     private HashSet<Guid>? _members;
-    private Guid? _orgId, _groupId, _groupOrgId;
-    private string _orgName = "", _groupName = "";
-    private string? _orgExpectedName, _groupExpectedName;
+    private Guid? _orgId, _groupId, _groupOrgId, _orgParentId, _orgExpectedParentId, _groupExpectedOrgId, _userId;
+    private string _orgName = "", _groupName = "", _groupSourceKey = "", _userName = "", _userEmail = "", _userSubject = "";
+    private string? _orgExpectedName, _groupExpectedName, _groupExpectedSourceKey;
+    private AdminUser? _userExpected;
     private bool _groupCanCreate, _groupExpectedCanCreate;
-    private bool _orgDirty, _groupDirty, _loading = true, _busy;
-    private int _orgSelectionVersion, _groupSelectionVersion;
+    private bool _orgDirty, _groupDirty, _userDirty, _loading = true, _busy;
+    private int _orgSelectionVersion, _groupSelectionVersion, _userSelectionVersion;
     private string? _error, _message;
 
     protected override Task OnInitializedAsync() => ReloadAsync();
@@ -117,23 +147,25 @@ else
 
     private async Task ReloadDataAsync()
     {
-        if ((_orgDirty || _groupDirty) &&
-            !await JS.InvokeAsync<bool>("confirm", "Discard unsaved org unit or group changes and reload?")) return;
+        if ((_orgDirty || _groupDirty || _userDirty) &&
+            !await ConfirmAsync("Discard unsaved changes and reload?")) return;
         await RunAsync(async () =>
         {
             await RefreshAsync();
             if (_data is null) return;
             if (!_data.OrgUnits.Any(item => item.Id == _orgId)) _orgId = null;
             if (!_data.Groups.Any(item => item.Id == _groupId)) _groupId = null;
+            if (!_data.Users.Any(item => item.Id == _userId)) _userId = null;
             LoadOrg();
             LoadGroup();
+            LoadUser();
             if (_groupId is not null) await RefreshMembersAsync();
         });
     }
 
     private async Task SelectOrgAsync(ChangeEventArgs args)
     {
-        if (_orgDirty && !await JS.InvokeAsync<bool>("confirm", "Discard unsaved org unit changes?"))
+        if (_orgDirty && !await ConfirmAsync("Discard unsaved org unit changes?"))
         { _orgSelectionVersion++; return; }
         _orgId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
         LoadOrg();
@@ -144,12 +176,13 @@ else
         var org = _data?.OrgUnits.FirstOrDefault(item => item.Id == _orgId);
         _orgName = org?.Name ?? "";
         _orgExpectedName = org?.Name;
+        _orgParentId = _orgExpectedParentId = org?.ParentOrgUnitId;
         _orgDirty = false;
     }
 
     private async Task SelectGroupAsync(ChangeEventArgs args)
     {
-        if (_groupDirty && !await JS.InvokeAsync<bool>("confirm", "Discard unsaved group changes?"))
+        if (_groupDirty && !await ConfirmAsync("Discard unsaved group changes?"))
         { _groupSelectionVersion++; return; }
         _groupId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
         LoadGroup();
@@ -161,8 +194,11 @@ else
         var group = _data?.Groups.FirstOrDefault(item => item.Id == _groupId);
         _groupName = group?.Name ?? "";
         _groupOrgId = group?.OrgUnitId;
+        _groupExpectedOrgId = group?.OrgUnitId;
         _groupCanCreate = group?.CanCreateNodes ?? false;
         _groupExpectedName = group?.Name;
+        _groupSourceKey = group?.ExternalSourceKey ?? "";
+        _groupExpectedSourceKey = group?.ExternalSourceKey;
         _groupExpectedCanCreate = group?.CanCreateNodes ?? false;
         _groupDirty = false;
         _members = null;
@@ -170,33 +206,100 @@ else
 
     private Task SaveOrgAsync() => RunAsync(async () =>
     {
-        var result = await Api.SaveOrgUnitAsync(_orgId, new(_orgName, _orgExpectedName));
+        var result = await Api.SaveOrgUnitAsync(_orgId, new(_orgName, _orgExpectedName, _orgParentId, _orgExpectedParentId));
         if (!Check(result) || result.Value is null) return;
         _orgId = result.Value.Id;
         _orgDirty = false;
         _orgExpectedName = _orgName.Trim();
+        _orgExpectedParentId = _orgParentId;
         _message = "Org unit saved.";
         await RefreshAsync();
         if (_data is not null) LoadOrg();
     });
 
-    private Task SaveGroupAsync() => RunAsync(async () =>
+    private async Task SaveGroupAsync()
     {
-        var result = await Api.SaveGroupAsync(_groupId,
-            new(_groupOrgId, _groupName, _groupCanCreate, _groupExpectedName,
-                _groupId is null ? null : _groupExpectedCanCreate));
-        if (!Check(result) || result.Value is null) return;
-        _groupId = result.Value.Id;
-        _groupDirty = false;
-        _groupExpectedName = _groupName.Trim();
-        _groupExpectedCanCreate = _groupCanCreate;
-        _message = "Group saved.";
-        await RefreshAsync();
-        if (_data is not null)
+        var moving = _groupId is not null && _groupOrgId != _groupExpectedOrgId;
+        if (moving && !await ConfirmAsync("Move this group? Its members and existing component access grants will remain unchanged.")) return;
+        await RunAsync(async () =>
         {
+            var result = await Api.SaveGroupAsync(_groupId,
+                new(_groupOrgId, _groupName, _groupCanCreate, _groupExpectedName,
+                    _groupId is null ? null : _groupExpectedCanCreate, _groupExpectedOrgId, moving,
+                    _groupSourceKey, _groupExpectedSourceKey));
+            if (!Check(result) || result.Value is null) return;
+            _groupId = result.Value.Id;
+            _groupDirty = false;
+            _groupExpectedName = _groupName.Trim();
+            _groupExpectedCanCreate = _groupCanCreate;
+            _groupExpectedOrgId = _groupOrgId;
+            _groupExpectedSourceKey = string.IsNullOrWhiteSpace(_groupSourceKey) ? null : _groupSourceKey.Trim();
+            _message = "Group saved.";
+            await RefreshAsync();
+            if (_data is not null)
+            {
+                LoadGroup();
+                await RefreshMembersAsync();
+            }
+        });
+    }
+
+    private async Task DeleteOrgAsync()
+    {
+        if (_orgId is not Guid id || !await ConfirmAsync($"Delete org unit {_orgName}? It must have no children, groups, or components.")) return;
+        await RunAsync(async () =>
+        {
+            if (!Check(await Api.DeleteOrgUnitAsync(id))) return;
+            _orgId = null;
+            _orgDirty = false;
+            _message = "Org unit deleted.";
+            await RefreshAsync();
+            LoadOrg();
+        });
+    }
+
+    private async Task DeleteGroupAsync()
+    {
+        if (_groupId is not Guid id || !await ConfirmAsync($"Delete group {_groupName}? It must have no members or component grants.")) return;
+        await RunAsync(async () =>
+        {
+            if (!Check(await Api.DeleteGroupAsync(id))) return;
+            _groupId = null;
+            _groupDirty = false;
+            _message = "Group deleted.";
+            await RefreshAsync();
             LoadGroup();
-            await RefreshMembersAsync();
-        }
+        });
+    }
+
+    private async Task SelectUserAsync(ChangeEventArgs args)
+    {
+        if (_userDirty && !await ConfirmAsync("Discard unsaved user changes?"))
+        { _userSelectionVersion++; return; }
+        _userId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        LoadUser();
+    }
+
+    private void LoadUser()
+    {
+        _userExpected = _data?.Users.FirstOrDefault(item => item.Id == _userId);
+        _userName = _userExpected?.DisplayName ?? "";
+        _userEmail = _userExpected?.Email ?? "";
+        _userSubject = _userExpected?.ExternalSubjectId ?? "";
+        _userDirty = false;
+    }
+
+    private Task SaveUserAsync() => RunAsync(async () =>
+    {
+        var result = await Api.SaveAdminUserAsync(_userId, new(_userName, _userEmail, _userSubject, _userExpected));
+        if (!Check(result) || result.Value is null) return;
+        _userId = result.Value.Id;
+        _userDirty = false;
+        _userExpected = new(_userId.Value, _userName.Trim(), string.IsNullOrWhiteSpace(_userEmail) ? null : _userEmail.Trim(),
+            string.IsNullOrWhiteSpace(_userSubject) ? null : _userSubject.Trim());
+        _message = "User saved.";
+        await RefreshAsync();
+        if (_data is not null) LoadUser();
     });
 
     private Task LoadMembersAsync() => RunAsync(RefreshMembersAsync);
@@ -241,8 +344,14 @@ else
 
     private async Task ConfirmNavigationAsync(LocationChangingContext context)
     {
-        if ((_orgDirty || _groupDirty) &&
-            !await JS.InvokeAsync<bool>("confirm", "Discard unsaved org unit or group changes?"))
+        if ((_orgDirty || _groupDirty || _userDirty) &&
+            !await ConfirmAsync("Discard unsaved changes?"))
             context.PreventNavigation();
+    }
+
+    private async Task<bool> ConfirmAsync(string message)
+    {
+        try { return await JS.InvokeAsync<bool>("confirm", message); }
+        catch (JSException) { _error = "Unable to open the confirmation. No changes were made."; return false; }
     }
 }

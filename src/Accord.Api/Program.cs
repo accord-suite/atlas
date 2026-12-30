@@ -47,6 +47,7 @@ builder.Services.AddScoped<InventoryImportService>();
 builder.Services.AddScoped<PublicStatusSnapshotService>();
 builder.Services.AddScoped<GroupMembershipService>();
 builder.Services.AddScoped<OrgUnitAdministrationService>();
+builder.Services.AddScoped<CustomizationAdministrationService>();
 builder.Services.AddControllers(options =>
 {
     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;

@@ -1086,12 +1086,14 @@ async function verifyOrgUnitAdministration(page) {
     });
     assert.equal(stale.status(), 409);
     const staleGroup = await post(`/api/v1/org-unit-administration/groups/${groupId}`, {
-        orgUnitId: orgId, name: groupName, canCreateNodes: false, expectedName: groupName, expectedCanCreateNodes: false
+        orgUnitId: orgId, name: groupName, canCreateNodes: false, expectedName: groupName,
+        expectedCanCreateNodes: false, expectedOrgUnitId: orgId
     });
     assert.equal(staleGroup.status(), 409);
     const moved = await post(`/api/v1/org-unit-administration/groups/${groupId}`, {
         orgUnitId: "10000000-0000-0000-0000-000000000001",
-        name: groupName, canCreateNodes: true, expectedName: groupName, expectedCanCreateNodes: true
+        name: groupName, canCreateNodes: true, expectedName: groupName, expectedCanCreateNodes: true,
+        expectedOrgUnitId: orgId
     });
     assert.equal(moved.status(), 400);
     const unknownOrg = await post("/api/v1/org-unit-administration/groups", {
@@ -1123,6 +1125,235 @@ async function verifyOrgUnitAdministration(page) {
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
 }
 
+async function verifyCustomizationEditors(page) {
+    const origin = "http://127.0.0.1:5187";
+    const nodeId = "40000000-0000-0000-0000-000000000001";
+    const stamp = Date.now();
+    const post = (path, data) => page.context().request.post(`${origin}${path}`, {
+        headers: { Origin: origin }, data
+    });
+    await page.goto(`${origin}/administration/customization`);
+    await page.getByRole("heading", { name: "Custom fields" }).waitFor();
+    await page.locator("#field-key").fill("service_region");
+    await page.locator("#field-label").fill("Service region");
+    await page.locator("#field-type").selectOption("3");
+    await page.locator("#field-options").fill("East\nWest");
+    await page.locator("#field-required").check();
+    await page.getByRole("button", { name: "Add field" }).click();
+    await page.getByRole("status").getByText("Custom field saved.").waitFor();
+    const fieldId = await page.locator("#field-select").inputValue();
+    assert.ok(fieldId);
+    await page.locator("#field-label").fill("Service region label");
+    await page.getByRole("button", { name: "Save field" }).click();
+    await page.getByRole("status").getByText("Custom field saved.").waitFor();
+    const duplicateOption = await post("/api/v1/customization/fields", {
+        targetNodeKind: 2, key: "duplicate_option", label: "Duplicate option", dataType: 3,
+        options: ["East", "East"], sectionGroup: null, isRequired: false, isActive: true
+    });
+    assert.equal(duplicateOption.status(), 400);
+    assert.match((await duplicateOption.json()).detail, /East/);
+    for (const [key, label, type] of [
+        ["ready_flag", "Ready", 1], ["review_date", "Review date", 4], ["capacity", "Capacity", 5]
+    ]) {
+        const response = await post("/api/v1/customization/fields", {
+            targetNodeKind: 2, key, label, dataType: type, options: null,
+            sectionGroup: null, isRequired: false, isActive: true
+        });
+        assert.equal(response.status(), 200, await response.text());
+    }
+    const presetId = "50000000-0000-0000-0000-000000000002";
+    const optionId = "80000000-0000-0000-0000-000000000001";
+    await page.getByRole("button", { name: "Reload data" }).click();
+    await page.locator("#edit-preset-select").selectOption(presetId);
+    await page.locator("#edit-preset-name").fill(`Governance ${stamp}`);
+    await page.locator("#edit-preset-version").fill("2");
+    await page.getByRole("button", { name: "Save preset" }).click();
+    await page.getByRole("status").getByText("Preset saved.").waitFor();
+    await page.locator("#edit-option-select").selectOption(optionId);
+    await page.locator("#edit-option-name").fill(`Updated tag ${stamp}`);
+    await page.locator("#edit-option-active").uncheck();
+    await page.getByRole("button", { name: "Save option" }).click();
+    await page.getByRole("status").getByText("Taxonomy option saved.").waitFor();
+
+    await page.goto(`${origin}/inventory/${nodeId}`);
+    await page.getByRole("heading", { name: "Demo restricted application" }).waitFor();
+    await page.locator("#inventory-governance > summary").click();
+    await page.locator("#custom-service_region").selectOption("East");
+    await page.locator("#custom-ready_flag").selectOption("true");
+    await page.locator("#custom-review_date").fill("2026-12-29");
+    await page.locator("#custom-capacity").fill("12.5");
+    const [saveValues] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith(`/api/v1/customization/nodes/${nodeId}/values`), { timeout: 10000 }),
+        page.getByRole("button", { name: "Save custom fields" }).click()
+    ]);
+    assert.equal(saveValues.status(), 200, await saveValues.text());
+    await page.getByRole("status").getByText("Custom fields saved.").waitFor();
+    const node = await (await page.context().request.get(`${origin}/api/v1/nodes/${nodeId}`)).json();
+    assert.deepEqual(node.customAttributes, {
+        fictional_field: "Fictional value", service_region: "East",
+        ready_flag: true, review_date: "2026-12-29", capacity: 12.5
+    });
+    const values = { ...node.customAttributes };
+    const invalid = await post(`/api/v1/customization/nodes/${nodeId}/values`, {
+        rowVersion: node.rowVersion, values: { ...values, capacity: "many" }
+    });
+    assert.equal(invalid.status(), 400);
+    assert.match((await invalid.json()).detail, /capacity/);
+    const stale = await post(`/api/v1/customization/nodes/${nodeId}/values`, {
+        rowVersion: node.rowVersion - 1, values
+    });
+    assert.equal(stale.status(), 409);
+    const config = await (await page.context().request.get(`${origin}/api/v1/customization`)).json();
+    assert.equal(config.presets.find(item => item.id === presetId).name, `Governance ${stamp}`);
+    assert.equal(config.options.find(item => item.id === optionId).name, `Updated tag ${stamp}`);
+    assert.equal(config.options.find(item => item.id === optionId).isActive, false);
+    const field = config.fields.find(item => item.id === fieldId);
+    const removeInUse = await post(`/api/v1/customization/fields/${fieldId}`, {
+        targetNodeKind: field.targetNodeKind, key: field.key, label: field.label, dataType: field.dataType,
+        options: ["West"], sectionGroup: field.sectionGroup, isRequired: field.isRequired,
+        isActive: field.isActive, expected: field
+    });
+    assert.equal(removeInUse.status(), 409);
+    const required = await post(`/api/v1/customization/nodes/${nodeId}/values`, {
+        rowVersion: node.rowVersion, values: { ...values, service_region: null }
+    });
+    assert.equal(required.status(), 400);
+    assert.match((await required.json()).detail, /Service region/);
+    const deactivate = await post(`/api/v1/customization/fields/${fieldId}`, {
+        targetNodeKind: field.targetNodeKind, key: field.key, label: field.label, dataType: field.dataType,
+        options: ["East", "West"], sectionGroup: field.sectionGroup, isRequired: field.isRequired,
+        isActive: false, expected: field
+    });
+    assert.equal(deactivate.status(), 200, await deactivate.text());
+    const preserved = await (await page.context().request.get(`${origin}/api/v1/nodes/${nodeId}`)).json();
+    assert.equal(preserved.customAttributes.service_region, "East");
+    const deskContext = await page.context().browser().newContext();
+    try {
+        await deskContext.request.post(`${origin}/api/demo/session`, {
+            headers: { Origin: origin }, data: { personaId: "desk" }
+        });
+        assert.equal((await deskContext.request.get(`${origin}/api/v1/customization`)).status(), 403);
+        const denied = await deskContext.request.post(`${origin}/api/v1/customization/nodes/${nodeId}/values`, {
+            headers: { Origin: origin }, data: { rowVersion: node.rowVersion, values }
+        });
+        assert.equal(denied.status(), 403);
+    } finally { await deskContext.close(); }
+}
+
+async function verifyOrgLifecycleAndUsers(page) {
+    const origin = "http://127.0.0.1:5187";
+    const stamp = Date.now();
+    const post = (path, data = {}) => page.context().request.post(`${origin}${path}`, {
+        headers: { Origin: origin }, data
+    });
+    await page.goto(`${origin}/administration/org-units`);
+    await page.getByRole("heading", { name: "Users and identity mappings" }).waitFor();
+    await page.locator("#user-name").fill(`Editor user ${stamp}`);
+    await page.locator("#user-email").fill(`editor${stamp}@example.test`);
+    await page.locator("#user-subject").fill(`subject-${stamp}`);
+    await page.getByRole("button", { name: "Add user", exact: true }).click();
+    await page.getByRole("status").getByText("User saved.").waitFor();
+    const userId = await page.locator("#user-select").inputValue();
+    assert.ok(userId);
+    const duplicate = await post("/api/v1/org-unit-administration/users", {
+        displayName: "Duplicate subject", externalSubjectId: `subject-${stamp}`
+    });
+    assert.equal(duplicate.status(), 409);
+    const self = await post("/api/v1/org-unit-administration/users/20000000-0000-0000-0000-000000000001", {
+        displayName: "Demo administrator", externalSubjectId: "changed-admin",
+        expected: { id: "20000000-0000-0000-0000-000000000001", displayName: "Demo administrator",
+            email: null, externalSubjectId: "admin" }
+    });
+    assert.equal(self.status(), 400);
+    await page.locator("#user-name").fill(`Updated user ${stamp}`);
+    await page.getByRole("button", { name: "Save user" }).click();
+    await page.getByRole("status").getByText("User saved.").waitFor();
+
+    await page.locator("#org-name").fill(`Parent ${stamp}`);
+    await page.getByRole("button", { name: "Add org unit" }).click();
+    await page.getByRole("status").getByText("Org unit saved.").waitFor();
+    const parentId = await page.locator("#org-select").inputValue();
+    await page.locator("#org-select").selectOption("");
+    await page.locator("#org-name").fill(`Child ${stamp}`);
+    await page.locator("#org-parent").selectOption(parentId);
+    await page.getByRole("button", { name: "Add org unit" }).click();
+    await page.getByRole("status").getByText("Org unit saved.").waitFor();
+    const childId = await page.locator("#org-select").inputValue();
+    const cycle = await post(`/api/v1/org-unit-administration/org-units/${parentId}`, {
+        name: `Parent ${stamp}`, expectedName: `Parent ${stamp}`, parentOrgUnitId: childId
+    });
+    assert.equal(cycle.status(), 400);
+    assert.match((await cycle.json()).detail, /cycle/);
+    const blockedParent = await post(`/api/v1/org-unit-administration/org-units/${parentId}/delete`);
+    assert.equal(blockedParent.status(), 409);
+    const emptyGroup = await post("/api/v1/org-unit-administration/groups", {
+        orgUnitId: childId, name: `Empty ${stamp}`, canCreateNodes: false
+    });
+    assert.equal(emptyGroup.status(), 200);
+    const emptyGroupId = (await emptyGroup.json()).id;
+    assert.equal((await post(`/api/v1/org-unit-administration/groups/${emptyGroupId}/delete`)).status(), 200);
+
+    const groupId = "30000000-0000-0000-0000-000000000002";
+    await page.locator("#group-select").selectOption(groupId);
+    await page.getByRole("button", { name: /Remove Demo partner .* from group/ }).waitFor();
+    await page.locator("#group-org").selectOption(parentId);
+    await page.locator("#group-source").fill(`external-${stamp}`);
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Save group" }).click();
+    await page.getByRole("status").getByText("Group saved.").waitFor();
+    const data = await (await page.context().request.get(`${origin}/api/v1/org-unit-administration`)).json();
+    assert.equal(data.groups.find(item => item.id === groupId).orgUnitId, parentId);
+    assert.equal(data.groups.find(item => item.id === groupId).externalSourceKey, `external-${stamp}`);
+    const duplicateGroupKey = await post("/api/v1/org-unit-administration/groups", {
+        orgUnitId: parentId, name: "Other group", canCreateNodes: false, externalSourceKey: `external-${stamp}`
+    });
+    assert.equal(duplicateGroupKey.status(), 409);
+    assert.ok((await (await page.context().request.get(`${origin}/api/v1/groups/${groupId}/members`)).json())
+        .includes("20000000-0000-0000-0000-000000000004"));
+    const nodeGroups = await (await page.context().request.get(`${origin}/api/v1/nodes/40000000-0000-0000-0000-000000000001/groups`)).json();
+    assert.equal(nodeGroups.find(item => item.id === groupId).accessLevel, 3);
+    const blockedGroup = await post(`/api/v1/org-unit-administration/groups/${groupId}/delete`);
+    assert.equal(blockedGroup.status(), 409);
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Delete org unit" }).click();
+    await page.getByRole("status").getByText("Org unit deleted.").waitFor();
+    assert.equal(await page.locator("#org-select option").filter({ hasText: `Child ${stamp}` }).count(), 0);
+}
+
+async function verifyGroupAccessEditor(page) {
+    const origin = "http://127.0.0.1:5187";
+    const nodeId = "40000000-0000-0000-0000-000000000001";
+    const groupId = "30000000-0000-0000-0000-000000000002";
+    await page.goto(`${origin}/inventory/${nodeId}`);
+    await page.getByRole("heading", { name: "Demo restricted application" }).waitFor();
+    if (!await page.locator("#inventory-group-access").evaluate(element => element.open))
+        await page.locator("#inventory-group-access > summary").click();
+    await page.getByText("Demo readers (Demo faculty): Write").waitFor();
+    const partnerContext = await page.context().browser().newContext();
+    try {
+        await partnerContext.request.post(`${origin}/api/demo/session`, {
+            headers: { Origin: origin }, data: { personaId: "partner" }
+        });
+        assert.equal((await partnerContext.request.get(`${origin}/api/v1/nodes/${nodeId}/groups`)).status(), 403);
+        const stale = await page.context().request.post(`${origin}/api/v1/nodes/${nodeId}/groups/${groupId}/checked`, {
+            headers: { Origin: origin }, data: { accessLevel: 2, expectedAccessLevel: 1 }
+        });
+        assert.equal(stale.status(), 409);
+        await page.locator("#access-group").selectOption(groupId);
+        await page.locator("#access-level").selectOption("2");
+        await page.getByRole("button", { name: "Save group access" }).click();
+        await page.getByRole("status").getByText("Group access updated.").waitFor();
+        assert.equal((await (await partnerContext.request.get(`${origin}/api/v1/nodes/${nodeId}`)).json()).accessLevel, "Read");
+        if (!await page.locator("#inventory-group-access").evaluate(element => element.open))
+            await page.locator("#inventory-group-access > summary").click();
+        page.once("dialog", dialog => dialog.accept());
+        await page.getByRole("button", { name: "Remove access for Demo readers" }).click();
+        await page.getByRole("status").getByText("Group access removed.").waitFor();
+        const reference = await (await partnerContext.request.get(`${origin}/api/v1/nodes/${nodeId}`)).json();
+        assert.equal(reference.orgUnitId, undefined);
+    } finally { await partnerContext.close(); }
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -1134,6 +1365,21 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_CUSTOMIZATION_ONLY === "1") {
+            await verifyCustomizationEditors(page);
+            console.log("Customization editor browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_ORG_LIFECYCLE_ONLY === "1") {
+            await verifyOrgLifecycleAndUsers(page);
+            console.log("Org hierarchy and user editor browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_GROUP_ACCESS_ONLY === "1") {
+            await verifyGroupAccessEditor(page);
+            console.log("Group access browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_ORG_ADMIN_ONLY === "1") {
             await verifyOrgUnitAdministration(page);
             console.log("Org unit administration browser checks passed.");

@@ -176,6 +176,7 @@
         {
             <p><a href="/inventory">Back to inventory</a></p>
             <p><a href="/administration/org-units">Manage org units and groups</a></p>
+            <p><a href="/administration/customization">Manage custom fields and edit taxonomy</a></p>
             <section aria-labelledby="component-options-heading">
                 <h2 id="component-options-heading">Component values</h2>
                 <p>Changes apply to component forms and imports. Deactivated values remain on existing records.
@@ -547,16 +548,74 @@
                 @if (CustomFields(detail).Any())
                 {
                     <h3>Custom fields</h3>
-                    <dl>
-                        @foreach (var field in CustomFields(detail))
-                        {
-                            <dt>@field.Label</dt><dd>@CustomFieldValue(detail, field.Key)</dd>
-                        }
-                    </dl>
+                    <dl>@foreach (var field in CustomFields(detail)) { <dt>@field.Label</dt><dd>@CustomFieldValue(detail, field.Key)</dd> }</dl>
+                    @if (CanWrite(detail))
+                    {
+                        <form class="inventory-form" @onsubmit="SaveCustomFieldsAsync" @onsubmit:preventDefault
+                              @oninput='() => MarkDirty("custom-fields")' @onchange='() => MarkDirty("custom-fields")'>
+                            @foreach (var field in CustomFields(detail))
+                            {
+                                <label for="@($"custom-{field.Key}")">@field.Label @(field.IsRequired ? "(required)" : "")</label>
+                                @if (field.DataType == 1)
+                                {
+                                    <select id="@($"custom-{field.Key}")" @bind="_customValues[field.Key]" required="@field.IsRequired">
+                                        <option value="">Not provided</option><option value="true">Yes</option><option value="false">No</option>
+                                    </select>
+                                }
+                                else if (field.DataType == 3)
+                                {
+                                    <select id="@($"custom-{field.Key}")" @bind="_customValues[field.Key]" required="@field.IsRequired">
+                                        <option value="">Not provided</option>
+                                        @foreach (var option in CustomFieldOptions(field)) { <option value="@option">@option</option> }
+                                    </select>
+                                }
+                                else
+                                {
+                                    <input id="@($"custom-{field.Key}")" type="@(field.DataType == 4 ? "date" : field.DataType == 5 ? "number" : "text")"
+                                           step="@(field.DataType == 5 ? "any" : null)" maxlength="@(field.DataType == 2 ? 4000 : null)"
+                                           @bind="_customValues[field.Key]" required="@field.IsRequired" />
+                                }
+                            }
+                            <button type="submit" disabled="@_busy">Save custom fields</button>
+                        </form>
+                    }
                 }
                 </details>
                 @if (detail.AccessLevel == "Owner")
                 {
+                    <details id="inventory-group-access" class="inventory-detail-section">
+                    <summary><h3>Group access</h3></summary>
+                    <p>Access levels are cumulative. Group membership changes access immediately.</p>
+                    @if (!_groupAccessOptions.Any(group => group.AccessLevel is not null))
+                    {
+                        <p>No group access grants.</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var group in _groupAccessOptions.Where(group => group.AccessLevel is not null))
+                            {
+                                <li>@group.Name (@group.OrgUnitName): @AccessLabel(group.AccessLevel)
+                                    <button type="button" class="secondary" disabled="@_busy"
+                                            @onclick="() => RemoveGroupAccessAsync(group)">Remove access for @group.Name</button></li>
+                            }
+                        </ul>
+                    }
+                    <form class="inventory-form" @onsubmit="SaveGroupAccessAsync" @onsubmit:preventDefault
+                          @onchange='() => MarkDirty("group-access")'>
+                        <label for="access-group">Group</label>
+                        <select id="access-group" @bind="_accessGroup" required>
+                            <option value="">Select a group</option>
+                            @foreach (var group in _groupAccessOptions) { <option value="@group.Id">@group.Name (@group.OrgUnitName) — @group.Id</option> }
+                        </select>
+                        <label for="access-level">Access level</label>
+                        <select id="access-level" @bind="_groupAccessLevel">
+                            <option value="1">Reference</option><option value="2">Read</option>
+                            <option value="3">Write</option><option value="4">Owner</option>
+                        </select>
+                        <button type="submit" disabled="@_busy">Save group access</button>
+                    </form>
+                    </details>
                     <details id="inventory-visibility" class="inventory-detail-section">
                     <summary><h3>Visibility and retirement</h3></summary>
                     <div @oninput='() => MarkDirty("visibility")' @onchange='() => MarkDirty("visibility")'>

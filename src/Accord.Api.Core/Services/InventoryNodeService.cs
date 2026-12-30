@@ -615,11 +615,39 @@ public class InventoryNodeService(
         return new(InventoryResultCode.Success);
     }
 
+    public virtual async Task<(InventoryResultCode Code, IReadOnlyList<NodeGroupAccessOption>? Groups)> ListGroupAccessAsync(
+        ClaimsPrincipal principal, Guid nodeId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        var access = await authorization.GetAccessAsync(principal, nodeId, cancellationToken);
+        if (access is null) return (InventoryResultCode.NotFound, null);
+        if (access < NodeAccessLevel.Owner) return (InventoryResultCode.Forbidden, null);
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        var nodeOrgId = await db.Nodes.Where(node => node.Id == nodeId).Select(node => node.OrgUnitId)
+            .SingleAsync(cancellationToken);
+        var isAdmin = principal.IsInRole("SystemAdmin");
+        var groups = await (from grp in db.Groups.AsNoTracking()
+                            join org in db.OrgUnits.AsNoTracking() on grp.OrgUnitId equals org.Id
+                            join permission in db.NodeGroupPermissions.AsNoTracking().Where(item => item.NodeId == nodeId)
+                                on grp.Id equals permission.GroupId into permissions
+                            from permission in permissions.DefaultIfEmpty()
+                            where isAdmin || grp.OrgUnitId == nodeOrgId || permission != null ||
+                                  db.GroupMembers.Any(member => member.GroupId == grp.Id && member.UserId == userId)
+                            orderby org.Name, grp.Name
+                            select new NodeGroupAccessOption(grp.Id, grp.Name, org.Id, org.Name,
+                                permission == null ? null : (short?)permission.AccessLevel)).ToListAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (InventoryResultCode.Success, groups);
+    }
+
     public virtual async Task<InventoryResult> SetGroupAccessAsync(
-        ClaimsPrincipal principal, Guid nodeId, Guid groupId, short? accessLevel, CancellationToken cancellationToken)
+        ClaimsPrincipal principal, Guid nodeId, Guid groupId, short? accessLevel, CancellationToken cancellationToken,
+        short? expectedAccessLevel = null, bool checkExpected = false)
     {
         if (accessLevel is not null && !Enum.IsDefined(typeof(NodeAccessLevel), accessLevel.Value))
             return new(InventoryResultCode.Invalid, "Select a valid access level.");
+        if (checkExpected && expectedAccessLevel is not null && !Enum.IsDefined(typeof(NodeAccessLevel), expectedAccessLevel.Value))
+            return new(InventoryResultCode.Invalid, $"Expected access level '{expectedAccessLevel}' is invalid.");
         await using var transaction = await mutationLock.BeginAsync(cancellationToken);
         var access = await authorization.GetAccessAsync(principal, nodeId, cancellationToken);
         if (access is null) return new(InventoryResultCode.NotFound);
@@ -630,6 +658,8 @@ public class InventoryNodeService(
         if (!groupExists) return new(InventoryResultCode.NotFound);
         var grant = await db.NodeGroupPermissions.SingleOrDefaultAsync(
             item => item.NodeId == nodeId && item.GroupId == groupId, cancellationToken);
+        if (checkExpected && (short?)grant?.AccessLevel != expectedAccessLevel)
+            return new(InventoryResultCode.Conflict, $"Access for group ID '{groupId}' changed. Reload the component before saving.");
         if (accessLevel is null && grant is not null) db.NodeGroupPermissions.Remove(grant);
         else if (accessLevel is not null && grant is null)
             db.NodeGroupPermissions.Add(new NodeGroupPermission { NodeId = nodeId, GroupId = groupId, AccessLevel = (NodeAccessLevel)accessLevel.Value });

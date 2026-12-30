@@ -172,9 +172,26 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
     public async Task<IActionResult> SetVisibility(Guid id, [FromBody] SetNodeVisibilityRequest request, CancellationToken cancellationToken) =>
         Map(await nodes.SetVisibilityAsync(User, id, request.VisibilityTier, cancellationToken, request.RowVersion));
 
+    [HttpGet("{id:guid}/groups")]
+    public async Task<IActionResult> ListGroupAccess(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await nodes.ListGroupAccessAsync(User, id, cancellationToken);
+        return result.Code switch
+        {
+            InventoryResultCode.Success => Ok(result.Groups),
+            InventoryResultCode.Forbidden => Problem("Owner access is required.", statusCode: 403),
+            InventoryResultCode.NotFound => NotFound(),
+            _ => throw new InvalidOperationException("Unexpected group access result.")
+        };
+    }
+
     [HttpPost("{id:guid}/groups/{groupId:guid}")]
     public async Task<IActionResult> SetGroupAccess(Guid id, Guid groupId, [FromBody] SetNodeGroupAccessRequest request, CancellationToken cancellationToken) =>
         Map(await nodes.SetGroupAccessAsync(User, id, groupId, request.AccessLevel, cancellationToken));
+
+    [HttpPost("{id:guid}/groups/{groupId:guid}/checked")]
+    public async Task<IActionResult> SetGroupAccessChecked(Guid id, Guid groupId, [FromBody] SetNodeGroupAccessCheckedRequest request, CancellationToken cancellationToken) =>
+        Map(await nodes.SetGroupAccessAsync(User, id, groupId, request.AccessLevel, cancellationToken, request.ExpectedAccessLevel, true));
 
     [HttpPost("{id:guid}/groups/{groupId:guid}/remove")]
     public async Task<IActionResult> RemoveGroupAccess(Guid id, Guid groupId, CancellationToken cancellationToken) =>

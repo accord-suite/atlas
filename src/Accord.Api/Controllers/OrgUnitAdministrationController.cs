@@ -33,6 +33,22 @@ public class OrgUnitAdministrationController(OrgUnitAdministrationService admini
     public async Task<IActionResult> EditGroup(Guid id, SaveGroupRequest request, CancellationToken cancellationToken) =>
         Map(await administration.SaveGroupAsync(User, id, request, cancellationToken));
 
+    [HttpPost("org-units/{id:guid}/delete")]
+    public async Task<IActionResult> DeleteOrgUnit(Guid id, CancellationToken cancellationToken) =>
+        Map(await administration.DeleteOrgUnitAsync(User, id, cancellationToken));
+
+    [HttpPost("groups/{id:guid}/delete")]
+    public async Task<IActionResult> DeleteGroup(Guid id, CancellationToken cancellationToken) =>
+        Map(await administration.DeleteGroupAsync(User, id, cancellationToken));
+
+    [HttpPost("users")]
+    public async Task<IActionResult> CreateUser(SaveAdminUserRequest request, CancellationToken cancellationToken) =>
+        Map(await administration.SaveUserAsync(User, null, request, cancellationToken));
+
+    [HttpPost("users/{id:guid}")]
+    public async Task<IActionResult> EditUser(Guid id, SaveAdminUserRequest request, CancellationToken cancellationToken) =>
+        Map(await administration.SaveUserAsync(User, id, request, cancellationToken));
+
     private IActionResult Map(InventoryResult result) => result.Code switch
     {
         InventoryResultCode.Success when result.Id is Guid id => Ok(new OrgUnitAdministrationIdResponse(id)),

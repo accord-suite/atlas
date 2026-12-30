@@ -48,6 +48,7 @@ public sealed record NodeOwnerResponse(Guid UserId, string Name, string? Email, 
 public sealed record OwnerAssignment(Guid UserId, short OwnerType);
 public sealed record InventoryUserOption(Guid Id, string Name);
 public sealed record InventoryGroupOption(Guid Id, string Name, Guid OrgUnitId, string OrgUnitName);
+public sealed record NodeGroupAccessOption(Guid Id, string Name, Guid OrgUnitId, string OrgUnitName, short? AccessLevel);
 public sealed record InventoryOrgUnitOption(Guid Id, string Name);
 public sealed record InventoryOptionsResponse(
     IReadOnlyList<InventoryGroupOption> Groups, IReadOnlyList<InventoryOrgUnitOption> OrgUnits);
@@ -156,6 +157,7 @@ public sealed class ComponentProfileData
 public sealed record RenameNodeRequest(string? Name);
 public sealed record SetNodeVisibilityRequest(short? VisibilityTier, uint? RowVersion = null);
 public sealed record SetNodeGroupAccessRequest(short AccessLevel);
+public sealed record SetNodeGroupAccessCheckedRequest(short? AccessLevel, short? ExpectedAccessLevel);
 public sealed record PublicStatusServiceResponse(string Name, string Status);
 public sealed record PublicStatusPreviewResponse(
     DateTimeOffset GeneratedAt, IReadOnlyList<PublicStatusServiceResponse> Services);

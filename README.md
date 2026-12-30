@@ -30,9 +30,20 @@ and four impersonation identities, but no example services or incidents. Set
 Mailpit captures mail rather than delivering it externally.
 
 Sign in as the SystemAdmin persona and select **Inventory → Org units and
-groups** to add or rename org units and groups, manage group membership, and
-enable component creation for a group. Only existing users can be assigned.
-Choosing a group as a component's owning group gives it owner access.
+groups** to manage org units, groups, users, identity mappings, and memberships.
+External group keys and user subject IDs are mappings only; synchronization
+and authentication are not enabled by editing them.
+Moving a group retains its memberships and component grants; deletion is blocked
+while references remain.
+Choosing an owning group gives it owner access; an owner can manage individual
+group access levels on the component page.
+
+Under **Inventory administration → Manage custom fields and edit taxonomy**,
+administrators can configure typed fields and edit preset and option labels.
+Component writers can update applicable values under Governance. Field kind,
+key and type, and taxonomy codes remain fixed to preserve existing data.
+Required custom fields are enforced when saving custom fields, not when
+registering or importing components.
 
 **Use fictional data only.** This example has a publicly known database
 password, persona impersonation, and a privileged migration

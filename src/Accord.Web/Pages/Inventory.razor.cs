@@ -1,4 +1,5 @@
 using System.Net;
+using System.Globalization;
 using System.Text.Json;
 using Accord.Shared.Inventory;
 using Accord.Web.Components;
@@ -30,11 +31,13 @@ public partial class Inventory
     private readonly HashSet<Guid> _businessOwners = [];
     private readonly HashSet<Guid> _selectedTags = [];
     private readonly HashSet<string> _dirtySections = [];
+    private readonly Dictionary<string, string> _customValues = [];
     private List<NodeReferenceResponse> _nodes = [];
     private List<InventoryListItemResponse> _inventory = [];
     private List<DependencyResponse> _dependencies = [];
     private List<NodeStatusHistoryEntry> _statusHistory = [];
     private List<InventoryUserOption> _ownerOptions = [];
+    private List<NodeGroupAccessOption> _groupAccessOptions = [];
     private List<VendorOption> _vendors = [];
     private DependencyResponse? _editingDependency;
     private InventoryOptionsResponse? _options;
@@ -66,6 +69,8 @@ public partial class Inventory
     private Guid? _editDependencyProvider;
     private Guid? _selectedVendor;
     private Guid? _newOrg, _newGroup;
+    private Guid? _accessGroup;
+    private short _groupAccessLevel = 2;
     private short _newKind = 2, _newEnvironment = 1, _newCriticality = 1;
     private short _newUpstreamSeverity = 1, _newUpstreamRelationship = 1;
     private short _dependencySeverity = 1, _dependencyRelationship = 1, _manualStatus;
@@ -217,6 +222,7 @@ public partial class Inventory
         _taxonomy = null;
         _dependencies.Clear();
         _statusHistory.Clear();
+        _groupAccessOptions.Clear();
         try
         {
             var session = await Sessions.GetSessionAsync();
@@ -332,6 +338,19 @@ public partial class Inventory
         _technicalOwners.Clear();
         _businessOwners.Clear();
         _selectedTags.Clear();
+        _customValues.Clear();
+        foreach (var field in CustomFields(details))
+        {
+            _customValues[field.Key] = details.CustomAttributes.ValueKind == JsonValueKind.Object &&
+                details.CustomAttributes.TryGetProperty(field.Key, out var value) && value.ValueKind != JsonValueKind.Null
+                ? value.ValueKind switch
+                {
+                    JsonValueKind.True => "true",
+                    JsonValueKind.False => "false",
+                    JsonValueKind.String => value.GetString() ?? "",
+                    _ => value.GetRawText()
+                } : "";
+        }
         foreach (var tag in details.Tags.Where(tag => _taxonomy?.Options.Any(option => option.Id == tag.Id) == true))
             _selectedTags.Add(tag.Id);
         foreach (var owner in details.Owners)
@@ -341,6 +360,12 @@ public partial class Inventory
             var owners = await Api.GetOwnerOptionsAsync(id);
             if (version != _loadVersion || !Check(owners)) return;
             _ownerOptions = owners.Value!;
+        }
+        if (details.AccessLevel == "Owner")
+        {
+            var groupAccess = await Api.GetGroupAccessAsync(id);
+            if (version != _loadVersion || !Check(groupAccess)) return;
+            _groupAccessOptions = groupAccess.Value!;
         }
         var dependencies = await Api.GetDependenciesAsync(id);
         if (version != _loadVersion || !Check(dependencies)) return;
@@ -408,11 +433,66 @@ public partial class Inventory
         detail.CustomAttributes.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null
             ? value.ToString() : "Not provided";
 
+    private static IReadOnlyList<string> CustomFieldOptions(CustomFieldResponse field) =>
+        field.OptionsJson is null ? [] : JsonSerializer.Deserialize<string[]>(field.OptionsJson) ?? [];
+
+    private Task SaveCustomFieldsAsync() => RunAsync(async () =>
+    {
+        if (_node?.Details is not { } detail) return;
+        var values = new Dictionary<string, JsonElement>();
+        foreach (var field in CustomFields(detail))
+        {
+            var raw = _customValues.GetValueOrDefault(field.Key, "");
+            object? value = string.IsNullOrWhiteSpace(raw) ? null : raw;
+            if (value is not null && field.DataType == 1)
+            {
+                if (!bool.TryParse(raw, out var boolean))
+                { _error = $"Value '{raw}' is invalid for custom field '{field.Label}'."; return; }
+                value = boolean;
+            }
+            if (value is not null && field.DataType == 5)
+            {
+                if (!decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                { _error = $"Value '{raw}' is invalid for custom field '{field.Label}'."; return; }
+                value = number;
+            }
+            values[field.Key] = JsonSerializer.SerializeToElement(value);
+        }
+        if (!Check(await Api.SaveCustomValuesAsync(detail.Id, new(detail.RowVersion, values)))) return;
+        await RefreshAsync(detail.Id, "Custom fields saved.");
+    }, "custom-fields", true);
+
     private static void SetOwner(HashSet<Guid> owners, Guid id, ChangeEventArgs args)
     {
         if (args.Value is true) owners.Add(id);
         else owners.Remove(id);
     }
+
+    private Task SaveGroupAccessAsync() => RunAsync(async () =>
+    {
+        if (_node?.Details is not { } detail) return;
+        if (_accessGroup is not Guid groupId) { _error = "Select a group."; return; }
+        var group = _groupAccessOptions.FirstOrDefault(item => item.Id == groupId);
+        if (group is null) { _error = $"Group ID '{groupId}' is unavailable. Reload the component."; return; }
+        if (!Check(await Api.SetGroupAccessAsync(detail.Id, groupId, _groupAccessLevel, group.AccessLevel))) return;
+        await RefreshAsync(detail.Id, "Group access updated.");
+    }, "group-access", true);
+
+    private async Task RemoveGroupAccessAsync(NodeGroupAccessOption group)
+    {
+        if (_node?.Details is not { } detail || _busy ||
+            !await ConfirmAsync($"Remove access for group {group.Name} ({group.Id})?")) return;
+        await RunAsync(async () =>
+        {
+            if (!Check(await Api.SetGroupAccessAsync(detail.Id, group.Id, null, group.AccessLevel))) return;
+            await RefreshAsync(detail.Id, "Group access removed.");
+        }, reloadsDetails: true);
+    }
+
+    private static string AccessLabel(short? access) => access switch
+    {
+        1 => "Reference", 2 => "Read", 3 => "Write", 4 => "Owner", _ => "None"
+    };
 
     private bool Check<T>(InventoryApiResponse<T> response)
     {

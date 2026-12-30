@@ -1,0 +1,267 @@
+@page "/administration/customization"
+@using System.Net
+@using System.Text.Json
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@using Microsoft.AspNetCore.Components.Routing
+@inject InventoryApiService Api
+@inject IJSRuntime JS
+
+<PageTitle>Customization - Accord</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@(_fieldDirty || _presetDirty || _optionDirty)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+<h1>Customization</h1>
+<p><a href="/administration/inventory">Back to inventory administration</a></p>
+@if (_error is not null) { <p class="error" role="alert">@_error</p> }
+@if (_message is not null) { <p role="status">@_message</p> }
+@if (_loading) { <p role="status">Loading customization...</p> }
+else if (_data is null) { <button type="button" class="secondary" disabled="@_busy" @onclick="ReloadAsync">Retry</button> }
+else
+{
+    <p>Only system administrators can manage custom fields and taxonomy.</p>
+    <button type="button" class="secondary" disabled="@_busy" @onclick="ReloadDataAsync">Reload data</button>
+    <section class="inventory-section" aria-labelledby="fields-heading">
+        <h2 id="fields-heading">Custom fields</h2>
+        <p>Kind, key and type cannot be changed after creation. Deactivated fields retain their existing values.
+            Required fields are checked when custom fields are saved.</p>
+        <label for="field-select">Field</label>
+        <select id="field-select" @key="@($"field-{_fieldSelectionVersion}")" value="@_fieldId" @onchange="SelectFieldAsync" disabled="@_busy">
+            <option value="">Add a custom field</option>
+            @foreach (var field in _data.Fields)
+            { <option value="@field.Id">@field.Label (@field.Key, @KindLabel(field.TargetNodeKind)) @(!field.IsActive ? "(inactive)" : "")</option> }
+        </select>
+        <form class="inventory-form" @onsubmit="SaveFieldAsync" @onsubmit:preventDefault
+              @oninput="() => _fieldDirty = true" @onchange="() => _fieldDirty = true">
+            <label for="field-kind">Component kind</label>
+            <select id="field-kind" @bind="_fieldKind" disabled="@(_fieldId is not null)">
+                <option value="1">Technology component</option><option value="2">User application</option>
+                <option value="3">Automated process</option><option value="4">Manual process</option>
+                <option value="5">Business service</option><option value="6">Business capability</option>
+            </select>
+            <label for="field-key">Key</label><input id="field-key" @bind="_fieldKey" maxlength="60" required disabled="@(_fieldId is not null)" />
+            <label for="field-label">Label</label><input id="field-label" @bind="_fieldLabel" maxlength="120" required />
+            <label for="field-type">Type</label>
+            <select id="field-type" @bind="_fieldType" disabled="@(_fieldId is not null)">
+                <option value="1">Boolean</option><option value="2">Text</option><option value="3">Select</option>
+                <option value="4">Date</option><option value="5">Number</option>
+            </select>
+            @if (_fieldType == 3)
+            {
+                <label for="field-options">Select options, one per line</label>
+                <textarea id="field-options" @bind="_fieldOptions"></textarea>
+            }
+            <label for="field-section">Section</label><input id="field-section" @bind="_fieldSection" maxlength="60" />
+            <label><input id="field-required" type="checkbox" @bind="_fieldRequired" /> Required</label>
+            <label><input id="field-active" type="checkbox" @bind="_fieldActive" /> Active</label>
+            <button type="submit" disabled="@_busy">@(_fieldId is null ? "Add field" : "Save field")</button>
+        </form>
+    </section>
+    <section class="inventory-section" aria-labelledby="taxonomy-edit-heading">
+        <h2 id="taxonomy-edit-heading">Edit taxonomy</h2>
+        <p>Codes and option groups remain fixed. Deactivating an option does not remove existing assignments.</p>
+        <label for="edit-preset-select">Preset</label>
+        <select id="edit-preset-select" @key="@($"preset-{_presetSelectionVersion}")" value="@_presetId" @onchange="SelectPresetAsync" disabled="@_busy">
+            <option value="">Select a preset</option>
+            @foreach (var preset in _data.Presets) { <option value="@preset.Id">@preset.Name (@preset.Code)</option> }
+        </select>
+        @if (_presetExpected is not null)
+        {
+            <form class="inventory-form" @onsubmit="SavePresetAsync" @onsubmit:preventDefault @oninput="() => _presetDirty = true">
+                <label for="edit-preset-name">Preset name</label><input id="edit-preset-name" @bind="_presetName" maxlength="150" required />
+                <label for="edit-preset-version">Version</label><input id="edit-preset-version" @bind="_presetVersion" maxlength="30" required />
+                <button type="submit" disabled="@_busy">Save preset</button>
+            </form>
+            <label for="edit-option-select">Taxonomy option</label>
+            <select id="edit-option-select" @key="@($"option-{_optionSelectionVersion}")" value="@_optionId" @onchange="SelectOptionAsync" disabled="@_busy">
+                <option value="">Select an option</option>
+                @foreach (var option in _data.Options.Where(item => item.PresetId == _presetId))
+                { <option value="@option.Id">@option.Code: @option.Name @(!option.IsActive ? "(inactive)" : "")</option> }
+            </select>
+            @if (_optionExpected is not null)
+            {
+                <form class="inventory-form" @onsubmit="SaveOptionAsync" @onsubmit:preventDefault
+                      @oninput="() => _optionDirty = true" @onchange="() => _optionDirty = true">
+                    <label for="edit-option-name">Option name</label><input id="edit-option-name" @bind="_optionName" maxlength="200" required />
+                    <label for="edit-option-sort">Sort order</label><input id="edit-option-sort" type="number" min="0" @bind="_optionSort" />
+                    <label><input id="edit-option-active" type="checkbox" @bind="_optionActive" /> Active</label>
+                    <button type="submit" disabled="@_busy">Save option</button>
+                </form>
+            }
+        }
+    </section>
+}
+
+@code {
+    private CustomizationAdministrationResponse? _data;
+    private AdminCustomField? _fieldExpected;
+    private TaxonomyPresetResponse? _presetExpected;
+    private AdminTaxonomyOption? _optionExpected;
+    private Guid? _fieldId, _presetId, _optionId;
+    private short _fieldKind = 2, _fieldType = 2;
+    private string _fieldKey = "", _fieldLabel = "", _fieldOptions = "", _fieldSection = "";
+    private string _presetName = "", _presetVersion = "", _optionName = "";
+    private int _optionSort;
+    private bool _fieldRequired, _fieldActive = true, _optionActive;
+    private bool _fieldDirty, _presetDirty, _optionDirty, _loading = true, _busy;
+    private int _fieldSelectionVersion, _presetSelectionVersion, _optionSelectionVersion;
+    private string? _error, _message;
+    private bool Dirty => _fieldDirty || _presetDirty || _optionDirty;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _loading = true;
+        await RunAsync(RefreshAsync);
+        _loading = false;
+    }
+
+    private async Task RefreshAsync()
+    {
+        var result = await Api.GetCustomizationAdministrationAsync();
+        if (!Check(result)) { _data = null; return; }
+        _data = result.Value;
+    }
+
+    private async Task ReloadDataAsync()
+    {
+        if (Dirty && !await ConfirmAsync("Discard unsaved customization changes and reload?")) return;
+        await RunAsync(async () =>
+        {
+            await RefreshAsync();
+            if (_data is null) return;
+            if (!_data.Fields.Any(item => item.Id == _fieldId)) _fieldId = null;
+            if (!_data.Presets.Any(item => item.Id == _presetId)) _presetId = null;
+            if (!_data.Options.Any(item => item.Id == _optionId && item.PresetId == _presetId)) _optionId = null;
+            LoadField(); LoadPreset(); LoadOption();
+        });
+    }
+
+    private async Task SelectFieldAsync(ChangeEventArgs args)
+    {
+        if (_fieldDirty && !await ConfirmAsync("Discard unsaved custom field changes?")) { _fieldSelectionVersion++; return; }
+        _fieldId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        LoadField();
+    }
+
+    private void LoadField()
+    {
+        _fieldExpected = _data?.Fields.FirstOrDefault(item => item.Id == _fieldId);
+        _fieldKind = _fieldExpected?.TargetNodeKind ?? 2;
+        _fieldKey = _fieldExpected?.Key ?? "";
+        _fieldLabel = _fieldExpected?.Label ?? "";
+        _fieldType = _fieldExpected?.DataType ?? 2;
+        _fieldOptions = _fieldExpected?.OptionsJson is string json
+            ? string.Join("\n", JsonSerializer.Deserialize<string[]>(json) ?? []) : "";
+        _fieldSection = _fieldExpected?.SectionGroup ?? "";
+        _fieldRequired = _fieldExpected?.IsRequired ?? false;
+        _fieldActive = _fieldExpected?.IsActive ?? true;
+        _fieldDirty = false;
+    }
+
+    private async Task SelectPresetAsync(ChangeEventArgs args)
+    {
+        if ((_presetDirty || _optionDirty) && !await ConfirmAsync("Discard unsaved taxonomy changes?"))
+        { _presetSelectionVersion++; return; }
+        _presetId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        _optionId = null;
+        LoadPreset(); LoadOption();
+    }
+
+    private void LoadPreset()
+    {
+        _presetExpected = _data?.Presets.FirstOrDefault(item => item.Id == _presetId);
+        _presetName = _presetExpected?.Name ?? "";
+        _presetVersion = _presetExpected?.Version ?? "";
+        _presetDirty = false;
+    }
+
+    private async Task SelectOptionAsync(ChangeEventArgs args)
+    {
+        if (_optionDirty && !await ConfirmAsync("Discard unsaved taxonomy option changes?"))
+        { _optionSelectionVersion++; return; }
+        _optionId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        LoadOption();
+    }
+
+    private void LoadOption()
+    {
+        _optionExpected = _data?.Options.FirstOrDefault(item => item.Id == _optionId);
+        _optionName = _optionExpected?.Name ?? "";
+        _optionSort = _optionExpected?.SortOrder ?? 0;
+        _optionActive = _optionExpected?.IsActive ?? false;
+        _optionDirty = false;
+    }
+
+    private Task SaveFieldAsync() => RunAsync(async () =>
+    {
+        var options = _fieldType == 3 ? _fieldOptions.Split('\n', StringSplitOptions.TrimEntries) : null;
+        var result = await Api.SaveCustomFieldAsync(_fieldId,
+            new(_fieldKind, _fieldKey, _fieldLabel, _fieldType, options, _fieldSection, _fieldRequired, _fieldActive, _fieldExpected));
+        if (!Check(result) || result.Value is null) return;
+        _fieldId = result.Value.Id;
+        _fieldDirty = false;
+        _message = "Custom field saved.";
+        await RefreshAsync();
+        if (_data is not null) LoadField();
+    });
+
+    private Task SavePresetAsync() => RunAsync(async () =>
+    {
+        if (_presetId is not Guid id || _presetExpected is null) return;
+        if (!Check(await Api.EditTaxonomyPresetAsync(id, new(_presetName, _presetVersion, _presetExpected)))) return;
+        _presetDirty = false;
+        _message = "Preset saved.";
+        await RefreshAsync();
+        if (_data is not null) LoadPreset();
+    });
+
+    private Task SaveOptionAsync() => RunAsync(async () =>
+    {
+        if (_optionId is not Guid id || _optionExpected is null) return;
+        if (!Check(await Api.EditTaxonomyOptionAsync(id, new(_optionName, _optionSort, _optionActive, _optionExpected)))) return;
+        _optionDirty = false;
+        _message = "Taxonomy option saved.";
+        await RefreshAsync();
+        if (_data is not null) LoadOption();
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = _message = null;
+        try { await action(); }
+        catch (HttpRequestException) { _error = "Unable to connect to the inventory server."; }
+        catch (JsonException) { _error = "The inventory server returned an unexpected response."; }
+        finally { _busy = false; }
+    }
+
+    private bool Check<T>(InventoryApiResponse<T> result)
+    {
+        if (result.IsSuccess) return true;
+        _error = result.Detail ?? result.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => "Sign in as a system administrator to manage customization.",
+            HttpStatusCode.Forbidden => "System administrator access is required.",
+            _ => $"Customization request failed (HTTP {(int)result.StatusCode})."
+        };
+        return false;
+    }
+
+    private async Task<bool> ConfirmAsync(string message)
+    {
+        try { return await JS.InvokeAsync<bool>("confirm", message); }
+        catch (JSException) { _error = "Unable to open the confirmation. No changes were made."; return false; }
+    }
+
+    private async Task ConfirmNavigationAsync(LocationChangingContext context)
+    {
+        if (Dirty && !await ConfirmAsync("Discard unsaved customization changes?")) context.PreventNavigation();
+    }
+
+    private static string KindLabel(short kind) => kind switch
+    {
+        1 => "Technology component", 2 => "User application", 3 => "Automated process",
+        4 => "Manual process", 5 => "Business service", 6 => "Business capability", _ => "Unknown"
+    };
+}
