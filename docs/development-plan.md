@@ -565,9 +565,17 @@ Automated accessibility and mobile checks covered the relevant changed views,
 but do not replace manual review. These changes have not been deployed to the
 running application container.
 
+The shared workspace now uses a dark, screenshot-inspired shell, responsive
+grouped navigation, updated forms and tables, themed dependency diagrams, and
+dashboard counts derived from authorized data. The build, session, inventory,
+administration, and dependency-map browser checks passed, including automated
+accessibility and mobile checks. The full inventory workflow passed on retry;
+an earlier run timed out during taxonomy preset activation. Several actions use
+Fluent controls, but many existing form controls still require migration.
+
 **Remaining gates:** Task 8 is not complete. Governance-attestation links
 and remaining layered-flow interactions remain outstanding; encryption
-metadata is not modeled. Complete
+metadata is not modeled. Complete Fluent control migration and
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
 
