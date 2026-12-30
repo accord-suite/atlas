@@ -163,6 +163,16 @@ persona switcher to development.
 The inventory API returns `orgUnitName` for readable records; reference-only
 records omit it.
 
+Registration and overview editing group fields into mandatory, technical
+environment, and business sections. Technology components, applications, and
+automated processes show environment, technical contact, and repository fields
+by default; applications, business services, and capabilities show solution
+type and fit by default. These are provisional presentation choices, not data
+restrictions: **Show hidden fields** reveals the remaining fields, and hiding
+them or changing kind retains their values. Required fields stay visible.
+New records retain the selected default environment even when its control is
+hidden. Readable summaries omit empty values, but include false and zero.
+
 The import template uses `Name`, `Kind`, `Component Type`, `Org unit`,
 `Owning group`, `Environment`, `Environment Name`, `Criticality`,
 `Ownership and Visibility`, `Solution Type`, `Lifecycle Stage`, `Description`,

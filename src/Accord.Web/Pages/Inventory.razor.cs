@@ -78,7 +78,7 @@ public partial class Inventory
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
     private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove;
-    private bool _upstreamContextUnavailable;
+    private bool _upstreamContextUnavailable, _showHiddenCreate, _showHiddenEdit;
     private int _page;
     private const int PageSize = 20;
     private long _loadVersion;
@@ -120,6 +120,8 @@ public partial class Inventory
     private void PreviousPage() { if (_page > 0) _page--; }
     private void NextPage() { if ((_page + 1) * PageSize < FilteredNodes.Count) _page++; }
     private void MarkDirty(string section) => _dirtySections.Add(section);
+    private static bool IsTechnicalKind(short kind) => kind is 1 or 2 or 3;
+    private static bool HasBusinessFit(short kind) => kind is 2 or 5 or 6;
 
     private IEnumerable<ComponentOptionResponse> ComponentOptions(string group, bool includeInactive = false) =>
         _taxonomy?.ComponentOptions.Where(option => option.Group == group && (includeInactive || option.IsActive)) ?? [];
@@ -432,6 +434,63 @@ public partial class Inventory
         detail.CustomAttributes.ValueKind == JsonValueKind.Object &&
         detail.CustomAttributes.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null
             ? value.ToString() : "Not provided";
+
+    private static bool HasCustomFieldValue(NodeDetailsResponse detail, string key) =>
+        detail.CustomAttributes.ValueKind == JsonValueKind.Object &&
+        detail.CustomAttributes.TryGetProperty(key, out var value) &&
+        value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) &&
+        (value.ValueKind != JsonValueKind.String || !string.IsNullOrWhiteSpace(value.GetString()));
+
+    private IEnumerable<(string Label, string Value)> ProfileValues(NodeProfileResponse? profile)
+    {
+        var values = new List<(string, string)>();
+        void Add(string label, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value)) values.Add((label, value));
+        }
+        if (profile?.Application is { } application)
+        {
+            if (application.VendorId is Guid vendorId)
+                Add("Vendor", _vendors.FirstOrDefault(vendor => vendor.Id == vendorId)?.Name ?? "Unavailable");
+            Add("Has support contract", application.HasSupportContract ? "Yes" : "No");
+            Add("Deployment method", application.DeploymentMethod);
+            Add("Target state", application.TargetState);
+            Add("Assessment score", application.AssessmentScore?.ToString(CultureInfo.CurrentCulture));
+            Add("Legacy application technical fit", application.TechnicalFit);
+            Add("Standards status", application.StandardsStatus);
+            Add("Legacy centrally managed flag", application.IsCentrallyManaged ? "Yes" : "No");
+            if (application.WafEnabled is bool waf) Add("WAF enabled", waf ? "Yes" : "No");
+            if (application.InternetFacing is bool internet) Add("Internet facing", internet ? "Yes" : "No");
+            Add("Data residency", application.DataResidency);
+            Add("RTO", application.Rto);
+            Add("RPO", application.Rpo);
+            Add("Ticket category or queue", application.TicketCategoryQueue);
+            Add("Support tier", application.SupportTier);
+            Add("Aliases", application.Aliases);
+        }
+        if (profile?.Integration is { } integration)
+        {
+            Add("Interface type", integration.InterfaceType);
+            Add("Direction", integration.Direction);
+            Add("Frequency", integration.Frequency);
+            Add("Volume", integration.Volume);
+            Add("Data format", integration.DataFormat);
+            Add("Assessment score", integration.AssessmentScore?.ToString(CultureInfo.CurrentCulture));
+            Add("SLA window", integration.SlaWindow);
+        }
+        if (profile?.Component is { } component)
+        {
+            if (component.TechnologySublayer is short sublayer)
+                Add("Technology sublayer", sublayer switch { 1 => "Hosted service", 2 => "Compute / OS host", _ => sublayer.ToString() });
+            Add("Hostname or FQDN", component.HostnameOrFqdn);
+            Add("IP or subnet", component.IpOrSubnet);
+            Add("OS platform", component.OsPlatform);
+            Add("Hosting location", component.HostingLocation);
+            Add("Patch window", component.PatchWindow);
+            Add("Monitoring URL", component.MonitoringUrl);
+        }
+        return values;
+    }
 
     private static IReadOnlyList<string> CustomFieldOptions(CustomFieldResponse field) =>
         field.OptionsJson is null ? [] : JsonSerializer.Deserialize<string[]>(field.OptionsJson) ?? [];

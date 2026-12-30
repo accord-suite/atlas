@@ -96,6 +96,7 @@
                 }
                 <form class="inventory-form" @onsubmit="CreateAsync" @onsubmit:preventDefault
                       @oninput='() => MarkDirty("create")' @onchange='() => MarkDirty("create")'>
+                    <h3>Mandatory fields</h3>
                     <label for="new-name">Name (required)</label>
                     <input id="new-name" @bind="_newName" maxlength="200" required />
                     <label for="new-kind">Kind</label>
@@ -118,6 +119,17 @@
                         <option value="">@(_isAdmin ? "No group" : "Select a group")</option>
                         @foreach (var group in _options.Groups.Where(group => group.OrgUnitId == _newOrg)) { <option value="@group.Id">@group.Name</option> }
                     </select>
+                    <label for="new-management">Ownership and management (required)</label>
+                    <select id="new-management" @bind="_newManagement" required><option value="">Select a value</option>
+                        @foreach (var option in ComponentOptions("management")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <label for="new-lifecycle">Lifecycle stage (required)</label>
+                    <select id="new-lifecycle" @bind="_newLifecycleOption" required><option value="">Select a lifecycle stage</option>
+                        @foreach (var option in ComponentOptions("lifecycle")) { <option value="@option.Id">@option.Name</option> }
+                    </select>
+                    <button type="button" class="secondary" @onclick="() => _showHiddenCreate = !_showHiddenCreate"
+                            aria-pressed="@_showHiddenCreate">@(_showHiddenCreate ? "Hide additional fields" : "Show hidden fields")</button>
+                    <h3>Technical environment</h3>
                     <details open="@(_newUpstreamProvider is not null || UpstreamNodeId is not null)" class="inventory-optional">
                     <summary>Optional dependency</summary>
                     <label for="new-upstream">Upstream provider (optional)</label>
@@ -133,31 +145,30 @@
                         <p>The relationship is proposed and does not affect status until approved.</p>
                     }
                     </details>
+                    @if (IsTechnicalKind(_newKind) || _showHiddenCreate)
+                    {
                     <label for="new-environment">Environment</label>
                     <select id="new-environment" @bind="_newEnvironment">@foreach (var option in ComponentOptions("environment")) { <option value="@option.Behavior">@option.Name</option> }</select>
                     <label for="new-environment-name">Environment name</label><input id="new-environment-name" @bind="_newEnvironmentName" maxlength="50" />
+                    <label for="new-contact">Technical contact email</label><input id="new-contact" type="email" @bind="_newContact" maxlength="256" />
+                    <label for="new-code-repo">Code repository</label><input id="new-code-repo" @bind="_newCodeRepoUrl" maxlength="300" />
+                    }
+                    <label for="new-service-url">Link</label><input id="new-service-url" @bind="_newServiceUrl" maxlength="300" />
+                    <label for="new-documentation-url">Documentation</label><input id="new-documentation-url" @bind="_newDocumentationUrl" maxlength="300" />
+                    <h3>Business</h3>
                     <label for="new-criticality">Criticality</label>
                     <select id="new-criticality" @bind="_newCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
-                    <label for="new-management">Ownership and management (required)</label>
-                    <select id="new-management" @bind="_newManagement" required><option value="">Select a value</option>
-                        @foreach (var option in ComponentOptions("management")) { <option value="@option.Id">@option.Name</option> }
-                    </select>
+                    @if (HasBusinessFit(_newKind) || _showHiddenCreate)
+                    {
                     <label for="new-solution">Solution type</label>
                     <select id="new-solution" @bind="_newSolutionType"><option value="">Not specified</option>
                         @foreach (var option in ComponentOptions("solution_type")) { <option value="@option.Id">@option.Name</option> }
                     </select>
-                    <label for="new-lifecycle">Lifecycle stage (required)</label>
-                    <select id="new-lifecycle" @bind="_newLifecycleOption" required><option value="">Select a lifecycle stage</option>
-                        @foreach (var option in ComponentOptions("lifecycle")) { <option value="@option.Id">@option.Name</option> }
-                    </select>
-                    <label for="new-description">Description</label><textarea id="new-description" @bind="_newDescription"></textarea>
-                    <label for="new-service-url">Link</label><input id="new-service-url" @bind="_newServiceUrl" maxlength="300" />
-                    <label for="new-documentation-url">Documentation</label><input id="new-documentation-url" @bind="_newDocumentationUrl" maxlength="300" />
-                    <label for="new-contact">Technical contact email</label><input id="new-contact" type="email" @bind="_newContact" maxlength="256" />
                     <label for="new-fit">Fit</label><select id="new-fit" @bind="_newFit"><option value="">Not specified</option>
                         @foreach (var option in ComponentOptions("fit")) { <option value="@option.Id">@option.Name</option> }
                     </select>
-                    <label for="new-code-repo">Code repository</label><input id="new-code-repo" @bind="_newCodeRepoUrl" maxlength="300" />
+                    }
+                    <label for="new-description">Description</label><textarea id="new-description" @bind="_newDescription"></textarea>
                     <button type="submit" disabled="@_busy">Register item</button>
                 </form>
             </section>
@@ -302,26 +313,26 @@
                 <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="details-heading">@detail.Name</h2>
                 <p>@KindLabel(detail.NodeKind) | @EnvironmentLabel(detail.Environment) | @LifecycleLabel(detail.ComponentMetadata?.LifecycleOptionId, detail.LifecycleStage) | @detail.CriticalityTier | @detail.VisibilityTier</p>
-                <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />; direct status: <strong>@(detail.DirectStatus ?? "Not available")</strong>.</p>
-                <p>@(string.IsNullOrWhiteSpace(detail.Description) ? "No description provided." : detail.Description)</p>
+                <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />@if (detail.DirectStatus is not null) { <text>; direct status: </text><strong>@detail.DirectStatus</strong> }.</p>
+                @if (!string.IsNullOrWhiteSpace(detail.Description)) { <p>@detail.Description</p> }
                 <dl>
-                    <dt>Component type</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.ComponentTypeId)</dd>
-                    <dt>Environment name</dt><dd>@(detail.ComponentMetadata?.EnvironmentName ?? "Not specified")</dd>
-                    <dt>Ownership and management</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.ManagementId)</dd>
-                    <dt>Solution type</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.SolutionTypeId)</dd>
-                    <dt>Link</dt><dd>@if (SafeExternalUrl(detail.ServiceUrl) is string serviceUrl) { <a href="@serviceUrl">@serviceUrl</a> } else { <span>Not available</span> }</dd>
-                    <dt>Documentation</dt><dd>@if (SafeExternalUrl(detail.DocumentationUrl) is string documentationUrl) { <a href="@documentationUrl">@documentationUrl</a> } else { <span>Not available</span> }</dd>
-                    <dt>Technical contact</dt><dd>@(detail.ComponentMetadata?.TechnicalContact ?? "Not specified")</dd>
-                    <dt>Fit</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata?.FitId)</dd>
-                    <dt>Code repository</dt><dd>@if (SafeExternalUrl(detail.CodeRepoUrl) is string repoUrl) { <a href="@repoUrl">@repoUrl</a> } else { <span>Not available</span> }</dd>
+                    @if (!string.IsNullOrWhiteSpace(detail.PublicDisplayName)) { <dt>Public display name</dt><dd>@detail.PublicDisplayName</dd> }
+                    @if (detail.ComponentMetadata?.ComponentTypeId is not null) { <dt>Component type</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata.ComponentTypeId)</dd> }
+                    @if (!string.IsNullOrWhiteSpace(detail.ComponentMetadata?.EnvironmentName)) { <dt>Environment name</dt><dd>@detail.ComponentMetadata.EnvironmentName</dd> }
+                    @if (detail.ComponentMetadata?.ManagementId is not null) { <dt>Ownership and management</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata.ManagementId)</dd> }
+                    @if (detail.ComponentMetadata?.SolutionTypeId is not null) { <dt>Solution type</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata.SolutionTypeId)</dd> }
+                    @if (!string.IsNullOrWhiteSpace(detail.ServiceUrl)) { <dt>Link</dt><dd>@if (SafeExternalUrl(detail.ServiceUrl) is string serviceUrl) { <a href="@serviceUrl">@serviceUrl</a> } else { @detail.ServiceUrl }</dd> }
+                    @if (!string.IsNullOrWhiteSpace(detail.DocumentationUrl)) { <dt>Documentation</dt><dd>@if (SafeExternalUrl(detail.DocumentationUrl) is string documentationUrl) { <a href="@documentationUrl">@documentationUrl</a> } else { @detail.DocumentationUrl }</dd> }
+                    @if (!string.IsNullOrWhiteSpace(detail.KnowledgebaseUrl)) { <dt>Knowledgebase</dt><dd>@if (SafeExternalUrl(detail.KnowledgebaseUrl) is string kbUrl) { <a href="@kbUrl">@kbUrl</a> } else { @detail.KnowledgebaseUrl }</dd> }
+                    @if (!string.IsNullOrWhiteSpace(detail.ComponentMetadata?.TechnicalContact)) { <dt>Technical contact</dt><dd>@detail.ComponentMetadata.TechnicalContact</dd> }
+                    @if (detail.ComponentMetadata?.FitId is not null) { <dt>Fit</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata.FitId)</dd> }
+                    @if (!string.IsNullOrWhiteSpace(detail.CodeRepoUrl)) { <dt>Code repository</dt><dd>@if (SafeExternalUrl(detail.CodeRepoUrl) is string repoUrl) { <a href="@repoUrl">@repoUrl</a> } else { @detail.CodeRepoUrl }</dd> }
                 </dl>
-                <h3>Owners</h3>
-                @if (detail.Owners.Count == 0) { <p>No owners assigned.</p> }
-                else { <ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
+                @if (detail.Owners.Count > 0) { <h3>Owners</h3><ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
                 <nav class="section-navigation" aria-label="Inventory record sections">
                     <a href="#inventory-dependencies">Dependencies</a>
                     @if (CanWrite(detail)) { <a href="#inventory-edit">Overview and ownership</a><a href="#inventory-history">Status and history</a> }
-                    @if (_profile is not null) { <a href="#inventory-profile">Profile</a> }
+                    @if (_profile is not null && (CanWrite(detail) || ProfileValues(detail.Profile).Any())) { <a href="#inventory-profile">Profile</a> }
                     <a href="#inventory-governance">Governance</a>
                     @if (detail.AccessLevel == "Owner") { <a href="#inventory-visibility">Visibility and retirement</a> }
                 </nav>
@@ -431,35 +442,46 @@
                     <summary><h3>Overview and ownership</h3></summary>
                     <form class="inventory-form" @onsubmit="SaveAsync" @onsubmit:preventDefault
                           @oninput='() => MarkDirty("edit")' @onchange='() => MarkDirty("edit")'>
+                        <h4>Mandatory fields</h4>
                         <label for="edit-name">Name</label><input id="edit-name" @bind="_editName" maxlength="200" required />
-                        <label for="edit-display">Public display name</label><input id="edit-display" @bind="_editDisplay" maxlength="200" />
-                        <label for="edit-description">Description</label><textarea id="edit-description" @bind="_editDescription"></textarea>
-                        <label for="edit-environment">Environment</label>
-                        <select id="edit-environment" @bind="_editEnvironment">@foreach (var option in ComponentOptions("environment", true).Where(option => option.IsActive || option.Behavior == _editEnvironment)) { <option value="@option.Behavior">@option.Name</option> }</select>
                         <label for="edit-component-type">Component type</label>
                         <select id="edit-component-type" @bind="_editComponentType" required="@(detail.ComponentMetadata?.ComponentTypeId is not null)"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("component_type", _editComponentType)) { <option value="@option.Id">@option.Name</option> }</select>
-                        <label for="edit-environment-name">Environment name</label><input id="edit-environment-name" @bind="_editEnvironmentName" maxlength="50" />
                         <label for="edit-management">Ownership and management</label>
                         <select id="edit-management" @bind="_editManagement" required="@(detail.ComponentMetadata?.ManagementId is not null)"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("management", _editManagement)) { <option value="@option.Id">@option.Name</option> }</select>
-                        <label for="edit-solution">Solution type</label>
-                        <select id="edit-solution" @bind="_editSolutionType"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("solution_type", _editSolutionType)) { <option value="@option.Id">@option.Name</option> }</select>
                         <label for="edit-lifecycle">Lifecycle stage</label>
                         <select id="edit-lifecycle" @bind="_editLifecycleOption" @bind:after="SetEditLifecycle" required="@(detail.ComponentMetadata?.LifecycleOptionId is not null)">
                             <option value="">Not specified</option>
                             @foreach (var option in AvailableComponentOptions("lifecycle", _editLifecycleOption)) { <option value="@option.Id">@option.Name</option> }
                         </select>
-                        <label for="edit-criticality">Criticality</label>
-                        <select id="edit-criticality" @bind="_editCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
+                        <button type="button" class="secondary" @onclick="() => _showHiddenEdit = !_showHiddenEdit"
+                                aria-pressed="@_showHiddenEdit">@(_showHiddenEdit ? "Hide additional fields" : "Show hidden fields")</button>
+                        <h4>Technical environment</h4>
+                        @if (IsTechnicalKind(ValueFor(Kinds, detail.NodeKind)) || _showHiddenEdit)
+                        {
+                        <label for="edit-environment">Environment</label>
+                        <select id="edit-environment" @bind="_editEnvironment">@foreach (var option in ComponentOptions("environment", true).Where(option => option.IsActive || option.Behavior == _editEnvironment)) { <option value="@option.Behavior">@option.Name</option> }</select>
+                        <label for="edit-environment-name">Environment name</label><input id="edit-environment-name" @bind="_editEnvironmentName" maxlength="50" />
                         <label for="edit-contact">Technical contact email</label><input id="edit-contact" type="email" @bind="_editContact" maxlength="256" />
-                        <label for="edit-fit">Fit</label>
-                        <select id="edit-fit" @bind="_editFit"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("fit", _editFit)) { <option value="@option.Id">@option.Name</option> }</select>
+                        <label for="edit-repo-url">Code repository URL</label><input id="edit-repo-url" @bind="_editCodeRepoUrl" maxlength="300" />
+                        }
                         <label for="edit-service-url">Service URL</label><input id="edit-service-url" @bind="_editServiceUrl" maxlength="300" />
                         <label for="edit-doc-url">Documentation URL</label><input id="edit-doc-url" @bind="_editDocumentationUrl" maxlength="300" />
                         <label for="edit-kb-url">Knowledgebase URL</label><input id="edit-kb-url" @bind="_editKnowledgebaseUrl" maxlength="300" />
-                        <label for="edit-repo-url">Code repository URL</label><input id="edit-repo-url" @bind="_editCodeRepoUrl" maxlength="300" />
                         <fieldset><legend>Technical owners</legend>
                             @foreach (var user in _ownerOptions) { <label><input type="checkbox" checked="@_technicalOwners.Contains(user.Id)" @onchange="e => SetOwner(_technicalOwners, user.Id, e)" /> @user.Name</label> }
                         </fieldset>
+                        <h4>Business</h4>
+                        <label for="edit-criticality">Criticality</label>
+                        <select id="edit-criticality" @bind="_editCriticality">@foreach (var option in Criticalities) { <option value="@option.Value">@option.Label</option> }</select>
+                        @if (HasBusinessFit(ValueFor(Kinds, detail.NodeKind)) || _showHiddenEdit)
+                        {
+                        <label for="edit-solution">Solution type</label>
+                        <select id="edit-solution" @bind="_editSolutionType"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("solution_type", _editSolutionType)) { <option value="@option.Id">@option.Name</option> }</select>
+                        <label for="edit-fit">Fit</label>
+                        <select id="edit-fit" @bind="_editFit"><option value="">Not specified</option>@foreach (var option in AvailableComponentOptions("fit", _editFit)) { <option value="@option.Id">@option.Name</option> }</select>
+                        }
+                        <label for="edit-display">Public display name</label><input id="edit-display" @bind="_editDisplay" maxlength="200" />
+                        <label for="edit-description">Description</label><textarea id="edit-description" @bind="_editDescription"></textarea>
                         <fieldset><legend>Business owners</legend>
                             @foreach (var user in _ownerOptions) { <label><input type="checkbox" checked="@_businessOwners.Contains(user.Id)" @onchange="e => SetOwner(_businessOwners, user.Id, e)" /> @user.Name</label> }
                         </fieldset>
@@ -467,10 +489,16 @@
                     </form>
                     </details>
                 }
-                @if (_profile is not null)
+                @if (_profile is not null && (CanWrite(detail) || ProfileValues(detail.Profile).Any()))
                 {
                     <details id="inventory-profile" class="inventory-detail-section">
                     <summary><h3>@KindLabel(detail.NodeKind) profile</h3></summary>
+                    @if (ProfileValues(detail.Profile).Any())
+                    {
+                        <dl>@foreach (var value in ProfileValues(detail.Profile)) { <dt>@value.Label</dt><dd>@value.Value</dd> }</dl>
+                    }
+                    @if (CanWrite(detail))
+                    {
                     <form class="inventory-form" @onsubmit="SaveProfileAsync" @onsubmit:preventDefault
                           @oninput='() => MarkDirty("profile")' @onchange='() => MarkDirty("profile")'>
                         <fieldset disabled="@(!CanWrite(detail) || _busy)">
@@ -525,8 +553,9 @@
                                 <label for="profile-monitoring">Monitoring URL</label><input id="profile-monitoring" @bind="component.MonitoringUrl" />
                             }
                         </fieldset>
-                        @if (CanWrite(detail)) { <button type="submit" disabled="@_busy">Save profile</button> }
+                        <button type="submit" disabled="@_busy">Save profile</button>
                     </form>
+                    }
                     </details>
                 }
                 <details id="inventory-governance" class="inventory-detail-section">
@@ -548,7 +577,7 @@
                 @if (CustomFields(detail).Any())
                 {
                     <h3>Custom fields</h3>
-                    <dl>@foreach (var field in CustomFields(detail)) { <dt>@field.Label</dt><dd>@CustomFieldValue(detail, field.Key)</dd> }</dl>
+                    <dl>@foreach (var field in CustomFields(detail).Where(field => HasCustomFieldValue(detail, field.Key))) { <dt>@field.Label</dt><dd>@CustomFieldValue(detail, field.Key)</dd> }</dl>
                     @if (CanWrite(detail))
                     {
                         <form class="inventory-form" @onsubmit="SaveCustomFieldsAsync" @onsubmit:preventDefault

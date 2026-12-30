@@ -106,6 +106,76 @@ async function selectRequiredComponentValues(page) {
     await page.locator("#new-lifecycle").selectOption({ label: "Mature" });
 }
 
+async function verifyInventoryFieldVisibility(page) {
+    const origin = "http://127.0.0.1:5187";
+    const name = `Field visibility ${Date.now()}`;
+    await page.goto(`${origin}/inventory/new?kind=4`);
+    await page.getByRole("heading", { name: "Quick register" }).waitFor();
+    assert.deepEqual(await page.locator("form.inventory-form h3").allTextContents(),
+        ["Mandatory fields", "Technical environment", "Business"]);
+    await page.getByRole("button", { name: "Register item" }).click();
+    assert.equal(await page.locator("#new-name").evaluate(element => element.validity.valueMissing), true);
+    assert.equal(await page.locator("#new-contact").count(), 0);
+    assert.equal(await page.locator("#new-fit").count(), 0);
+    for (const kind of ["1", "2", "3", "4", "5", "6"]) {
+        await page.locator("#new-kind").selectOption(kind);
+        assert.equal(await page.locator("#new-contact").count(), ["1", "2", "3"].includes(kind) ? 1 : 0);
+        assert.equal(await page.locator("#new-fit").count(), ["2", "5", "6"].includes(kind) ? 1 : 0);
+    }
+    await page.getByRole("button", { name: "Show hidden fields" }).click();
+    await page.locator("#new-contact").fill("team@example.test");
+    await page.locator("#new-code-repo").fill("https://example.test/repository");
+    await page.getByRole("button", { name: "Hide additional fields" }).click();
+    assert.equal(await page.locator("#new-contact").count(), 0);
+    await page.getByRole("button", { name: "Show hidden fields" }).click();
+    assert.equal(await page.locator("#new-contact").inputValue(), "team@example.test");
+    assert.equal(await page.locator("#new-code-repo").inputValue(), "https://example.test/repository");
+    await page.getByRole("button", { name: "Hide additional fields" }).click();
+    await page.locator("#new-name").fill(name);
+    await page.locator("#new-org").selectOption("10000000-0000-0000-0000-000000000001");
+    await selectRequiredComponentValues(page);
+    await page.getByRole("button", { name: "Register item" }).click();
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+    const overview = page.locator("#details-heading").locator("..");
+    await overview.getByText("team@example.test", { exact: true }).waitFor();
+    assert.equal(await overview.locator("dt").filter({ hasText: /^Environment name$/ }).count(), 0);
+    assert.equal(await overview.locator("dt").filter({ hasText: /^Documentation$/ }).count(), 0);
+    await page.locator("#inventory-edit > summary").click();
+    assert.deepEqual(await page.locator("#inventory-edit form > h4").allTextContents(),
+        ["Mandatory fields", "Technical environment", "Business"]);
+    assert.equal(await page.locator("#edit-contact").count(), 0);
+    await page.getByRole("button", { name: "Show hidden fields" }).click();
+    assert.equal(await page.locator("#edit-contact").inputValue(), "team@example.test");
+    await page.locator("#edit-contact").fill("updated@example.test");
+    await page.getByRole("button", { name: "Hide additional fields" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("status").filter({ hasText: "Node saved." }).waitFor();
+    await overview.getByText("updated@example.test", { exact: true }).waitFor();
+
+    for (const [key, label, type] of [["visible_false", "Visible false", 1], ["visible_zero", "Visible zero", 5],
+        ["empty_value", "Empty value", 2]]) {
+        const response = await page.context().request.post(`${origin}/api/v1/customization/fields`, {
+            headers: { Origin: origin }, data: { targetNodeKind: 6, key, label, dataType: type,
+                options: null, sectionGroup: null, isRequired: false, isActive: true }
+        });
+        assert.equal(response.status(), 200, await response.text());
+    }
+    await page.reload();
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+    await page.locator("#inventory-governance > summary").click();
+    await page.locator("#custom-visible_false").selectOption("false");
+    await page.locator("#custom-visible_zero").fill("0");
+    await page.getByRole("button", { name: "Save custom fields" }).click();
+    await page.getByRole("status").filter({ hasText: "Custom fields saved." }).waitFor();
+    const governance = page.locator("#inventory-governance");
+    const values = governance.locator("dl");
+    assert.equal(await values.locator("dt").filter({ hasText: /^Visible false$/ }).count(), 1);
+    assert.equal(await values.locator("dt").filter({ hasText: /^Visible zero$/ }).count(), 1);
+    assert.equal(await values.locator("dt").filter({ hasText: /^Empty value$/ }).count(), 0);
+    assert.match(await values.innerText(), /False/i);
+    assert.match(await values.innerText(), /0/);
+}
+
 async function verifyTechnologyProfile(page) {
     const name = `Technology UI ${Date.now()}`;
     await page.goto("http://127.0.0.1:5187/inventory/new?kind=1");
@@ -127,6 +197,30 @@ async function verifyTechnologyProfile(page) {
         await page.getByRole("heading", { name, exact: true }).waitFor();
         await page.locator("#inventory-profile > summary").click();
         assert.equal(await sublayer.inputValue(), value, "technology sublayer must persist after reload");
+    }
+    await page.locator("#profile-host").fill("example-host.test");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await page.getByRole("status").filter({ hasText: "Profile saved." }).waitFor();
+    await page.locator("#inventory-group-access > summary").click();
+    await page.locator("#access-group").selectOption("30000000-0000-0000-0000-000000000002");
+    await page.locator("#access-level").selectOption("2");
+    await page.getByRole("button", { name: "Save group access" }).click();
+    await page.getByRole("status").filter({ hasText: "Group access updated." }).waitFor();
+    const reader = await page.context().browser().newContext();
+    try {
+        await reader.request.post("http://127.0.0.1:5187/api/demo/session", {
+            headers: { Origin: "http://127.0.0.1:5187" }, data: { personaId: "partner" }
+        });
+        const readerPage = await reader.newPage();
+        await readerPage.goto(page.url());
+        await readerPage.getByRole("heading", { name, exact: true }).waitFor();
+        await readerPage.locator("#inventory-profile > summary").click();
+        const profile = readerPage.locator("#inventory-profile");
+        await profile.getByText("example-host.test").waitFor();
+        assert.equal(await profile.locator("dt").filter({ hasText: /^IP or subnet$/ }).count(), 0);
+        assert.equal(await profile.locator("input, select, textarea").count(), 0);
+    } finally {
+        await reader.close();
     }
 }
 
@@ -1448,6 +1542,12 @@ async function main() {
             await verifyImportWizard(page);
             await verifyComponentValueEditor(page);
             console.log("Component import browser checks passed.");
+            return;
+        }
+        if (process.env.ACCORD_INVENTORY_FIELDS_ONLY === "1") {
+            await verifyInventoryFieldVisibility(page);
+            await verifyTechnologyProfile(page);
+            console.log("Inventory field visibility browser checks passed.");
             return;
         }
         if (process.env.ACCORD_NOT_FOUND_ONLY === "1") {
