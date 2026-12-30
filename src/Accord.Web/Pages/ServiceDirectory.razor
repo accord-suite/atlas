@@ -17,7 +17,7 @@
     <p role="alert" class="error">@_error</p>
 }
 <p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
-<button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh @Title</button>
+<FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh @Title</FluentButton>
 @if (_loading && _lastUpdated is null)
 {
     <p>Loading @Title...</p>
@@ -90,7 +90,7 @@ else if (_lastUpdated is not null)
         </select>
         </div>
         </div>
-        <button class="secondary" @onclick="ResetFilters">Reset filters</button>
+        <FluentButton Appearance="Appearance.Neutral" OnClick="ResetFilters">Reset filters</FluentButton>
         @{ var filtered = FilteredItems; var page = Math.Min(_page, Math.Max(0, (filtered.Count - 1) / PageSize)); }
         @if (filtered.Count == 0)
         {

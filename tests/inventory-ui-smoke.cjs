@@ -1487,6 +1487,7 @@ async function main() {
         }));
         await page.getByRole("button", { name: "Refresh operational data" }).click();
         await page.getByRole("alert").filter({ hasText: "Fictional operational service failure" }).waitFor();
+        assert.equal(await page.locator(".dashboard-metrics").count(), 0, "stale data must not be presented as a current overview");
         assert.equal(await page.getByRole("status").filter({ hasText: "Last successful update:" }).innerText(),
             `${lastSuccessfulUpdate} (some data may be stale)`);
         await page.unroute("**/api/v1/nodes/operational");
@@ -2058,6 +2059,10 @@ async function main() {
             await partnerContext.close();
         }
         console.log("Inventory browser workflow smoke checks passed.");
+    } catch (error) {
+        console.error("Page at failure:", page.url());
+        console.error("Visible alerts:", await page.getByRole("alert").allTextContents());
+        throw error;
     } finally {
         await browser.close();
     }

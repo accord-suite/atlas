@@ -14,17 +14,17 @@ export function create(container, callback) {
                 label: "data(label)", "text-wrap": "wrap", "text-max-width": "150px",
                 "text-valign": "center", "text-halign": "center", "font-size": 11,
                 width: 170, height: 55, shape: "round-rectangle",
-                "background-color": "#ffffff", "border-color": "#334155", "border-width": 2,
-                color: "#17243b"
+                "background-color": "#25333e", "border-color": "#82c8e8", "border-width": 2,
+                color: "#f0f7fc"
             } },
-            { selector: "node:selected", style: { "border-color": "#164e8a", "border-width": 4 } },
+            { selector: "node:selected", style: { "border-color": "#ffd77d", "border-width": 4 } },
             { selector: "edge", style: {
-                label: "data(label)", "font-size": 9, color: "#17243b",
-                "text-background-color": "#ffffff", "text-background-opacity": 1,
+                label: "data(label)", "font-size": 9, color: "#edf5fa",
+                "text-background-color": "#15191e", "text-background-opacity": 1,
                 "text-background-padding": 2, "curve-style": "bezier",
-                "line-color": "#475569", "target-arrow-color": "#475569",
+                "line-color": "#a1d9f3", "target-arrow-color": "#a1d9f3",
                 "target-arrow-shape": "data(targetArrow)", "source-arrow-shape": "data(sourceArrow)",
-                "source-arrow-color": "#475569", "line-style": "data(lineStyle)", width: 2
+                "source-arrow-color": "#a1d9f3", "line-style": "data(lineStyle)", width: 2
             } }
         ]
     });

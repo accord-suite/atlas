@@ -2,7 +2,11 @@
 @using Accord.Shared
 
 <PageTitle>Accord</PageTitle>
-<h1>Accord</h1>
+<div class="home-intro">
+    <p class="eyebrow">Service intelligence workspace</p>
+    <h1>Accord</h1>
+    <p>Bring your services, dependencies, and operational work into focus.</p>
+</div>
 
 @if (_error is not null)
 {
@@ -14,21 +18,35 @@
 }
 else if (_session is null)
 {
-    <h2>Choose an impersonation persona</h2>
-    <p>Persona impersonation is not authentication. Use this application only in an isolated environment with fictional data.</p>
-    <label for="persona">Persona</label>
-    <select id="persona" @bind="_selectedPersona">
-        @foreach (var persona in _personas)
-        {
-            <option value="@persona.Id">@persona.Name (@persona.Role)</option>
-        }
-    </select>
-    <button @onclick="SignInAsync" disabled="@(_busy || _personas.Count == 0)">Sign in as persona</button>
+    <section class="home-session" aria-labelledby="session-heading">
+        <p class="eyebrow">Get started</p>
+        <h2 id="session-heading">Choose an impersonation persona</h2>
+        <p>Persona impersonation is not authentication. Use this application only in an isolated environment with fictional data.</p>
+        <div class="session-controls">
+            <div>
+                <label for="persona">Persona</label>
+                <select id="persona" @bind="_selectedPersona">
+                    @foreach (var persona in _personas)
+                    {
+                        <option value="@persona.Id">@persona.Name (@persona.Role)</option>
+                    }
+                </select>
+            </div>
+            <FluentButton Appearance="Appearance.Accent" OnClick="SignInAsync" Disabled="@(_busy || _personas.Count == 0)">Sign in as persona</FluentButton>
+        </div>
+    </section>
 }
 else
 {
-    <p>Signed in as @_session.Name (@_session.Role).</p>
-    <button class="secondary" @onclick="SignOutAsync" disabled="@_busy">Sign out</button>
-    <p><a href="/operations">Open operational dashboard</a></p>
-    <p><a href="/inventory">Open inventory</a></p>
+    <section class="home-session" aria-labelledby="session-heading">
+        <p class="eyebrow">Current session</p>
+        <h2 id="session-heading">Ready to explore</h2>
+        <p>Signed in as <strong>@_session.Name</strong> (@_session.Role).</p>
+        <FluentButton Appearance="Appearance.Neutral" OnClick="SignOutAsync" Disabled="@_busy">Sign out</FluentButton>
+    </section>
+    <div class="home-quick-links">
+        <a href="/operations" aria-label="Open operational dashboard"><span>01 / OPERATIONS</span><strong>Operational dashboard</strong><small>Explore service health, dependencies, and support context.</small><b aria-hidden="true">→</b></a>
+        <a href="/inventory" aria-label="Open inventory"><span>02 / INVENTORY</span><strong>Service inventory</strong><small>Find and manage the components you have access to.</small><b aria-hidden="true">→</b></a>
+        <a href="/dependencies"><span>03 / RELATIONSHIPS</span><strong>Dependency map</strong><small>Understand how your services connect.</small><b aria-hidden="true">→</b></a>
+    </div>
 }

@@ -14,7 +14,7 @@
     <p role="alert" class="error">@_graphError The accessible tables remain available.</p>
 }
 <p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
-<button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh dependency map</button>
+<FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh dependency map</FluentButton>
 <label for="map-scope">Map scope</label>
 <select id="map-scope" @bind="_scope" @bind:after="ScopeChangedAsync" disabled="@_loading">
     <option value="overview">Bounded overview</option>
@@ -73,7 +73,7 @@ else if (_map is not null)
         </select>
         </div>
         </div>
-        <button class="secondary" @onclick="ResetFilters">Reset filters</button>
+        <FluentButton Appearance="Appearance.Neutral" OnClick="ResetFilters">Reset filters</FluentButton>
     </section>
     <section aria-labelledby="map-heading">
         <h2 id="map-heading">Visible dependency map</h2>

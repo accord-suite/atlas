@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright-core");
+const AxeBuilder = require("@axe-core/playwright").default;
 
 const url = "http://127.0.0.1:5187";
 const launchOptions = process.env.ACCORD_BROWSER_PATH
@@ -15,8 +16,31 @@ async function main() {
         await page.locator("#persona").selectOption("admin");
         await page.getByRole("button", { name: "Sign in as persona" }).click();
         await page.getByText("Signed in as Demo System Administrator (SystemAdmin).").waitFor();
+        const accessibility = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(accessibility.violations.map(item => item.id), []);
         await page.getByRole("link", { name: "Open operational dashboard" }).click();
         await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
+        await page.getByText("Last successful update:").waitFor();
+        const services = await (await context.request.get(`${url}/api/v1/nodes/operational`)).json();
+        const owned = await (await context.request.get(`${url}/api/v1/nodes/mine`)).json();
+        const checks = await (await context.request.get(`${url}/api/v1/outages/health-check-requests/mine`)).json();
+        const outages = await (await context.request.get(`${url}/api/v1/outages`)).json();
+        const overview = page.locator(".dashboard-metrics");
+        for (const [label, count] of [
+            ["Visible services", services.length], ["Owned services", owned.length],
+            ["Health checks", checks.length],
+            ["Maintenance", outages.filter(item => item.type === "Planned" && ["Active", "Scheduled"].includes(item.status)).length]
+        ]) {
+            assert.equal(await overview.locator("div").filter({ hasText: label }).locator("strong").innerText(), String(count));
+        }
+        if (process.env.ACCORD_UI_SCREENSHOT) await page.screenshot({ path: process.env.ACCORD_UI_SCREENSHOT });
+        await page.setViewportSize({ width: 320, height: 800 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.getByRole("button", { name: "Menu", exact: true }).click();
+        await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Inventory", exact: true }).click();
+        await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        await page.setViewportSize({ width: 1280, height: 720 });
         assert.equal((await context.request.get(`${url}/api/status/summary`)).status(), 404);
         await page.goto(url);
         await page.getByRole("button", { name: "Sign out" }).click();

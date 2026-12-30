@@ -70,7 +70,7 @@
                         <option value="kind">Kind</option><option value="status">Status</option>
                     </select></div>
                 </div>
-                <button class="secondary" @onclick="ClearFilters">Clear filters</button>
+                <FluentButton Appearance="Appearance.Neutral" OnClick="ClearFilters">Clear filters</FluentButton>
                 <p role="status">@(filtered.Count == 0 ? "No visible items match the current filters." : $"Showing {_page * PageSize + 1}–{_page * PageSize + pageItems.Length} of {filtered.Count} visible items.")</p>
                 @if (filtered.Count > 0)
                 {

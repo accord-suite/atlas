@@ -28,7 +28,7 @@ else
         <p role="alert" class="error">@_error</p>
     }
     <p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (some data may be stale)" : "")</p>
-    <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh operational data</button>
+    <FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh operational data</FluentButton>
 
     @if (CurrentMaintenance.Count > 0)
     {
@@ -49,6 +49,15 @@ else
     <section id="dashboard" aria-labelledby="dashboard-heading">
         <h2 id="dashboard-heading">My dashboard</h2>
         <p>Your owned services are limited to records already visible to your account.</p>
+        @if (_error is null)
+        {
+            <div class="dashboard-metrics" aria-label="Workspace overview">
+                <div><span>Visible services</span><strong>@_services.Count</strong><small>Available to your account</small></div>
+                <div><span>Owned services</span><strong>@_ownedServices.Count</strong><small>In your workspace</small></div>
+                <div><span>Health checks</span><strong>@_healthChecks.Count</strong><small>Pending your response</small></div>
+                <div><span>Maintenance</span><strong>@CurrentMaintenance.Count</strong><small>Scheduled or active</small></div>
+            </div>
+        }
         @if (_ownedServices.Count == 0)
         {
             <p>No visible owned services were found.</p>

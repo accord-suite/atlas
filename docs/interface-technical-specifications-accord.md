@@ -223,7 +223,11 @@ Use **Microsoft Fluent UI Blazor**, specifically
 `Microsoft.FluentUI.AspNetCore.Components`, not a different similarly named
 library. The current project pins version `4.14.6`, registers
 `AddFluentUIComponents`, and already has `AccordPanel` and `AccordDataGrid`.
-Much of the current UI is plain HTML and `MainLayout` is minimal.
+The shared workspace uses a dark visual theme inspired by the example
+screenshot, including grouped navigation, compact surfaces, and graph colors.
+Fluent controls are used in the session and selected workspace actions;
+many existing forms and actions still use native HTML and have not yet been
+migrated to Fluent components.
 
 Keep the existing pinned version while implementing compatible slices. The
 development plan notes v4 is security-fixes-only; upstream's v4 code is
@@ -251,7 +255,7 @@ claims that components already exist.
 | Component | Fluent approach | Contract |
 | --- | --- | --- |
 | Shell / navigation | Fluent layout, nav and menu | Responsive landmarks, active location, skip link, heading and focus management. |
-| `AccordDataGrid` | Existing Fluent grid wrapper | Labeled region, accessible headers, keyboard navigation, stable sorting/selection, authorized columns and explicit loading/empty/error. Use pagination or virtualization only when needed and tested. |
+| `AccordDataGrid` | Existing semantic table wrapper; Fluent grid intended | Labeled region, accessible headers, keyboard navigation, stable sorting/selection, authorized columns and explicit loading/empty/error. Use pagination or virtualization only when needed and tested. |
 | `AccordPanel` | Existing Fluent card wrapper | Consistent spacing and heading structure; no nested page-level `main`. |
 | `AccordDialog` | Version-appropriate Fluent dialog | Accessible title/description, initial focus, focus containment, cancel/Escape policy, focus return and duplicate-submit protection. |
 | `AccordNotification` | Fluent message bar / toast | Inline actionable errors remain visible; brief noncritical success may be polite and transient. Do not use a toast as the only confirmation of a consequential action. |
@@ -261,8 +265,9 @@ claims that components already exist.
 
 ### Visual language
 
-Use Fluent theme tokens as the canonical palette and adapt them through a
-small Accord theme layer. Proposed design values:
+Fluent components use the dark Fluent design theme; the current native
+controls and layout use an Accord CSS palette. Converging these on shared
+Fluent semantic tokens remains part of the control migration. Design values:
 
 | Concern | Specification |
 | --- | --- |
@@ -270,7 +275,7 @@ small Accord theme layer. Proposed design values:
 | Spacing | 4 px base scale: 4, 8, 12, 16, 24 and 32 px; page gutters 16 px on narrow screens and 24–32 px on larger screens. |
 | Surface | Neutral canvas, low-elevation Fluent cards, restrained borders and clear sections. Use prominent color for action or meaning, not decoration. |
 | Density | Comfortable default; consider a tested compact option for triage/large tables. Do not make information dependent on hover. |
-| Theme | Support light/dark only once both semantic-token palettes, forced-colors behavior and contrast are tested; respect system preference. |
+| Theme | The current workspace uses a dark palette. Add a light/dark choice and system preference only after both palettes, forced-colors behavior and contrast are tested. |
 | Focus | Visible keyboard focus on every control, grid region and graph alternative; do not remove native outlines without an equivalent. |
 | Status | Operational = check + text; Degraded = warning + text; Outage = stop/error + text; Unknown = question/info + text. Scheduled maintenance is separately labeled, not automatically an outage. |
 
