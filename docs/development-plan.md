@@ -571,6 +571,12 @@ reference-only incident details. The solution build, focused component-status
 browser/API checks (including access, maintenance, propagation, error states,
 and automated accessibility), and full dependency-map browser regression
 passed against isolated PostgreSQL. The public static status page is unchanged.
+The component status page now includes 90-day recorded-outage timelines for
+readable components, with grey planned maintenance and interactive incident
+details linking to each authorized root outage. Green indicates no visible
+recorded outage, not verified uptime; reference-only root attribution remains
+redacted. Isolated component-status and outage-page browser checks passed,
+including overlapping incidents, root links, keyboard access and accessibility.
 
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
