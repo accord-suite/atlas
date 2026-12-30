@@ -46,10 +46,14 @@ public class InventoryIncidentService(
 
         var impactRows = await db.OutageImpactSnapshots.AsNoTracking().Where(snapshot =>
                 snapshot.OutageId == id && !snapshot.IsNotActuallyAffected)
-            .Select(snapshot => new { snapshot.ImpactedNodeId, snapshot.Status })
+            .Select(snapshot => new { snapshot.ImpactedNodeId, snapshot.RootNodeId, snapshot.Status })
             .ToListAsync(cancellationToken);
         var impacts = impactRows.GroupBy(row => row.ImpactedNodeId)
-            .ToDictionary(group => group.Key, group => group.Max(row => (short)row.Status));
+            .ToDictionary(group => group.Key, group => new
+            {
+                Status = group.Max(row => (short)row.Status),
+                RootIds = group.Select(row => row.RootNodeId).Distinct().ToArray()
+            });
         var impactedNodeIds = impacts.Keys.ToArray();
         var impactedNodes = await db.Nodes.AsNoTracking().Where(node => impactedNodeIds.Contains(node.Id))
             .Select(node => new { node.Id, node.Name, node.NodeKind }).OrderBy(node => node.Name).ThenBy(node => node.Id)
@@ -60,8 +64,8 @@ public class InventoryIncidentService(
             if (await authorization.GetAccessAsync(principal, node.Id, cancellationToken) is not NodeAccessLevel access ||
                 access < NodeAccessLevel.Reference)
                 continue;
-            visible.Add(new(node.Id, node.Name, node.NodeKind.ToString(), ((HealthStatus)impacts[node.Id]).ToString(),
-                componentIds.Contains(node.Id)));
+            visible.Add(new(node.Id, node.Name, node.NodeKind.ToString(), ((HealthStatus)impacts[node.Id].Status).ToString(),
+                componentIds.Contains(node.Id), access >= NodeAccessLevel.Read ? impacts[node.Id].RootIds : null));
         }
 
         var updates = await (from update in db.OutageUpdates.AsNoTracking()
@@ -75,7 +79,7 @@ public class InventoryIncidentService(
             : outage.ActivatedAt is null ? "Scheduled" : "Active";
         return new(outage.Id, outage.Title, outage.Description, outage.Type.ToString(), outage.Severity.ToString(),
             outage.Frequency.ToString(), status, outage.StartsAt, outage.EndsAt, outage.CreatedAt, outage.ResolvedAt,
-            outage.RowVersion, visible, updates);
+            outage.RowVersion, visible, updates, outage.ActivatedAt);
     }
 
     public virtual async Task<InventoryResult> CreateAsync(

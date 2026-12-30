@@ -506,9 +506,13 @@ async function verifyComponentStatus(page) {
     } finally { await partner.close(); }
     const outage = await post("/api/v1/outages", {
         title: `Network maintenance ${stamp}`, type: 1, severity: 3, frequency: 3,
-        startsAt: new Date(Date.now() - 60000).toISOString(), endsAt: null, affectedNodeIds: [source]
+        startsAt: new Date(Date.now() - 60000).toISOString(), endsAt: null, affectedNodeIds: [source, proposed]
     });
     assert.equal(outage.status(), 201, await outage.text());
+    const outageId = (await outage.json()).id;
+    const impact = await (await page.context().request.get(`${origin}/api/v1/outages/${outageId}`)).json();
+    assert.deepEqual(impact.affectedNodes.find(node => node.id === root).rootNodeIds, [source]);
+    assert.ok(impact.activatedAt);
     const scheduled = await post("/api/v1/outages", {
         title: `Upcoming maintenance ${stamp}`, type: 1, severity: 3, frequency: 3,
         startsAt: new Date(Date.now() + 86400000).toISOString(), endsAt: null, affectedNodeIds: [middle]
@@ -532,6 +536,19 @@ async function verifyComponentStatus(page) {
         assert.equal(visible.upstream[0].effectiveStatus, "Outage");
         assert.equal(visible.component.effectiveStatus, "Outage");
         assert.equal((await restricted.request.get(`${origin}/api/v1/nodes/${middle}/status-page`)).status(), 404);
+        for (const id of [source, proposed]) {
+            const grant = await post(`/api/v1/nodes/${id}/groups/${group}/checked`, { accessLevel: 2, expectedAccessLevel: null });
+            assert.equal(grant.status(), 204, await grant.text());
+        }
+        const restrictedOutage = await restricted.request.get(`${origin}/api/v1/outages/${outageId}`);
+        assert.equal(restrictedOutage.status(), 200, await restrictedOutage.text());
+        const redacted = await restrictedOutage.json();
+        assert.equal(redacted.affectedNodes.find(node => node.id === middle).rootNodeIds, null);
+        const readerPage = await restricted.newPage();
+        await readerPage.goto(`${origin}/inventory/${root}/status`);
+        await readerPage.getByRole("heading", { name: rootName }).waitFor();
+        await readerPage.getByText("Outage history requires Read access.").waitFor();
+        assert.equal(await readerPage.getByRole("group", { name: `Recorded outage history for ${middleName}` }).count(), 0);
     } finally { await restricted.close(); }
     await page.goto(`${origin}/inventory/${root}`);
     await page.getByRole("link", { name: "View component status" }).click();
@@ -540,11 +557,68 @@ async function verifyComponentStatus(page) {
     await page.getByText(`Upcoming maintenance ${stamp}`).waitFor();
     assert.equal(await page.locator(".component-status-banner").innerText(), "Planned maintenance\nCurrent effective health");
     assert.equal(await page.locator(".component-status-banner").evaluate(element => element.classList.contains("planned")), true);
+    const timeline = page.getByRole("group", { name: `Recorded outage history for ${rootName}` });
+    assert.equal(await timeline.locator(".component-timeline-bar").count(), 90);
+    const maintenanceBar = timeline.locator("button.component-timeline-bar.planned");
+    assert.equal(await maintenanceBar.evaluate(element => getComputedStyle(element).backgroundColor), "rgb(154, 165, 177)");
+    await maintenanceBar.hover();
+    const popover = timeline.locator(".component-timeline-popover:visible");
+    await popover.getByText(`Network maintenance ${stamp}`).waitFor();
+    await popover.getByText("Ongoing").waitFor();
+    const rootLink = popover.getByRole("link", { name: `Root outage — ${sourceName}` });
+    assert.match(await rootLink.getAttribute("href"), new RegExp(`outageId=${outageId}&rootNodeId=${source}`));
+    assert.equal(await popover.getByText(`Root outage — ${proposedName}`).count(), 0);
+    await rootLink.click();
+    await page.getByRole("heading", { name: `Network maintenance ${stamp}` }).waitFor();
+    await page.getByText("Root component:", { exact: false }).getByRole("link", { name: sourceName }).waitFor();
+    await page.goto(`${origin}/inventory/${root}/status`);
+    await page.getByRole("heading", { name: rootName }).waitFor();
+    await page.getByText(`Upcoming maintenance ${stamp}`).waitFor();
+    const keyboardBar = page.getByRole("group", { name: `Recorded outage history for ${rootName}` })
+        .locator("button.component-timeline-bar.planned");
+    await keyboardBar.focus();
+    await page.getByRole("link", { name: `Root outage — ${sourceName}` }).first().waitFor();
+    await keyboardBar.press("Enter");
+    assert.equal(await keyboardBar.getAttribute("aria-expanded"), "true");
+    const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    await keyboardBar.press("Escape");
+    assert.equal(await keyboardBar.getAttribute("aria-expanded"), "false");
+    assert.equal(await page.getByRole("group", { name: `Recorded outage history for ${rootName}` })
+        .locator(".component-timeline-popover:visible").count(), 0);
     const affected = page.locator('section[aria-labelledby="affected-upstream-heading"]');
     assert.equal(await affected.locator("li").count(), 2);
     assert.equal(await affected.getByText(proposedName).count(), 0);
-    const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-    assert.deepEqual(accessibility.violations.map(item => item.id), []);
+    const minor = await post("/api/v1/outages", {
+        title: `Network degradation ${stamp}`, type: 2, severity: 1, frequency: 1,
+        startsAt: new Date(Date.now() - 86400000).toISOString(), endsAt: null, affectedNodeIds: [source]
+    });
+    assert.equal(minor.status(), 201, await minor.text());
+    const minorId = (await minor.json()).id;
+    await page.getByRole("button", { name: "Refresh" }).click();
+    const degradedBars = page.getByRole("group", { name: `Recorded outage history for ${rootName}` })
+        .locator("button.component-timeline-bar.degraded");
+    await degradedBars.last().waitFor();
+    assert.equal(await degradedBars.count(), 2);
+    const unplanned = await post("/api/v1/outages", {
+        title: `Network outage ${stamp}`, type: 2, severity: 3, frequency: 3,
+        startsAt: new Date(Date.now() - 30000).toISOString(), endsAt: null, affectedNodeIds: [source]
+    });
+    assert.equal(unplanned.status(), 201, await unplanned.text());
+    const unplannedId = (await unplanned.json()).id;
+    await page.getByRole("button", { name: "Refresh" }).click();
+    const rootTimeline = page.getByRole("group", { name: `Recorded outage history for ${rootName}` });
+    const outageBar = rootTimeline.locator("button.component-timeline-bar.outage");
+    await outageBar.hover();
+    const combined = rootTimeline.locator(".component-timeline-popover:visible");
+    await combined.getByText(`Network outage ${stamp}`).waitFor();
+    await combined.getByText(`Network maintenance ${stamp}`).waitFor();
+    const unplannedDetails = await (await page.context().request.get(`${origin}/api/v1/outages/${unplannedId}`)).json();
+    const resolved = await post(`/api/v1/outages/${unplannedId}/resolve`, { rowVersion: unplannedDetails.rowVersion });
+    assert.equal(resolved.status(), 204, await resolved.text());
+    const minorDetails = await (await page.context().request.get(`${origin}/api/v1/outages/${minorId}`)).json();
+    const minorResolved = await post(`/api/v1/outages/${minorId}/resolve`, { rowVersion: minorDetails.rowVersion });
+    assert.equal(minorResolved.status(), 204, await minorResolved.text());
     const manual = await post(`/api/v1/nodes/${source}/status`, { status: 2 });
     assert.equal(manual.status(), 204, await manual.text());
     assert.equal((await status()).component.effectiveStatus, "Outage");
@@ -559,7 +633,7 @@ async function verifyComponentStatus(page) {
     await page.locator(".component-status-banner.degraded").getByText("Degraded performance").waitFor();
     await page.route("**/api/v1/outages", route => route.fulfill({ status: 503 }));
     await page.getByRole("button", { name: "Refresh" }).click();
-    await page.getByRole("alert").getByText("Scheduled maintenance could not be loaded (HTTP 503).").waitFor();
+    await page.getByRole("alert").getByText("Outage history and scheduled maintenance could not be loaded (HTTP 503).").waitFor();
     await page.unroute("**/api/v1/outages");
     await page.route(`**/api/v1/nodes/${root}/status-page`, route => route.fulfill({ status: 404 }));
     await page.getByRole("button", { name: "Refresh" }).click();

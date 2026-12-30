@@ -75,7 +75,8 @@ public sealed record DependencyResponse(
     bool? ProviderRetired = null, bool? ConsumerRetired = null);
 public sealed record DependencyMapResponse(
     IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, bool IsPartial);
-public sealed record ComponentStatusResponse(NodeReferenceResponse Component, IReadOnlyList<NodeReferenceResponse> Upstream);
+public sealed record ComponentStatusResponse(NodeReferenceResponse Component, IReadOnlyList<NodeReferenceResponse> Upstream,
+    IReadOnlyList<Guid> ReadableNodeIds);
 public sealed record DependencyMapPageResponse(
     IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, Guid? NextCursor);
 public sealed record CreateDependencyResponse(Guid Id);

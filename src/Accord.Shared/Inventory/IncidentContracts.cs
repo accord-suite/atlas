@@ -10,7 +10,8 @@ public sealed record UpdateOutageRequest(
     DateTimeOffset? EndsAt);
 
 public sealed record OutageNodeResponse(
-    Guid Id, string Name, string NodeKind, string ImpactStatus, bool IsDirectlyAffected);
+    Guid Id, string Name, string NodeKind, string ImpactStatus, bool IsDirectlyAffected,
+    IReadOnlyList<Guid>? RootNodeIds = null);
 
 public sealed record OutageUpdateResponse(Guid Id, string Message, DateTimeOffset CreatedAt, string CreatedBy);
 
@@ -18,7 +19,7 @@ public sealed record OutageResponse(
     Guid Id, string Title, string? Description, string Type, string Severity, string Frequency,
     string Status, DateTimeOffset StartsAt, DateTimeOffset? EndsAt, DateTimeOffset CreatedAt,
     DateTimeOffset? ResolvedAt, uint RowVersion, IReadOnlyList<OutageNodeResponse> AffectedNodes,
-    IReadOnlyList<OutageUpdateResponse> Updates);
+    IReadOnlyList<OutageUpdateResponse> Updates, DateTimeOffset? ActivatedAt = null);
 
 public sealed record AddOutageUpdateRequest(string? Message);
 public sealed record ResolveOutageRequest(uint? RowVersion);

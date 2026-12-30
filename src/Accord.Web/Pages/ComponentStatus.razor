@@ -24,6 +24,14 @@
             <strong>@StatusLabel(_status.Component.EffectiveStatus)</strong>
             <span>Current effective health</span>
         </div>
+        @if (_historyLoaded)
+        {
+            <section aria-labelledby="component-history-heading">
+                <h2 id="component-history-heading">Recorded outage history</h2>
+                <p>Days are UTC. Green means no visible outage was recorded, not a guarantee of uptime. History reflects saved incident snapshots.</p>
+                <ComponentOutageTimeline Node="_status.Component" Outages="_outages" />
+            </section>
+        }
         @if (affected.Length > 0)
         {
             <section aria-labelledby="affected-upstream-heading">
@@ -59,7 +67,14 @@
                 <ul class="component-status-list">
                     @foreach (var node in _status.Upstream)
                     {
-                        <li><a href="@($"/inventory/{node.Id}")">@node.Name</a><span class="component-status-label @StatusClass(node.EffectiveStatus)">@StatusLabel(node.EffectiveStatus)</span></li>
+                        <li>
+                            <a href="@($"/inventory/{node.Id}")">@node.Name</a><span class="component-status-label @StatusClass(node.EffectiveStatus)">@StatusLabel(node.EffectiveStatus)</span>
+                            @if (_historyLoaded)
+                            {
+                                @if (_status.ReadableNodeIds.Contains(node.Id)) { <ComponentOutageTimeline Node="node" Outages="_outages" /> }
+                                else { <span>Outage history requires Read access.</span> }
+                            }
+                        </li>
                     }
                 </ul>
             }
@@ -71,8 +86,9 @@
     [Parameter] public Guid NodeId { get; set; }
     private ComponentStatusResponse? _status;
     private List<OutageResponse> _maintenance = [];
+    private List<OutageResponse> _outages = [];
     private string? _error, _maintenanceError;
-    private bool _loading;
+    private bool _loading, _historyLoaded;
     private int _version;
 
     protected override Task OnParametersSetAsync() => RefreshAsync();
@@ -85,6 +101,8 @@
         _error = _maintenanceError = null;
         _status = null;
         _maintenance = [];
+        _outages = [];
+        _historyLoaded = false;
         try
         {
             var response = await Api.GetComponentStatusAsync(nodeId);
@@ -101,9 +119,11 @@
             if (version != _version) return;
             if (!outages.IsSuccess || outages.Value is null)
             {
-                _maintenanceError = $"Scheduled maintenance could not be loaded (HTTP {(int)outages.StatusCode}).";
+                _maintenanceError = $"Outage history and scheduled maintenance could not be loaded (HTTP {(int)outages.StatusCode}).";
                 return;
             }
+            _outages = outages.Value;
+            _historyLoaded = true;
             var ids = _status.Upstream.Select(node => node.Id).Append(nodeId).ToHashSet();
             _maintenance = outages.Value.Where(outage => outage.Type == "Planned" && outage.Status == "Scheduled" &&
                     outage.AffectedNodes.Any(node => node.IsDirectlyAffected && ids.Contains(node.Id)))
@@ -118,7 +138,7 @@
     private void SetFailure(string message)
     {
         if (_status is null) _error = message;
-        else _maintenanceError = $"Scheduled maintenance could not be loaded. {message}";
+        else _maintenanceError = $"Outage history and scheduled maintenance could not be loaded. {message}";
     }
 
     private static string StatusClass(string? status) => status switch

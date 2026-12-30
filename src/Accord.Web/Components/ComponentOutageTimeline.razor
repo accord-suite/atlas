@@ -1,0 +1,92 @@
+@using Accord.Shared.Inventory
+
+@{
+    var days = Days();
+}
+<div class="component-timeline" role="group" aria-label="@($"Recorded outage history for {Node.Name}")">
+    <div class="component-timeline-bars">
+        @foreach (var day in days)
+        {
+            @if (day.Events.Count == 0)
+            {
+                <span class="component-timeline-bar operational" title="@($"{day.Date:MMM d, yyyy}: No visible outages recorded")" aria-hidden="true"></span>
+            }
+            else
+            {
+                var key = $"{Node.Id}-{day.Date:yyyyMMdd}";
+                <div class="component-timeline-item @(_open == key ? "is-open" : "") @(_dismissed == key ? "dismissed" : "")"
+                     @onfocusin="() => Open(key)" @onmouseenter="() => AllowHover(key)"
+                     @onkeydown="args => CloseOnEscape(args, key)">
+                    <button type="button" class="component-timeline-bar @DayClass(day.Events)"
+                            aria-label="@($"{day.Date:MMM d, yyyy}: {day.Events.Count} recorded outage(s) for {Node.Name}")"
+                            aria-expanded="@(_open == key ? "true" : "false")" @onclick="() => Open(key)"></button>
+                    <div class="component-timeline-popover">
+                        <strong>@day.Date.ToString("MMMM d, yyyy") (UTC)</strong>
+                        <button type="button" class="secondary component-timeline-close" @onclick="() => Close(key)">Close</button>
+                        @foreach (var item in day.Events)
+                        {
+                            <div class="component-timeline-event">
+                                <strong>@item.Outage.Title</strong>
+                                <span>@(item.Outage.Type == "Planned" ? "Planned maintenance" : item.Impact.ImpactStatus)</span>
+                                <span>Start: <time datetime="@Start(item.Outage).ToString("O")">@Start(item.Outage).ToLocalTime().ToString("g")</time> (local time)</span>
+                                <span>@EndLabel(item.Outage)</span>
+                                @foreach (var rootId in item.Impact.RootNodeIds ?? [])
+                                {
+                                    var root = item.Outage.AffectedNodes.FirstOrDefault(node => node.Id == rootId && node.IsDirectlyAffected);
+                                    <a href="@($"/outages?outageId={item.Outage.Id}&rootNodeId={rootId}")">Root outage@(root is null ? "" : $" — {root.Name}")</a>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    </div>
+    <div class="component-timeline-caption"><span>90-day history</span><span>Today</span></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public NodeReferenceResponse Node { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<OutageResponse> Outages { get; set; } = [];
+    private string? _open, _dismissed;
+
+    private sealed record TimelineEvent(OutageResponse Outage, OutageNodeResponse Impact);
+    private sealed record TimelineDay(DateOnly Date, IReadOnlyList<TimelineEvent> Events);
+
+    private IReadOnlyList<TimelineDay> Days()
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var events = Outages.Where(outage => outage.Status != "Resolved" || outage.ActivatedAt is not null)
+            .SelectMany(outage => outage.AffectedNodes.Where(node => node.Id == Node.Id)
+                .Select(impact => new TimelineEvent(outage, impact))).ToArray();
+        return Enumerable.Range(0, 90).Select(offset =>
+        {
+            var date = today.AddDays(offset - 89);
+            var start = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var end = start.AddDays(1);
+            return new TimelineDay(date, events.Where(item => Start(item.Outage) < end &&
+                (End(item.Outage) is not DateTimeOffset until || until > start)).ToArray());
+        }).ToArray();
+    }
+
+    private static DateTimeOffset Start(OutageResponse outage) =>
+        outage.Type == "Planned" ? outage.ActivatedAt ?? outage.StartsAt : outage.StartsAt;
+
+    private static DateTimeOffset? End(OutageResponse outage) =>
+        outage.Status == "Resolved" ? outage.ResolvedAt :
+        outage.Status == "Scheduled" ? outage.EndsAt ?? outage.StartsAt.AddTicks(1) : null;
+
+    private static string EndLabel(OutageResponse outage) => outage.Status == "Scheduled" && outage.EndsAt is null
+        ? "Scheduled; no end recorded" : End(outage) is DateTimeOffset end
+        ? $"{(outage.Status == "Scheduled" ? "Scheduled end" : "End")}: {end.ToLocalTime():g} (local time)"
+        : "Ongoing";
+
+    private static string DayClass(IReadOnlyList<TimelineEvent> events) =>
+        events.Any(item => item.Outage.Type != "Planned" && item.Impact.ImpactStatus == "Outage") ? "outage" :
+        events.Any(item => item.Outage.Type != "Planned") ? "degraded" : "planned";
+
+    private void Open(string key) { _open = key; _dismissed = null; }
+    private void AllowHover(string key) { if (_dismissed == key) _dismissed = null; }
+    private void Close(string key) { _open = null; _dismissed = key; }
+    private void CloseOnEscape(KeyboardEventArgs args, string key) { if (args.Key == "Escape") Close(key); }
+}

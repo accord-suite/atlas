@@ -186,6 +186,13 @@ planned-maintenance states have text labels as well as color. Active planned
 outages appear as maintenance unless an independent unplanned impact takes
 precedence; incident details and reference-only data remain access-controlled.
 This view is separate from the public static status page.
+The component and readable upstream records include 90-day UTC timelines
+of visible recorded incident snapshots. Green means no visible outage was
+recorded, not verified uptime; planned maintenance is grey, degradation yellow,
+and outage red. Hovering, focusing, or activating an affected day exposes
+incident times and links to the corresponding root outage. Multiple incidents
+and root components are listed separately. Reference-only records do not
+expose root-impact attribution or an outage timeline.
 
 The import template uses `Name`, `Kind`, `Component Type`, `Org unit`,
 `Owning group`, `Environment`, `Environment Name`, `Criticality`,

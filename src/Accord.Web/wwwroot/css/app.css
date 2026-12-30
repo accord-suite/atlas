@@ -262,7 +262,8 @@ tbody tr:last-child td { border-bottom: 0; }
 .component-status-eyebrow { color: #b7c0cc; margin: 0; }
 .component-status-banner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; border: 1px solid currentColor; border-radius: .5rem; padding: 1rem 1.2rem; }
 .component-status-banner.operational { background: #173a2b; color: #b9f4ce; }
-.component-status-banner.degraded, .component-status-banner.planned { background: #473719; color: #ffe3a3; }
+.component-status-banner.degraded { background: #473719; color: #ffe3a3; }
+.component-status-banner.planned { background: #39414a; color: #e2e8f0; }
 .component-status-banner.outage { background: #4a2529; color: #ffd1ce; }
 .component-status-banner.unknown { background: #303842; color: #e2e8f0; }
 .component-status-list { list-style: none; padding: 0; margin: 0; border: 1px solid #525a65; border-radius: .45rem; }
@@ -270,9 +271,37 @@ tbody tr:last-child td { border-bottom: 0; }
 .component-status-list li + li { border-top: 1px solid #525a65; }
 .component-status-label { font-weight: 650; }
 .component-status-label.operational { color: #94e5b3; }
-.component-status-label.degraded, .component-status-label.planned { color: #ffdc8a; }
+.component-status-label.degraded { color: #ffdc8a; }
+.component-status-label.planned { color: #c6d1de; }
 .component-status-label.outage { color: #ffb2ad; }
 .component-status-label.unknown { color: #c6d1de; }
+.component-timeline { flex-basis: 100%; min-width: 0; position: relative; }
+.component-timeline:has(.component-timeline-item:hover), .component-timeline:focus-within { z-index: 3; }
+.component-timeline-bars { display: flex; gap: 2px; width: 100%; height: 2rem; }
+.component-timeline-item { display: contents; }
+.component-timeline-bar, button.component-timeline-bar {
+    display: block; flex: 1 1 0; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 2px;
+}
+.component-timeline-bar.operational { background: #29865b; }
+.component-timeline-bar.planned, button.component-timeline-bar.planned { background: #9aa5b1; }
+.component-timeline-bar.degraded, button.component-timeline-bar.degraded { background: #e8bd62; }
+.component-timeline-bar.outage, button.component-timeline-bar.outage { background: #e36a67; }
+button.component-timeline-bar:hover:not(:disabled) { filter: brightness(1.25); }
+button.component-timeline-bar.planned:hover:not(:disabled) { background: #9aa5b1; }
+button.component-timeline-bar.degraded:hover:not(:disabled) { background: #e8bd62; }
+button.component-timeline-bar.outage:hover:not(:disabled) { background: #e36a67; }
+button.component-timeline-bar:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.component-timeline-caption { display: flex; justify-content: space-between; color: #b7c0cc; font-size: .75rem; margin-top: .35rem; }
+.component-timeline-popover {
+    display: none; position: absolute; top: 2rem; left: 0; right: 0; z-index: 4; max-height: 18rem;
+    overflow-y: auto; padding: .8rem; background: #1d2228; color: #edf2f7; border: 1px solid #8794a2;
+    border-radius: .4rem; box-shadow: 0 8px 20px #0009;
+}
+.component-timeline-item:not(.dismissed):hover .component-timeline-popover,
+.component-timeline-item.is-open .component-timeline-popover { display: block; }
+.component-timeline-close { float: right; }
+.component-timeline-event { display: grid; gap: .25rem; padding: .6rem 0; }
+.component-timeline-event + .component-timeline-event { border-top: 1px solid #525a65; }
 .maintenance-banner { border-left-color: #e8bd62; }
 .month-calendar td, .graph-visual-container { border-color: #525a65; }
 .graph-visual-container { background: #15191e; }

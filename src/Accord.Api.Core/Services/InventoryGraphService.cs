@@ -180,7 +180,8 @@ public class InventoryGraphService(
                 impact.Planned > 0 ? node with { EffectiveStatus = "Planned" } : node;
         }
         var result = new ComponentStatusResponse(Display(byId[nodeId]), visited.Where(id => id != nodeId && byId.ContainsKey(id))
-            .Select(id => Display(byId[id])).OrderBy(node => node.Name).ThenBy(node => node.Id).ToArray());
+            .Select(id => Display(byId[id])).OrderBy(node => node.Name).ThenBy(node => node.Id).ToArray(),
+            visited.Where(readable.Contains).ToArray());
         await transaction.CommitAsync(cancellationToken);
         return result;
     }

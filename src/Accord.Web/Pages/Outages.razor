@@ -132,6 +132,11 @@ else
         <section aria-labelledby="outage-details">
             <h2 id="outage-details" tabindex="-1" @ref="_detailsHeading">@_selected.Title</h2>
             <p>@_selected.Description</p>
+            @if (Guid.TryParse(RootNodeId, out var rootId) &&
+                 _selected.AffectedNodes.FirstOrDefault(node => node.Id == rootId && node.IsDirectlyAffected) is { } root)
+            {
+                <p>Root component: <a href="@($"/inventory/{root.Id}")">@root.Name</a></p>
+            }
             <p>Status: <strong>@_selected.Status</strong>. Listed impact values are the saved incident snapshot.</p>
             <ul>
                 @foreach (var node in _selected.AffectedNodes)
@@ -241,6 +246,7 @@ else
 
 @code {
     [SupplyParameterFromQuery(Name = "outageId")] public string? OutageId { get; set; }
+    [SupplyParameterFromQuery(Name = "rootNodeId")] public string? RootNodeId { get; set; }
     private List<NodeReferenceResponse> _nodes = [];
     private List<OutageResponse> _outages = [];
     private OutageResponse? _selected;
