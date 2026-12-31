@@ -613,6 +613,14 @@ preselected. The solution build and isolated component-status browser checks
 passed, including empty and error states, direct and upstream impacts,
 unrelated-incident filtering, access redaction and creation navigation.
 
+The mapped IT analyst persona can manage nodes across departments, approve
+partner changes and dependencies, and soft-delete unlinked records without
+outage history. Partner saves enter review without changing lifecycle or
+access. The solution build and isolated analyst and database-update browser
+tests passed, including stale reviews, denied access, dependency guards,
+rollback and retry. Apply InventoryReview through the normal backed-up update
+process. This is demo impersonation, not production identity.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
