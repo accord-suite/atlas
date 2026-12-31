@@ -719,6 +719,12 @@ accessibility and mobile checks. The full inventory workflow passed on retry;
 an earlier run timed out during taxonomy preset activation. Several actions use
 Fluent controls, but many existing form controls still require migration.
 
+The default dependency explorer now prioritizes unhealthy components, with
+search, approved neighbors, backtracking and full directional traces. The
+build and isolated map, terminology and component-status checks passed,
+including 151 components, keyboard focus, 320px reflow and automated
+accessibility. Full maps and paged tables remain available on demand.
+
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
 metadata is not modeled. Complete Fluent control migration and

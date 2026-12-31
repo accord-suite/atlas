@@ -11,8 +11,8 @@ not live user data. No production identity work or shared database upgrades.
 - [x] Role-based workspace — `adc3a32`. Five-persona navigation, profile saves, outage details and integrated browser workflow passed.
 - [x] Mailpit — `d3a763f`. Six actual messages: create + two updates to a direct and a downstream partner. Seven worker/SMTP checks and migration checks passed.
 - [x] Public status — `cab149c`. Six publication checks plus mobile preview and automated accessibility passed.
-- [ ] **In progress:** Health-first dependency explorer.
-- [ ] Initial feature recommendations, persona critiques and implementation.
+- [x] Dependency explorer — `1d6c707`. Neighborhoods, 151 components, full map, mobile, accessibility and directional links passed.
+- [ ] **In progress:** Initial feature recommendations, persona critiques and implementation.
 
 ## Persona improvement cycles
 
@@ -34,4 +34,4 @@ apply the change and retest it before marking the cycle complete.
 ## Release checks
 
 - [ ] Final build and integration checks.
-- [ ] Push the branch and verify synchronization.
+- Local commits only. Remote push deferred by request.
