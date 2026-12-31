@@ -61,7 +61,13 @@
                 {
                     <li><a href="@($"/attestations/{c.Id}")">@c.Title</a><span>@c.Scope</span>
                         <span>@(c.DueDate < Today && c.Outstanding > 0 ? "Overdue" : "Due") @c.DueDate.ToString("d")</span>
-                        <strong>@Progress(c)</strong></li>
+                        <strong>@Progress(c)</strong>
+                        @if (c.Recommendations > 0)
+                        {
+                            <a href="@($"/attestations/{c.Id}?queue=recommendations")"
+                               aria-label="@($"Recommendations for {c.Title}: {c.Recommendations}")">Recommendations: @c.Recommendations</a>
+                        }
+                    </li>
                 }
             </ul>
         }
@@ -104,6 +110,7 @@
                 <option value="mine">Ready for my response (@details.Items.Count(item => item.CanRespond))</option>
                 <option value="pending">Pending (@details.Campaign.Outstanding)</option>
                 <option value="reviewed">Reviewed (@details.Campaign.Answered)</option>
+                <option value="recommendations">Update or retire (@details.Campaign.Recommendations)</option>
             </select>
         </div>
     </div>
@@ -145,6 +152,7 @@
 
 @code {
     [Parameter] public Guid? CampaignId { get; set; }
+    [SupplyParameterFromQuery(Name = "queue")] public string? InitialQueue { get; set; }
     private bool IsDashboard => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/') == "governance";
     private string Title => IsDashboard ? "Federated partner dashboard" : _details?.Campaign.Title ?? "My reviews";
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
@@ -166,6 +174,7 @@
             "mine" => item.CanRespond,
             "pending" => item.Decision is null && !item.Withdrawn,
             "reviewed" => item.Decision is not null,
+            "recommendations" => item.Decision is "NeedsUpdate" or "RecommendRetire",
             _ => true
         });
     private static string Progress(CampaignSummary campaign) =>
@@ -192,7 +201,8 @@
     protected override Task OnParametersSetAsync()
     {
         ResetReview();
-        _name = _filter = _queue = _reviewSearch = "";
+        _name = _filter = _reviewSearch = "";
+        _queue = InitialQueue == "recommendations" ? InitialQueue : "";
         _org = null;
         return ReloadAsync();
     }

@@ -2245,6 +2245,7 @@ async function verifyGovernance(page) {
     await signIn("admin");
     const results = await (await request.get(url)).json();
     assert.equal(results.campaign.answered, 1);
+    assert.equal(results.campaign.recommendations, 0);
     const reviewed = results.items.find(item => item.nodeId === nodeId);
     assert.equal(reviewed.reviewer, "Demo partner");
     assert.equal(reviewed.lastVerifiedAt, reviewed.reviewedAt);
@@ -2263,7 +2264,9 @@ async function verifyGovernance(page) {
     const [next] = await (await list()).json();
     assert.equal((await post(`${root}/${next.id}/nodes/${nodeId}`,
         { decision: "RecommendRetire", rowVersion: reviewed.rowVersion })).status(), 204);
-    const recommendation = (await (await request.get(`${origin}/api/${root}/${next.id}`)).json()).items[0];
+    const nextReview = await (await request.get(`${origin}/api/${root}/${next.id}`)).json();
+    assert.equal(nextReview.campaign.recommendations, 1);
+    const recommendation = nextReview.items[0];
     assert.equal(recommendation.lastVerifiedAt, reviewed.lastVerifiedAt);
     assert.equal(recommendation.decision, "RecommendRetire");
 }

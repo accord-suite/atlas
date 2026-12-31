@@ -2,7 +2,8 @@ namespace Accord.Shared.Inventory;
 
 public sealed record StartCampaignRequest(string? Title, Guid? OrgUnitId, DateOnly DueDate);
 public sealed record AttestNodeRequest(string? Decision, string? Comments, uint? RowVersion);
-public sealed record CampaignSummary(Guid Id, string Title, string Scope, DateOnly DueDate, int Total, int Answered, int Withdrawn)
+public sealed record CampaignSummary(Guid Id, string Title, string Scope, DateOnly DueDate, int Total, int Answered,
+    int Withdrawn, int Recommendations)
 {
     public int Outstanding => Total - Answered - Withdrawn;
 }

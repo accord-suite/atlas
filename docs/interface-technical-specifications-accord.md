@@ -659,6 +659,9 @@ can submit one response per node. Only confirmation stamps `last_verified_at`.
 Due dates are UTC reminders, not cutoffs. Managers see progress and responses,
 all pending approvals and the 100 latest role-attributed partner changes to
 current records. Older audit entries without role attribution are not inferred.
+Campaign recommendation counts and filtered links include only Needs Update
+and Recommend Retire decisions within the caller's authorized review set.
+These are submitted responses, not a count of unresolved work.
 Email dispatch and scheduled launches are not included.
 
 **Primary users:** Elena, Nadia and Catherine. These are planned or

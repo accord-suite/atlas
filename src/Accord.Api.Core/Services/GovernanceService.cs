@@ -84,7 +84,9 @@ public sealed class GovernanceService(InventoryDbContext db, NodeAuthorizationSe
                    campaign.DueDate, reviews.Count(r => r.CampaignId == campaign.Id),
                    reviews.Count(r => r.CampaignId == campaign.Id && r.Decision != null),
                    reviews.Count(r => r.CampaignId == campaign.Id && r.Decision == null &&
-                       db.Nodes.Any(n => n.Id == r.NodeId && n.LifecycleStage == LifecycleStage.Retired)));
+                       db.Nodes.Any(n => n.Id == r.NodeId && n.LifecycleStage == LifecycleStage.Retired)),
+                   reviews.Count(r => r.CampaignId == campaign.Id &&
+                       (r.Decision == "NeedsUpdate" || r.Decision == "RecommendRetire")));
     }
 
     public async Task<List<CampaignSummary>?> ListAsync(ClaimsPrincipal principal, CancellationToken ct)

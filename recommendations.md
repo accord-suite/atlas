@@ -75,3 +75,12 @@ the public service with a contact and retained the internal service without one.
   nonexistent. Both managers searched pending work without response rights,
   Partner submitted a change request and saw one remaining assignment;
   the two unassigned sessions saw no campaign names. Filters lock while editing.
+
+### 07 — Surface requested changes, not just completion
+
+- [x] After Partner requested an update, Analyst saw only “1 / 3 reviewed”.
+  Both managers need to distinguish confirmations from requested changes.
+  Partner needs to find submitted suggestions again; unassigned Desk and
+  Incident Admin must not infer totals. Scoped counts now link to responses.
+  Partner and Analyst reached the one recommendation; zero counts had no link.
+  Separate campaign tests covered confirmation exclusion and retirement inclusion.

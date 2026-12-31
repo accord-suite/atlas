@@ -112,12 +112,21 @@ async function exercise(browser, role) {
         await go(manager ? "/governance" : "/attestations");
         await page.locator("#reviews-heading").waitFor();
         if (manager || role === "partner") {
-            const campaign = page.getByRole("link", { name: "Campus review" });
+            const campaign = page.getByRole("link", { name: "Campus review", exact: true });
             const progress = role === "partner" ? "0 / 2" : role === "analyst" ? "1 / 3" : "0 / 3";
             assert.ok((await campaign.locator("..").innerText()).includes(`${progress} reviewed`));
-            await campaign.click();
             const queue = page.locator("#review-queue");
             const reviews = page.getByRole("list", { name: "Matching reviews" });
+            const recommendations = page.getByRole("link", { name: "Recommendations for Campus review: 1" });
+            if (role === "analyst") {
+                await recommendations.click();
+                assert.equal(await queue.inputValue(), "recommendations");
+                assert.equal(await reviews.getByRole("link").innerText(), "Demo public application");
+                await reviews.getByText("Needs update", { exact: true }).waitFor();
+            } else {
+                assert.equal(await recommendations.count(), 0);
+                await campaign.click();
+            }
             await queue.selectOption("mine");
             if (manager) {
                 await page.getByText("No matching reviews.").waitFor();
@@ -135,6 +144,9 @@ async function exercise(browser, role) {
                 assert.equal(await reviews.getByRole("button").count(), 1);
                 await queue.selectOption("reviewed");
                 await reviews.getByText("Needs update", { exact: true }).waitFor();
+                await page.getByRole("link", { name: "All campaigns" }).click();
+                await recommendations.click();
+                assert.equal(await reviews.getByRole("link").innerText(), "Demo public application");
             }
         } else {
             await page.getByText("No reviews assigned to you.").waitFor();
