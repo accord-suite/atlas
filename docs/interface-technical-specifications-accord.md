@@ -176,7 +176,17 @@ An inventory record shows a clickable graph of its directly connected visible
 nodes and separate upstream and downstream lists. Each list links to the
 corresponding record and offers a separate add action; adding a downstream
 relationship requires Write access to the selected consumer. Manually added
-relationships remain proposed until approved.
+relationships remain proposed until approved. Main upstream and downstream
+lists and both dependency maps show only approved relationships; pending
+relationships remain separately available for review and approval on the
+inventory record. The dependency lens uses solid arrows for hard relationships,
+dashed arrows for soft relationships, and dotted arrows when relationship
+details are unavailable. Hosting retains full propagation regardless of strength.
+The relationship table retains text descriptions for accessibility.
+Directional map actions open all authorized direct and indirect upstream
+providers or downstream consumers connected by approved relationships. Graph
+nodes and their accessible table actions open inventory records; unavailable
+and reference-only records remain subject to normal access controls.
 
 Readable inventory records link to `/inventory/{id}/status`, an authenticated
 component status view. It lists visible approved direct and indirect upstream
@@ -186,7 +196,7 @@ planned-maintenance states have text labels as well as color. Active planned
 outages appear as maintenance unless an independent unplanned impact takes
 precedence; incident details and reference-only data remain access-controlled.
 This view is separate from the public static status page.
-The component and readable upstream records include 90-day UTC timelines
+The inventory record, component status view, and readable upstream records include 90-day UTC timelines
 of visible recorded incident snapshots. Green means no visible outage was
 recorded, not verified uptime; planned maintenance is grey, degradation yellow,
 and outage red. Hovering, focusing, or activating an affected day exposes

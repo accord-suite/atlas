@@ -412,11 +412,27 @@ async function verifyInventoryDependencySections(page) {
     const upstream = page.getByRole("region", { name: "Upstream providers" });
     if (!await page.locator("#inventory-dependencies").evaluate(element => element.open))
         await page.locator("#inventory-dependencies > summary").click();
-    assert.equal(await upstream.getByRole("link", { name: providerName }).getAttribute("href"), `/inventory/${provider}`);
+    assert.equal(await upstream.getByRole("link", { name: providerName }).count(), 0);
+    const pendingUpstream = page.getByRole("region", { name: "Pending upstream dependencies" });
+    assert.equal(await pendingUpstream.getByRole("link", { name: providerName }).getAttribute("href"), `/inventory/${provider}`);
     let edges = await (await page.context().request.get(`${origin}/api/v1/nodes/${consumer}/dependencies`)).json();
     assert.equal(edges[0].approvalStatus, 0);
     assert.equal(edges[0].severity, 2);
+    const pendingId = edges[0].id;
+    const mapBefore = await (await page.context().request.get(`${origin}/api/v1/nodes/dependency-map`)).json();
+    assert.equal(mapBefore.edges.some(edge => edge.id === pendingId), false);
+    assert.ok(mapBefore.nodes.some(node => node.id === provider));
+    const pageBefore = await (await page.context().request.get(`${origin}/api/v1/nodes/dependency-map/page?kind=relationships`)).json();
+    assert.equal(pageBefore.edges.some(edge => edge.id === pendingId), false);
+    await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 1);
+    await pendingUpstream.getByRole("button", { name: "Approve dependency" }).click();
+    await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
+    await upstream.getByRole("link", { name: providerName }).waitFor();
     await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 2);
+    assert.deepEqual(await page.evaluate(id => {
+        const edge = document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id);
+        return [edge.data("label"), edge.data("lineStyle")];
+    }, pendingId), ["Dependency", "dashed"]);
     await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), provider);
     await page.getByRole("heading", { name: providerName, exact: true }).waitFor();
     await page.locator("#inventory-dependencies > summary").click();
@@ -431,7 +447,19 @@ async function verifyInventoryDependencySections(page) {
     assert.equal(edges[0].providerNodeId, provider);
     assert.equal(edges[0].consumerNodeId, other);
     assert.equal(edges[0].approvalStatus, 0);
+    await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 2);
+    await page.getByRole("region", { name: "Pending downstream dependencies" }).getByRole("link", { name: otherName }).click();
+    await page.getByRole("heading", { name: otherName, exact: true }).waitFor();
+    await page.locator("#inventory-dependencies > summary").click();
+    await page.getByRole("region", { name: "Pending upstream dependencies" }).getByRole("button", { name: "Approve dependency" }).click();
+    await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
+    await page.goto(`${origin}/inventory/${provider}`);
+    await page.getByRole("heading", { name: providerName, exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
+    assert.deepEqual(await page.evaluate(id => {
+        const edge = document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id);
+        return [edge.data("label"), edge.data("lineStyle")];
+    }, edges[0].id), ["Dependency", "solid"]);
     await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), other);
     await page.getByRole("heading", { name: otherName, exact: true }).waitFor();
     await page.locator("#inventory-dependencies > summary").click();
@@ -497,12 +525,43 @@ async function verifyComponentStatus(page) {
     assert.equal(initial.component.effectiveStatus, "Healthy");
     assert.deepEqual(initial.upstream.map(node => node.name).sort(), [middleName, sourceName].sort());
     await page.goto(`${origin}/inventory/${root}`);
+    await page.getByRole("button", { name: "Show all upstream components" }).click();
+    await page.getByRole("heading", { name: "Upstream dependency map" }).waitFor();
+    let mapNodes = page.getByRole("region", { name: "Dependency map nodes" });
+    await mapNodes.getByRole("button", { name: `Open ${sourceName}` }).waitFor();
+    assert.equal(await mapNodes.getByRole("row").count(), 4);
+    assert.equal(await mapNodes.getByText(proposedName).count(), 0);
+    assert.equal(await page.getByLabel("Map scope").count(), 0);
+    await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
+    await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), middle);
+    await page.getByRole("heading", { name: middleName }).waitFor();
+    await page.getByRole("button", { name: "Show all downstream components" }).click();
+    await page.getByRole("heading", { name: "Downstream dependency map" }).waitFor();
+    mapNodes = page.getByRole("region", { name: "Dependency map nodes" });
+    await mapNodes.getByRole("button", { name: `Open ${rootName}` }).click();
+    await page.getByRole("heading", { name: rootName }).waitFor();
+    await page.goto(`${origin}/inventory/${source}/dependency-map/downstream`);
+    await page.getByRole("heading", { name: "Downstream dependency map" }).waitFor();
+    mapNodes = page.getByRole("region", { name: "Dependency map nodes" });
+    await mapNodes.getByRole("button", { name: `Open ${rootName}` }).waitFor();
+    assert.equal(await mapNodes.getByRole("row").count(), 5);
+    assert.equal(await mapNodes.getByText(proposedName).count(), 0);
+    await page.goto(`${origin}/inventory/${root}/dependency-map/sideways`);
+    await page.getByRole("alert").getByText("Choose an upstream or downstream dependency map.").waitFor();
+    await page.getByRole("button", { name: "Refresh dependency map" }).click();
+    assert.equal(await page.getByRole("region", { name: "Dependency map nodes" }).count(), 0);
+    await page.goto(`${origin}/inventory/ffffffff-ffff-ffff-ffff-ffffffffffff/dependency-map/upstream`);
+    await page.getByRole("alert").getByText("This component is unavailable or you do not have permission to view its dependency map.").waitFor();
+    await page.goto(`${origin}/inventory/${root}`);
     await page.getByRole("link", { name: "View component status" }).click();
     await page.locator(".component-status-banner.operational").getByText("Operational").waitFor();
     const partner = await page.context().browser().newContext();
     try {
         await partner.request.post(`${origin}/api/demo/session`, { headers: { Origin: origin }, data: { personaId: "partner" } });
         assert.equal((await partner.request.get(`${origin}/api/v1/nodes/${root}/status-page`)).status(), 404);
+        const partnerPage = await partner.newPage();
+        await partnerPage.goto(`${origin}/inventory/${root}/dependency-map/upstream`);
+        await partnerPage.getByRole("alert").getByText("This component is unavailable or you do not have permission to view its dependency map.").waitFor();
     } finally { await partner.close(); }
     const outage = await post("/api/v1/outages", {
         title: `Network maintenance ${stamp}`, type: 1, severity: 3, frequency: 3,
@@ -551,6 +610,20 @@ async function verifyComponentStatus(page) {
         assert.equal(await readerPage.getByRole("group", { name: `Recorded outage history for ${middleName}` }).count(), 0);
     } finally { await restricted.close(); }
     await page.goto(`${origin}/inventory/${root}`);
+    const inventoryTimeline = page.getByRole("group", { name: `Recorded outage history for ${rootName}` });
+    await inventoryTimeline.locator("button.component-timeline-bar.planned").hover();
+    assert.equal(await inventoryTimeline.locator(".component-timeline-bar").count(), 90);
+    const inventoryPopover = inventoryTimeline.locator(".component-timeline-popover:visible");
+    await inventoryPopover.getByText(`Network maintenance ${stamp}`).waitFor();
+    assert.match(await inventoryPopover.getByRole("link", { name: `Root outage — ${sourceName}` }).getAttribute("href"),
+        new RegExp(`outageId=${outageId}&rootNodeId=${source}`));
+    await page.route("**/api/v1/outages", route => route.fulfill({ status: 403 }));
+    await page.getByRole("button", { name: "Refresh timeline" }).click();
+    await page.getByRole("alert").getByText("You no longer have permission to view outage history.").waitFor();
+    assert.equal(await page.getByRole("group", { name: `Recorded outage history for ${rootName}` }).count(), 0);
+    await page.unroute("**/api/v1/outages");
+    await page.getByRole("button", { name: "Refresh timeline" }).click();
+    await page.getByRole("group", { name: `Recorded outage history for ${rootName}` }).waitFor();
     await page.getByRole("link", { name: "View component status" }).click();
     await page.getByRole("heading", { name: rootName }).waitFor();
     await page.getByRole("heading", { name: "Affected upstream components" }).waitFor();
@@ -738,7 +811,7 @@ async function verifyDependencyTerminology(page) {
     await page.getByRole("heading", { name: consumerName, exact: true }).waitFor();
     await page.waitForFunction(edgeId => {
         const edge = document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.getElementById(edgeId);
-        return edge?.data("label") === "Hosting; Approved" && edge.data("lineStyle") === "solid";
+        return edge?.data("label") === "Hosting" && edge.data("lineStyle") === "dashed";
     }, edges[1].id);
     await page.locator("#inventory-dependencies > summary").click();
     assert.equal(await page.locator("#upstream-provider").count(), 0);

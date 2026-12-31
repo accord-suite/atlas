@@ -1,10 +1,17 @@
 @page "/dependencies"
+@page "/inventory/{RootId:guid}/dependency-map/{Direction}"
 @implements IAsyncDisposable
 @using Accord.Shared.Inventory
 
 <PageTitle>Dependency map - Accord</PageTitle>
-<h1>Dependency map</h1>
-<p>Explore the nodes and relationships visible to your account. The table provides the same information as the diagram.</p>
+<h1>@(IsScoped ? $"{(Direction == "upstream" ? "Upstream" : "Downstream")} dependency map" : "Dependency map")</h1>
+@if (IsScoped && RootId is Guid rootId)
+{
+    <p><a href="@($"/inventory/{rootId}")">Back to inventory record</a></p>
+    @if (_map?.Nodes.FirstOrDefault(node => node.Id == rootId) is { } root)
+    { <p>Showing all visible approved @(Direction == "upstream" ? "upstream providers" : "downstream consumers") of <strong>@root.Name</strong>. Select a node to open its inventory record.</p> }
+}
+<p>Explore the nodes and approved relationships visible to your account. The table provides the same information as the diagram.</p>
 @if (_error is not null)
 {
     <p role="alert" class="error">@_error</p>
@@ -15,13 +22,16 @@
 }
 <p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
 <FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh dependency map</FluentButton>
-<label for="map-scope">Map scope</label>
-<select id="map-scope" @bind="_scope" @bind:after="ScopeChangedAsync" disabled="@_loading">
-    <option value="overview">All visible components</option>
-    <option value="relationships">Browse relationships</option>
-    <option value="nodes">Browse nodes</option>
-</select>
-@if (_scope != "overview")
+@if (!IsScoped)
+{
+    <label for="map-scope">Map scope</label>
+    <select id="map-scope" @bind="_scope" @bind:after="ScopeChangedAsync" disabled="@_loading">
+        <option value="overview">All visible components</option>
+        <option value="relationships">Browse relationships</option>
+        <option value="nodes">Browse nodes</option>
+    </select>
+}
+@if (!IsScoped && _scope != "overview")
 {
     <p>Each page is authorized independently. Filters apply only to the current page; changes between page loads may affect results.</p>
     <p>@(_scope == "relationships"
@@ -79,9 +89,9 @@ else if (_map is not null)
         <h2 id="map-heading">Visible dependency map</h2>
         <p role="status">@VisibleNodes.Count visible nodes and @VisibleEdges.Count visible relationships match the current filters.</p>
         <p>A downstream consumer relies on an upstream provider.</p>
-        <p>Approved hosting appears as boundaries when both endpoints are readable. Additional hosts remain links.</p>
+        <p>Hosting appears as boundaries when both endpoints are readable. Additional hosts remain links.</p>
         <p>Non-boundary node shapes: technology rectangle; application rounded rectangle; automated process hexagon; manual process diamond; business service ellipse; business capability octagon.</p>
-        <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Dashed lines indicate unapproved, Soft, or inaccessible relationship details." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow; unapproved relationships are dashed.")</p>
+        <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Solid arrows indicate hard dependencies, dashed arrows indicate soft dependencies, and dotted arrows indicate unavailable details. Hosting propagates full status regardless of strength." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow.")</p>
         <div class="map-controls">
             <button class="secondary" @onclick="FitAsync" disabled="@(_graph is null)">Fit map</button>
             <button class="secondary" @onclick="ZoomInAsync" disabled="@(_graph is null)">Zoom in</button>
@@ -103,7 +113,7 @@ else if (_map is not null)
                         {
                             <tr>
                                 <td>@node.Name</td><td>@node.NodeKind</td><td><AccordStatus Status="@node.EffectiveStatus" /></td>
-                                <td><button class="link-button map-node-select" @onclick="() => SelectNodeFromTableAsync(node.Id)">Select<span class="visually-hidden"> @node.Name</span></button></td>
+                                <td><button class="link-button map-node-select" @onclick="() => SelectNodeFromTableAsync(node.Id)">@(IsScoped ? "Open" : "Select")<span class="visually-hidden"> @node.Name</span></button></td>
                             </tr>
                         }
                     </tbody>
@@ -125,14 +135,14 @@ else if (_map is not null)
         {
             <div class="table-container" role="region" aria-label="Dependency map relationships" tabindex="0">
                 <table>
-                    <thead><tr><th scope="col">Upstream provider</th><th scope="col">Downstream consumer</th><th scope="col">Direction</th><th scope="col">Dependency relationship and strength</th><th scope="col">Approval</th>
+                    <thead><tr><th scope="col">Upstream provider</th><th scope="col">Downstream consumer</th><th scope="col">Direction</th><th scope="col">Dependency relationship and strength</th>
                         @if (_lens == "network") { <th scope="col">Protocol</th><th scope="col">Port</th><th scope="col">Encryption</th> }
                     </tr></thead>
                     <tbody>
                         @foreach (var edge in VisibleEdges)
                         {
                             <tr>
-                                <td>@edge.ProviderName</td><td>@edge.ConsumerName</td><td>@EdgeDirection(edge)</td><td>@RelationshipText(edge)</td><td>@ApprovalText(edge.ApprovalStatus)</td>
+                                <td>@edge.ProviderName</td><td>@edge.ConsumerName</td><td>@EdgeDirection(edge)</td><td>@RelationshipText(edge)</td>
                                 @if (_lens == "network")
                                 {
                                     <td>@NetworkField(edge, edge.NetworkProtocol)</td>

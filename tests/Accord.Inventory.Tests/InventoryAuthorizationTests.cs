@@ -185,14 +185,15 @@ public sealed class InventoryAuthorizationTests
         var permittedEdge = new DependencyEdge
         {
             SourceNodeId = firstReference.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id,
+            ApprovalStatus = DependencyApprovalStatus.Approved,
             RequestDirection = DependencyRequestDirection.TargetToSource, NetworkProtocol = "HTTPS", NetworkPort = 443
         };
         db.AddRange(org, user, group, readable, firstReference, secondReference, hidden, permittedEdge,
             new GroupMember { GroupId = group.Id, UserId = user.Id },
             new NodeGroupPermission { NodeId = firstReference.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
             new NodeGroupPermission { NodeId = secondReference.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference },
-            new DependencyEdge { SourceNodeId = firstReference.Id, TargetNodeId = secondReference.Id, CreatedByUserId = user.Id },
-            new DependencyEdge { SourceNodeId = hidden.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id });
+            new DependencyEdge { SourceNodeId = firstReference.Id, TargetNodeId = secondReference.Id, CreatedByUserId = user.Id, ApprovalStatus = DependencyApprovalStatus.Approved },
+            new DependencyEdge { SourceNodeId = hidden.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id, ApprovalStatus = DependencyApprovalStatus.Approved });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
@@ -303,14 +304,14 @@ public sealed class InventoryAuthorizationTests
                      select (Source: nodes[source].Id, Target: nodes[target].Id)).Take(edgeCount + 1).ToArray();
         Assert.Equal(edgeCount + 1, pairs.Length);
         db.AddRange(pairs.Take(edgeCount).Select(pair => new DependencyEdge
-            { SourceNodeId = pair.Source, TargetNodeId = pair.Target, CreatedByUserId = user.Id }));
+            { SourceNodeId = pair.Source, TargetNodeId = pair.Target, CreatedByUserId = user.Id, ApprovalStatus = DependencyApprovalStatus.Approved }));
         await db.SaveChangesAsync();
         var exact = await graph.GetMapAsync(principal, default);
         Assert.NotNull(exact);
         Assert.False(exact.IsPartial);
         Assert.Equal(2000, exact.Edges.Count);
         db.Add(new DependencyEdge
-            { SourceNodeId = pairs[^1].Source, TargetNodeId = pairs[^1].Target, CreatedByUserId = user.Id });
+            { SourceNodeId = pairs[^1].Source, TargetNodeId = pairs[^1].Target, CreatedByUserId = user.Id, ApprovalStatus = DependencyApprovalStatus.Approved });
         await db.SaveChangesAsync();
         var complete = await graph.GetMapAsync(principal, default);
         Assert.NotNull(complete);
@@ -335,6 +336,7 @@ public sealed class InventoryAuthorizationTests
             .Select(node => new DependencyEdge
             {
                 SourceNodeId = readable.Id, TargetNodeId = node.Id, CreatedByUserId = user.Id,
+                ApprovalStatus = DependencyApprovalStatus.Approved,
                 RequestDirection = DependencyRequestDirection.SourceToTarget,
                 Notes = "Private notes", NetworkProtocol = "HTTPS", NetworkPort = 443
             }).ToArray();
@@ -345,8 +347,15 @@ public sealed class InventoryAuthorizationTests
         db.AddRange(references.Select(node =>
             new NodeGroupPermission { NodeId = node.Id, GroupId = group.Id, AccessLevel = NodeAccessLevel.Reference }));
         db.AddRange(
-            new DependencyEdge { SourceNodeId = readable.Id, TargetNodeId = hidden.Id, CreatedByUserId = user.Id },
-            new DependencyEdge { SourceNodeId = references[0].Id, TargetNodeId = references[1].Id, CreatedByUserId = user.Id });
+            new DependencyEdge { SourceNodeId = readable.Id, TargetNodeId = hidden.Id, CreatedByUserId = user.Id, ApprovalStatus = DependencyApprovalStatus.Approved },
+            new DependencyEdge { SourceNodeId = references[0].Id, TargetNodeId = references[1].Id, CreatedByUserId = user.Id, ApprovalStatus = DependencyApprovalStatus.Approved });
+        var proposed = new DependencyEdge { SourceNodeId = references[^1].Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id };
+        var flagged = new DependencyEdge
+        {
+            SourceNodeId = references[^2].Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id,
+            ApprovalStatus = DependencyApprovalStatus.FlaggedForReview
+        };
+        db.AddRange(proposed, flagged);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         var graph = Graph(db);
@@ -405,6 +414,12 @@ public sealed class InventoryAuthorizationTests
             return result;
         }
         var allEdges = await ReadEdgesAsync();
+        Assert.DoesNotContain(allEdges, edge => edge.Id == proposed.Id || edge.Id == flagged.Id);
+        Assert.DoesNotContain((await graph.GetMapAsync(principal, default))!.Edges,
+            edge => edge.Id == proposed.Id || edge.Id == flagged.Id);
+        var pendingForReview = (await graph.ListForNodeAsync(principal, readable.Id, default))!;
+        Assert.Contains(pendingForReview, edge => edge.Id == proposed.Id);
+        Assert.Contains(pendingForReview, edge => edge.Id == flagged.Id);
         var ownIds = visibleEdges.Select(edge => edge.Id).ToHashSet();
         var ownEdges = allEdges.Where(edge => ownIds.Contains(edge.Id)).ToArray();
         Assert.Equal(visibleEdges.Length, ownEdges.Length);
@@ -1058,6 +1073,7 @@ public sealed class InventoryAuthorizationTests
         await db.SaveChangesAsync();
         var created = await graph.CreateAsync(partner, hosted.Id, request, default);
         Assert.Equal(InventoryResultCode.Success, created.Code);
+        Assert.Equal(InventoryResultCode.Success, (await graph.SetApprovalAsync(admin, hosted.Id, created.Id!.Value, 1, default)).Code);
         permission.AccessLevel = NodeAccessLevel.Reference;
         await db.SaveChangesAsync();
         Assert.Null(Assert.Single((await graph.ListForNodeAsync(partner, hosted.Id, default))!).RelationshipType);

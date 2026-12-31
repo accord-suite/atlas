@@ -369,15 +369,17 @@
                     <div class="notice">This component is retired. Review and address any remaining dependencies.</div>
                 }
                 @if (_dependencies.Any(dependency =>
-                    (dependency.ConsumerNodeId == detail.Id && dependency.ProviderRetired == true) ||
-                    (dependency.ProviderNodeId == detail.Id && dependency.ConsumerRetired == true)))
+                    dependency.ApprovalStatus == 1 &&
+                    ((dependency.ConsumerNodeId == detail.Id && dependency.ProviderRetired == true) ||
+                    (dependency.ProviderNodeId == detail.Id && dependency.ConsumerRetired == true))))
                 {
                     <div class="notice">
                         <strong>Retired components require attention.</strong> Review and address these dependencies:
                         <ul>
                             @foreach (var dependency in _dependencies.Where(dependency =>
-                                (dependency.ConsumerNodeId == detail.Id && dependency.ProviderRetired == true) ||
-                                (dependency.ProviderNodeId == detail.Id && dependency.ConsumerRetired == true)))
+                                dependency.ApprovalStatus == 1 &&
+                                ((dependency.ConsumerNodeId == detail.Id && dependency.ProviderRetired == true) ||
+                                (dependency.ProviderNodeId == detail.Id && dependency.ConsumerRetired == true))))
                             {
                                 <li>
                                     @if (dependency.ConsumerNodeId == detail.Id)
@@ -406,7 +408,12 @@
                     @if (!string.IsNullOrWhiteSpace(detail.CodeRepoUrl)) { <dt>Code repository</dt><dd>@if (SafeExternalUrl(detail.CodeRepoUrl) is string repoUrl) { <a href="@repoUrl">@repoUrl</a> } else { @detail.CodeRepoUrl }</dd> }
                 </dl>
                 @if (detail.Owners.Count > 0) { <h3>Owners</h3><ul>@foreach (var owner in detail.Owners) { <li>@owner.Name (@(owner.OwnerType == 1 ? "Technical" : "Business")) @owner.Email</li> }</ul> }
+                <InventoryStatusHistory Node="detail" />
                 <InventoryDependencyGraph @key="detail.Id" Node="detail" Dependencies="_dependencies" />
+                <div class="map-controls">
+                    <button type="button" class="secondary" @onclick='() => Navigation.NavigateTo($"/inventory/{detail.Id}/dependency-map/upstream")'>Show all upstream components</button>
+                    <button type="button" class="secondary" @onclick='() => Navigation.NavigateTo($"/inventory/{detail.Id}/dependency-map/downstream")'>Show all downstream components</button>
+                </div>
                 <nav class="section-navigation" aria-label="Inventory record sections">
                     <a href="#inventory-dependencies">Dependencies</a>
                     @if (CanWrite(detail)) { <a href="#inventory-edit">Overview and ownership</a><a href="#inventory-history">Status and history</a> }
@@ -420,10 +427,17 @@
                     Once approved, status can propagate from the upstream provider to the downstream consumer.</p>
                 @foreach (var upstream in new[] { true, false })
                 {
+                    @foreach (var pending in new[] { false, true })
+                    {
                     var matchingDependencies = _dependencies.Where(dependency =>
-                        upstream ? dependency.ConsumerNodeId == detail.Id : dependency.ProviderNodeId == detail.Id).ToArray();
-                    <section aria-label="@(upstream ? "Upstream providers" : "Downstream consumers")">
-                    <h4>@(upstream ? "Upstream providers" : "Downstream consumers")</h4>
+                        (upstream ? dependency.ConsumerNodeId == detail.Id : dependency.ProviderNodeId == detail.Id) &&
+                        (dependency.ApprovalStatus != 1) == pending).ToArray();
+                    if (pending && matchingDependencies.Length == 0) continue;
+                    var heading = pending
+                        ? (upstream ? "Pending upstream dependencies" : "Pending downstream dependencies")
+                        : (upstream ? "Upstream providers" : "Downstream consumers");
+                    <section aria-label="@heading">
+                    <h4>@heading</h4>
                     @if (matchingDependencies.Length == 0) { <p>No visible @(upstream ? "upstream providers" : "downstream consumers").</p> }
                     else
                     {
@@ -432,8 +446,7 @@
                         {
                             <li>
                                 <a href="@($"/inventory/{(upstream ? dependency.ProviderNodeId : dependency.ConsumerNodeId)}")">@(upstream ? dependency.ProviderName : dependency.ConsumerName)</a>
-                                (@(dependency.RelationshipType is null ? "Relationship type unavailable" : dependency.RelationshipType == 2 ? "Hosting" : dependency.Severity == 1 ? "Hard dependency" : "Soft dependency"),
-                                @ApprovalLabel(dependency.ApprovalStatus))
+                                (@(dependency.RelationshipType is null ? "Relationship type unavailable" : dependency.RelationshipType == 2 ? "Hosting" : dependency.Severity == 1 ? "Hard dependency" : "Soft dependency")@if (pending) { <text>, @ApprovalLabel(dependency.ApprovalStatus)</text> })
                                 @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
                                 { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
                                 @if (CanWrite(detail) && dependency.ConsumerNodeId == detail.Id)
@@ -486,7 +499,7 @@
                         }
                     </ul>
                     }
-                    @if (upstream && CanWrite(detail))
+                    @if (!pending && upstream && CanWrite(detail))
                     {
                         @if (!_addingUpstream)
                         { <button type="button" class="secondary" @onclick="() => _addingUpstream = true">Add upstream dependency</button> }
@@ -509,7 +522,7 @@
                             </form>
                         }
                     }
-                    @if (!upstream)
+                    @if (!pending && !upstream)
                     {
                         @if (!_addingDownstream)
                         { <button type="button" class="secondary" @onclick="() => _addingDownstream = true">Add downstream dependency</button> }
@@ -534,6 +547,7 @@
                         }
                     }
                     </section>
+                    }
                 }
                 </details>
                 @if (CanWrite(detail))

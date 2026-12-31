@@ -93,7 +93,8 @@ public class InventoryGraphService(
                 status.EffectiveTo == null && ids.Contains(status.NodeId))
             .ToDictionaryAsync(status => status.NodeId, status => status.Status, cancellationToken);
         var edges = await db.DependencyEdges.AsNoTracking()
-            .Where(edge => edge.EndedAt == null && ids.Contains(edge.SourceNodeId) && ids.Contains(edge.TargetNodeId) &&
+            .Where(edge => edge.EndedAt == null && edge.ApprovalStatus == DependencyApprovalStatus.Approved &&
+                ids.Contains(edge.SourceNodeId) && ids.Contains(edge.TargetNodeId) &&
                 (readableIds.Contains(edge.SourceNodeId) || readableIds.Contains(edge.TargetNodeId)))
             .OrderBy(edge => edge.CreatedAt).ThenBy(edge => edge.Id)
             .ToListAsync(cancellationToken);
@@ -240,7 +241,8 @@ public class InventoryGraphService(
             var query = from edge in db.DependencyEdges.AsNoTracking()
                         join provider in visible on edge.SourceNodeId equals provider.Id
                         join consumer in visible on edge.TargetNodeId equals consumer.Id
-                        where edge.EndedAt == null && (provider.CanRead || consumer.CanRead)
+                        where edge.EndedAt == null && edge.ApprovalStatus == DependencyApprovalStatus.Approved &&
+                            (provider.CanRead || consumer.CanRead)
                         select new { Edge = edge, Provider = provider, Consumer = consumer };
             if (after is Guid cursor) query = query.Where(item => item.Edge.Id.CompareTo(cursor) > 0);
             var rows = await query.OrderBy(item => item.Edge.Id).Take(MapPageEdgeLimit + 1).ToListAsync(cancellationToken);

@@ -6,7 +6,7 @@
 
 <section aria-labelledby="inventory-graph-heading">
     <h3 id="inventory-graph-heading">Direct dependency graph</h3>
-    <p>Arrows point from upstream providers to downstream consumers. Approved hosting relationships appear as boundaries; additional hosts remain links. Select a node to open its inventory record.</p>
+    <p>Arrows point from upstream providers to downstream consumers. Hosting relationships appear as boundaries; additional hosts remain links. Solid arrows indicate hard dependencies, dashed arrows indicate soft dependencies, and dotted arrows indicate unavailable details. Select a node to open its inventory record.</p>
     <p>Non-boundary node shapes: technology rectangle; application rounded rectangle; automated process hexagon; manual process diamond; business service ellipse; business capability octagon.</p>
     @if (_error is not null) { <p class="error" role="alert">@_error The dependency lists remain available.</p> }
     <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
@@ -47,17 +47,18 @@
             }
             var revision = _revision;
             var nodes = new Dictionary<Guid, (string Name, string Kind)> { [Node.Id] = (Node.Name, Node.NodeKind) };
-            foreach (var edge in Dependencies)
+            var approved = Dependencies.Where(edge => edge.ApprovalStatus == 1).ToArray();
+            foreach (var edge in approved)
             {
                 nodes[edge.ProviderNodeId] = (edge.ProviderName, edge.ProviderKind);
                 nodes[edge.ConsumerNodeId] = (edge.ConsumerName, edge.ConsumerKind);
             }
             var visualNodes = nodes.Select(node => new VisualNode(node.Key.ToString(), node.Value.Name, node.Value.Kind)).ToArray();
-            var visualEdges = Dependencies.Select(edge => new VisualEdge(
+            var visualEdges = approved.Select(edge => new VisualEdge(
                 edge.Id.ToString(), edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString(),
-                $"{(edge.RelationshipType is null ? "Relationship" : edge.RelationshipType == 2 ? "Hosting" : edge.Severity == 1 ? "Hard" : "Soft")}; {ApprovalLabel(edge.ApprovalStatus)}",
-                edge.ApprovalStatus != 1 || edge.RelationshipType is null || (edge.RelationshipType != 2 && edge.Severity == 2) ? "dashed" : "solid",
-                "none", "triangle", edge.RelationshipType == 2 && edge.ApprovalStatus == 1 && edge.RequestDirection is not null,
+                edge.RelationshipType is null ? "Relationship" : edge.RelationshipType == 2 ? "Hosting" : "Dependency",
+                edge.RelationshipType is null ? "dotted" : edge.Severity == 2 ? "dashed" : "solid",
+                "none", "triangle", edge.RelationshipType == 2 && edge.RequestDirection is not null,
                 edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString())).ToArray();
             await _graph.InvokeVoidAsync("update", visualNodes, visualEdges);
             await _graph.InvokeVoidAsync("select", Node.Id.ToString());
@@ -80,15 +81,10 @@
     public Task SelectNodeFromGraph(string id)
     {
         if (Guid.TryParse(id, out var nodeId) && nodeId != Node.Id &&
-            Dependencies.Any(edge => edge.ProviderNodeId == nodeId || edge.ConsumerNodeId == nodeId))
+            Dependencies.Any(edge => edge.ApprovalStatus == 1 && (edge.ProviderNodeId == nodeId || edge.ConsumerNodeId == nodeId)))
             Navigation.NavigateTo($"/inventory/{nodeId}");
         return Task.CompletedTask;
     }
-
-    private static string ApprovalLabel(short approval) => approval switch
-    {
-        0 => "Proposed", 1 => "Approved", 2 => "Flagged for review", _ => "Unknown"
-    };
 
     public async ValueTask DisposeAsync()
     {

@@ -12,8 +12,12 @@ public partial class DependencyMap
 {
     [Inject] private InventoryApiService Api { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+    [Parameter] public Guid? RootId { get; set; }
+    [Parameter] public string? Direction { get; set; }
 
     private DependencyMapResponse? _map;
+    private HashSet<Guid>? _scopedIds;
     private string _search = "", _kind = "", _status = "", _lens = "dependency", _scope = "overview";
     private readonly List<Guid?> _pageCursors = [null];
     private Guid? _nextCursor;
@@ -23,6 +27,8 @@ public partial class DependencyMap
     private bool _loading, _hidden, _disposed, _graphDirty, _graphUpdating;
     private bool _focusSelection;
     private long _graphRevision;
+    private long _requestVersion;
+    private string? _routeKey;
     private ElementReference _canvas;
     private ElementReference _selectedHeading;
     private IJSObjectReference? _browserModule, _visibilitySubscription, _graphModule, _graph;
@@ -31,7 +37,9 @@ public partial class DependencyMap
     private Task? _polling, _visibilityInitialization;
     private TaskCompletionSource? _graphCompletion;
 
+    private bool IsScoped => RootId is not null;
     private List<NodeReferenceResponse> VisibleNodes => _map?.Nodes.Where(node =>
+        (_scopedIds is null || _scopedIds.Contains(node.Id)) &&
         (_kind.Length == 0 || node.NodeKind == _kind) &&
         (_status.Length == 0 || AccordStatus.LabelForStatus(node.EffectiveStatus) == _status) &&
         node.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).ToList() ?? [];
@@ -41,12 +49,32 @@ public partial class DependencyMap
         get
         {
             var ids = VisibleNodes.Select(node => node.Id).ToHashSet();
-            return _map?.Edges.Where(edge => ids.Contains(edge.ProviderNodeId) && ids.Contains(edge.ConsumerNodeId))
+            return _map?.Edges.Where(edge => edge.ApprovalStatus == 1 &&
+                    ids.Contains(edge.ProviderNodeId) && ids.Contains(edge.ConsumerNodeId))
                 .ToList() ?? [];
         }
     }
 
-    protected override Task OnInitializedAsync() => RefreshAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{RootId}/{Direction}";
+        if (_routeKey == key) return;
+        _routeKey = key;
+        _scope = "overview";
+        _pageCursors.Clear();
+        _pageCursors.Add(null);
+        _scopedIds = null;
+        ResetPage();
+        ResetFilters();
+        if (IsScoped && Direction is not ("upstream" or "downstream"))
+        {
+            _requestVersion++;
+            _loading = false;
+            _error = "Choose an upstream or downstream dependency map.";
+            return;
+        }
+        await RefreshCoreAsync(true);
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -126,16 +154,26 @@ public partial class DependencyMap
         }
     }
 
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => RefreshCoreAsync(false);
+
+    private async Task RefreshCoreAsync(bool routeChange)
     {
-        if (_loading || _disposed) return;
+        if ((_loading && !routeChange) || _disposed) return;
+        var version = ++_requestVersion;
+        var rootId = RootId;
+        var direction = Direction;
+        if (rootId is not null && direction is not ("upstream" or "downstream"))
+        {
+            _error = "Choose an upstream or downstream dependency map.";
+            return;
+        }
         _loading = true;
         _error = null;
         try
         {
             InventoryApiResponse<DependencyMapResponse> response;
             Guid? nextCursor = null;
-            if (_scope == "overview")
+            if (rootId is not null || _scope == "overview")
                 response = await Api.GetDependencyMapAsync();
             else
             {
@@ -144,7 +182,7 @@ public partial class DependencyMap
                 response = new(page.StatusCode, page.Value is null ? null :
                     new DependencyMapResponse(page.Value.Nodes, page.Value.Edges, false), page.Detail);
             }
-            if (_disposed) return;
+            if (_disposed || version != _requestVersion) return;
             if (!response.IsSuccess || response.Value is null)
             {
                 _error = response.Detail ?? $"Unable to load the dependency map (HTTP {(int)response.StatusCode}).";
@@ -159,15 +197,38 @@ public partial class DependencyMap
             else
             {
                 _map = response.Value;
+                if (rootId is Guid root)
+                {
+                    if (!_map.Nodes.Any(node => node.Id == root))
+                    {
+                        _map = null;
+                        _scopedIds = null;
+                        _selectedId = null;
+                        _lastUpdated = null;
+                        _error = "This component is unavailable or you do not have permission to view its dependency map.";
+                        return;
+                    }
+                    var edges = _map.Edges.Where(edge => edge.ApprovalStatus == 1);
+                    var adjacent = direction == "upstream"
+                        ? edges.ToLookup(edge => edge.ConsumerNodeId, edge => edge.ProviderNodeId)
+                        : edges.ToLookup(edge => edge.ProviderNodeId, edge => edge.ConsumerNodeId);
+                    _scopedIds = [root];
+                    var queue = new Queue<Guid>();
+                    queue.Enqueue(root);
+                    while (queue.TryDequeue(out var current))
+                        foreach (var next in adjacent[current])
+                            if (_scopedIds.Add(next)) queue.Enqueue(next);
+                }
+                else _scopedIds = null;
                 _nextCursor = nextCursor;
                 _lastUpdated = DateTimeOffset.UtcNow;
                 _graphError = null;
                 FiltersChanged();
             }
         }
-        catch (HttpRequestException) { _error = "Unable to connect to the Accord API."; }
-        catch (JsonException) { _error = "The Accord API returned an unexpected response."; }
-        finally { _loading = false; }
+        catch (HttpRequestException) { if (version == _requestVersion) _error = "Unable to connect to the Accord API."; }
+        catch (JsonException) { if (version == _requestVersion) _error = "The Accord API returned an unexpected response."; }
+        finally { if (version == _requestVersion) _loading = false; }
     }
 
     private async Task ScopeChangedAsync()
@@ -256,6 +317,11 @@ public partial class DependencyMap
 
     private Task SelectNodeFromTableAsync(Guid id)
     {
+        if (IsScoped)
+        {
+            if (VisibleNodes.Any(node => node.Id == id)) Navigation.NavigateTo($"/inventory/{id}");
+            return Task.CompletedTask;
+        }
         _focusSelection = true;
         return SelectNodeAsync(id);
     }
@@ -265,6 +331,11 @@ public partial class DependencyMap
     {
         if (Guid.TryParse(id, out var nodeId))
         {
+            if (IsScoped)
+            {
+                if (VisibleNodes.Any(node => node.Id == nodeId)) Navigation.NavigateTo($"/inventory/{nodeId}");
+                return;
+            }
             await SelectNodeAsync(nodeId);
             if (!_disposed) await InvokeAsync(StateHasChanged);
         }
@@ -289,14 +360,6 @@ public partial class DependencyMap
         edge.RelationshipType is null ? "Not available at your access level" :
         edge.RelationshipType == 2 ? "Hosting" : $"Depends on; {(edge.Severity == 1 ? "Hard" : "Soft")}";
 
-    private static string ApprovalText(short approval) => approval switch
-    {
-        0 => "Proposed",
-        1 => "Approved",
-        2 => "Flagged for review",
-        _ => "Unknown"
-    };
-
     private static string NetworkField(DependencyResponse edge, string? value) =>
         edge.RequestDirection is null ? "Not available at your access level" : value ?? "Not recorded";
 
@@ -314,12 +377,11 @@ public partial class DependencyMap
         var targetArrow = _lens == "network" && edge.RequestDirection is not (1 or 2 or 3) ? "none" : "triangle";
         var label = _lens == "network"
             ? $"{NetworkField(edge, edge.NetworkProtocol)}; {PortText(edge)}"
-            : $"{RelationshipText(edge)}; {ApprovalText(edge.ApprovalStatus)}";
+            : edge.RelationshipType is null ? "Relationship" : edge.RelationshipType == 2 ? "Hosting" : "Dependency";
         return new(edge.Id.ToString(), source.ToString(), target.ToString(), label,
-            edge.ApprovalStatus != 1 || (_lens == "dependency" && (edge.RelationshipType is null ||
-                edge.RelationshipType != 2 && edge.Severity == 2))
-                ? "dashed" : "solid", sourceArrow, targetArrow,
-            edge.RelationshipType == 2 && edge.ApprovalStatus == 1 && edge.RequestDirection is not null,
+            _lens != "dependency" ? "solid" : edge.RelationshipType is null ? "dotted" :
+                edge.Severity == 2 ? "dashed" : "solid", sourceArrow, targetArrow,
+            edge.RelationshipType == 2 && edge.RequestDirection is not null,
             edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString());
     }
 

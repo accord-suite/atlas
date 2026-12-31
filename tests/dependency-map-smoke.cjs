@@ -75,7 +75,7 @@ async function main() {
             id: "20000000-0000-0000-0000-000000000003",
             providerNodeId: nodes[0].id, providerName: nodes[0].name, providerKind: nodes[0].nodeKind,
             consumerNodeId: nodes[2].id, consumerName: nodes[2].name, consumerKind: nodes[2].nodeKind,
-            severity: 1, approvalStatus: 1, relationshipType: 1, requestDirection: null,
+            severity: 1, approvalStatus: 1, relationshipType: null, requestDirection: null,
             notes: null, networkProtocol: null, networkPort: null, rowVersion: 1
         }];
         await page.route("**/api/v1/nodes/dependency-map", route => route.fulfill({
@@ -84,14 +84,15 @@ async function main() {
         await page.goto("http://127.0.0.1:5187/dependencies");
         await page.getByRole("heading", { name: "Dependency map", exact: true }).waitFor();
         await page.getByText("This is not a complete view of your authorized inventory.", { exact: false }).waitFor();
-        await page.getByRole("status").filter({ hasText: "3 visible nodes and 3 visible relationships" }).waitFor();
+        await page.getByRole("status").filter({ hasText: "3 visible nodes and 2 visible relationships" }).waitFor();
         await page.locator(".dependency-map-canvas canvas").first().waitFor();
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
         await page.evaluate(() => { window.testMapGraph = document.querySelector(".dependency-map-canvas")._cyreg.cy; });
         await page.waitForFunction(ids =>
             window.testMapGraph.getElementById(ids[0]).data("lineStyle") === "dashed" &&
-            window.testMapGraph.getElementById(ids[1]).data("lineStyle") === "dashed" &&
-            window.testMapGraph.getElementById(ids[2]).data("lineStyle") === "solid", edges.map(edge => edge.id));
+            window.testMapGraph.getElementById(ids[1]).empty() &&
+            window.testMapGraph.getElementById(ids[2]).data("lineStyle") === "dotted" &&
+            window.testMapGraph.getElementById(ids[0]).data("label") === "Dependency", edges.map(edge => edge.id));
         await page.getByRole("button", { name: "Fit map" }).click();
         await page.getByRole("button", { name: "Zoom in" }).click();
         await page.getByRole("button", { name: "Zoom out" }).click();
@@ -105,7 +106,8 @@ async function main() {
         await page.waitForFunction(() => document.activeElement?.textContent === "Selected node: Readable consumer", null, { timeout: 5000 });
         await edgeTable.getByText("Readable provider → Readable consumer", { exact: true }).waitFor();
         await edgeTable.getByText("Depends on; Soft", { exact: true }).waitFor();
-        await edgeTable.getByText("Proposed", { exact: true }).waitFor();
+        assert.equal(await edgeTable.getByText("Proposed", { exact: true }).count(), 0);
+        assert.equal(await edgeTable.getByRole("columnheader", { name: "Approval" }).count(), 0);
         await page.evaluate(() => {
             Object.defineProperty(document, "hidden", { configurable: true, value: true });
             document.dispatchEvent(new Event("visibilitychange"));

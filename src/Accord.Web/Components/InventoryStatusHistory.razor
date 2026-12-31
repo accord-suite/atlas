@@ -1,0 +1,58 @@
+@using Accord.Shared.Inventory
+@using System.Net
+@using System.Text.Json
+@inject Accord.Web.Core.Services.InventoryApiService Api
+
+<section aria-labelledby="inventory-outage-history-heading">
+    <h3 id="inventory-outage-history-heading">Component status timeline</h3>
+    <p>Recorded incidents include propagated upstream impact. Days are UTC; green means no visible outage was recorded, not verified uptime.</p>
+    <button type="button" class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh timeline</button>
+    @if (_error is not null) { <p class="error" role="alert">@_error</p> }
+    @if (_loading && _outages is null) { <p role="status">Loading outage history...</p> }
+    @if (_outages is not null)
+    {
+        <ComponentOutageTimeline Node="Reference" Outages="_outages" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public NodeDetailsResponse Node { get; set; } = default!;
+    private List<OutageResponse>? _outages;
+    private string? _error;
+    private bool _loading;
+    private long _version;
+    private Guid? _loadedId;
+    private NodeReferenceResponse Reference => new(Node.Id, Node.Name, Node.NodeKind, Node.EffectiveStatus);
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_loadedId == Node.Id) return Task.CompletedTask;
+        _loadedId = Node.Id;
+        return RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        var version = ++_version;
+        _outages = null;
+        _error = null;
+        _loading = true;
+        try
+        {
+            var response = await Api.GetOutagesAsync();
+            if (version != _version) return;
+            if (!response.IsSuccess || response.Value is null)
+            {
+                _error = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                    ? "You no longer have permission to view outage history."
+                    : $"Unable to load outage history (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+            _outages = response.Value;
+        }
+        catch (HttpRequestException) { if (version == _version) _error = "Unable to connect to the inventory server."; }
+        catch (JsonException) { if (version == _version) _error = "The inventory server returned an unexpected response."; }
+        catch (InvalidDataException) { if (version == _version) _error = "The inventory server returned an empty response."; }
+        finally { if (version == _version) _loading = false; }
+    }
+}
