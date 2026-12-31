@@ -1,0 +1,21 @@
+@using Accord.Shared.Inventory
+
+<div class="environment-summary" role="group" aria-label="Environment health">
+    @foreach (var key in new[] { "", "Outage", "Degraded", "Healthy", "Unknown" })
+    {
+        var count = key == "" ? Nodes.Count : Nodes.Count(n => Health(n.EffectiveStatus) == key);
+        if (key == "Unknown" && count == 0 && Selected != key) continue;
+        <button class="secondary" data-health="@key" aria-pressed="@((Selected == key).ToString().ToLowerInvariant())"
+                @onclick="() => SelectedChanged.InvokeAsync(key)">
+            @(key == "" ? "All components" : AccordStatus.LabelForStatus(key)) <strong>@count</strong>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<NodeReferenceResponse> Nodes { get; set; } = [];
+    [Parameter, EditorRequired] public string Selected { get; set; } = "";
+    [Parameter] public EventCallback<string> SelectedChanged { get; set; }
+
+    public static string Health(string? status) => status is "Healthy" or "Outage" or "Degraded" ? status : "Unknown";
+}

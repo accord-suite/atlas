@@ -118,7 +118,7 @@ public partial class Inventory
                  (node.OrgUnitName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                  (node.Owners?.Any(owner => owner.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? false)) &&
                 (_kindFilter == "" || node.NodeKind == _kindFilter) &&
-                (_statusFilter == "" || node.EffectiveStatus == _statusFilter ||
+                (_statusFilter == "" || HealthSummary.Health(node.EffectiveStatus) == _statusFilter ||
                     _statusFilter == "affected" && node.EffectiveStatus is "Outage" or "Degraded") &&
                 (_environmentFilter == "" || node.Environment == _environmentFilter) &&
                 (_lifecycleFilter == "" || node.LifecycleOptionId?.ToString() == _lifecycleFilter));

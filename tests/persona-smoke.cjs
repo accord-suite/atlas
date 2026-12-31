@@ -6,6 +6,7 @@ const provider = "40000000-0000-0000-0000-000000000002";
 const consumer = "40000000-0000-0000-0000-000000000003";
 const incidentTitle = "Registration interruption";
 const latest = "Checking recovery";
+const inventoryOnly = process.env.ACCORD_INVENTORY_MAP_ONLY === "1";
 
 async function seed(api) {
     async function post(path, data, status = 201) {
@@ -21,9 +22,27 @@ async function seed(api) {
     });
     for (const message of ["Investigating interruption", latest])
         await post(`outages/${incident.id}/updates`, { message }, 200);
+    if (inventoryOnly) return;
     await post("governance/campaigns", {
         title: "Campus review", dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10)
     });
+}
+
+async function inventoryJourney(page, role) {
+    const grid = page.getByRole("region", { name: "Inventory results" });
+    await page.locator('#app-navigation a[href="/inventory"]').click();
+    await grid.waitFor();
+    const search = page.locator("#inventory-search");
+    const rows = grid.locator("tbody tr");
+    await search.fill("public");
+    await page.getByRole("button", { name: "Outage 2" }).click();
+    assert.equal(await page.locator("#inventory-status").inputValue(), "Outage");
+    assert.equal(await rows.count(), 1);
+    await search.clear();
+    assert.equal(await rows.count(), 2);
+    await grid.getByRole("link", { name: "Map for Demo public application" }).press("Enter");
+    await page.waitForURL(`**/dependencies?focus=${consumer}`);
+    assert.equal(await page.locator(".environment-focus h2").innerText(), "Demo public application");
 }
 
 async function exercise(browser, role) {
@@ -40,6 +59,12 @@ async function exercise(browser, role) {
         await page.getByRole("button", { name: "Sign in as persona" }).click();
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         if (role === "admin") await seed(context.request);
+        if (inventoryOnly) {
+            await inventoryJourney(page, role);
+            assert.deepEqual(errors, []);
+            console.log(`${role}: inventory and maps passed`);
+            return;
+        }
         assert.equal(await page.locator('#app-navigation a[href="/governance"]').count(), manager ? 1 : 0);
         await go("/operations");
         await page.getByRole("link", { name: "Owned services", exact: true }).click();

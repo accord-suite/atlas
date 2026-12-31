@@ -113,3 +113,17 @@ the public service with a contact and retained the internal service without one.
   increase and reset. Desk used a pointer; the other four used Enter. The
   integrated browser suite also passed hover, list and automated accessibility
   checks. These checks do not replace human assistive-technology testing.
+
+## Inventory and map review
+
+- [x] **Spot disruption before paging.** Desk and Incident Admin need a count
+  across pages; Admin and Analyst need to keep other filters; Partner must
+  see only authorized totals. Reuse the explorer's health shortcuts.
+- [x] **Go straight to the map.** Desk and Incident Admin need to trace an
+  impacted service, Partner needs the right neighborhood, and both inventory
+  managers need to check connections without opening an editor. Use a compact
+  link beside status, not another wide action column.
+
+All five sessions initially had zero health shortcuts and zero map links in
+results. Retest: Outage showed two, kept the search narrowed to one, and
+keyboard activation opened the exact downstream neighborhood.

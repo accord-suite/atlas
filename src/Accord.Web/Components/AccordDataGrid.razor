@@ -20,6 +20,7 @@
                         { <a href="@($"/inventory/{node.Id}/status")" aria-label="@($"{AccordStatus.LabelForStatus(node.EffectiveStatus)} status for {node.Name}")"><AccordStatus Status="@node.EffectiveStatus" /></a> }
                         else
                         { <AccordStatus Status="@node.EffectiveStatus" /> }
+                        <a href="@($"/dependencies?focus={node.Id}")" aria-label="@($"Map for {node.Name}")">Map</a>
                     </td>
                     <td>@(node.OrgUnitName ?? "Not available")</td>
                     <td>@LabelForEnvironment(node.Environment)</td>
