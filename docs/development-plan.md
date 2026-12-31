@@ -740,6 +740,9 @@ missing owner email. The following checks use that same workflow unless noted.
    return and reset passed, along with the focused outage redesign suite.
 4. All roles verified visible direct and propagated impact counts and search.
    The focused outage suite also passed after the impact changes.
+5. Inventory status sorting now uses the shared worst-first ranking. All
+   roles verified affected-only results and history links. The isolated
+   inventory redesign suite passed.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
