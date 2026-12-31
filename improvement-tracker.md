@@ -43,7 +43,7 @@ record, direct diagram, directional traces and dependency explorer.
 - [x] 04 `61ec5de` Direct diagram keyboard zoom and fit passed.
 - [x] 05 `c9eb535` Record dependency search and retained zoom passed.
 - [x] 06 `1759668` Local search, affected-only and focus checks passed.
-- [ ] 07 Prioritizing high-impact providers
+- [x] 07 `655e03c` Health, consumer count and name order passed.
 - [ ] 08 Switching between the neighborhood and full map
 - [ ] 09 Orienting directional traces
 - [ ] 10 Keeping connections visible while filtering
