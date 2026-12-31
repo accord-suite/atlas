@@ -736,6 +736,8 @@ missing owner email. The following checks use that same workflow unless noted.
    details, update permissions and the owned-services shortcut.
 2. Record navigation stayed on the component for all five roles. Both
    inventory managers reopened a collapsed editor. Browser helper syntax passed.
+3. All roles found outages by direct and propagated components. Type, status,
+   return and reset passed, along with the focused outage redesign suite.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
