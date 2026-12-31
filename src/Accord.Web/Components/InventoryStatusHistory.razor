@@ -5,23 +5,27 @@
 @inject NavigationManager Navigation
 
 <section aria-labelledby="inventory-outage-history-heading">
-    <h3 id="inventory-outage-history-heading">Component status timeline</h3>
-    <p>Recorded incidents include propagated upstream impact. Days are UTC; green means no visible outage was recorded, not verified uptime.</p>
-    <button type="button" class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh timeline</button>
+    <div class="workspace-bar">
+        <h2 id="inventory-outage-history-heading">Component status timeline</h2>
+        <button type="button" class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh timeline</button>
+    </div>
     @if (_error is not null) { <p class="error" role="alert">@_error</p> }
     @if (_loading && _outages is null) { <p role="status">Loading outage history...</p> }
     @if (_outages is not null)
     {
         <p><strong>@RecordedUptime.Percentage(Node.Id, _outages, DateTimeOffset.UtcNow, 90, _manualIntervals).ToString("F2")%</strong> recorded uptime over 90 days
             &nbsp; <strong>@RecordedUptime.Percentage(Node.Id, _outages, DateTimeOffset.UtcNow, 365, _manualIntervals).ToString("F2")%</strong> over 365 days</p>
-        <p>Based on visible unplanned incidents and legacy non-healthy manual status periods, including degraded impact. Planned maintenance is excluded. Upstream manual history follows currently approved dependencies. The timeline below shows incidents only.</p>
+        <small>UTC · Includes upstream incidents and legacy status history. Planned maintenance is excluded.</small>
         <ComponentOutageTimeline Node="Reference" Outages="_outages" />
     }
 </section>
 
 <section id="inventory-outages" aria-labelledby="inventory-outages-heading">
-    <h3 id="inventory-outages-heading">Outages</h3>
-    <button type="button" @onclick='() => Navigation.NavigateTo($"/outages?nodeId={Node.Id}")'>Add outage</button>
+    <div class="workspace-bar">
+        <h2 id="inventory-outages-heading">Outages</h2>
+        @if (Session?.Role is "SystemAdmin" or "IncidentAdmin")
+        { <button type="button" @onclick='() => Navigation.NavigateTo($"/outages?nodeId={Node.Id}")'>Add outage</button> }
+    </div>
     @if (_loading && _outages is null) { <p role="status">Loading outages...</p> }
     else if (_error is not null) { <p>Outages could not be loaded. See the error above.</p> }
     else if (_outages is not null)
@@ -31,11 +35,10 @@
         @if (affecting.Length == 0) { <p>No visible outages or maintenance affect this component.</p> }
         else
         {
-            <p>Includes visible current, scheduled, and past outages affecting this component.</p>
-            <ul>
+            <ul class="component-status-list">
                 @foreach (var outage in affecting)
                 {
-                    <li><a href="@($"/outages?outageId={outage.Id}")">@outage.Title</a> — @outage.Type, @outage.Status,
+                    <li><a href="@($"/outages?outageId={outage.Id}")">@outage.Title</a><span>@outage.Type, @outage.Status</span>
                         <time datetime="@outage.StartsAt.ToString("O")">@outage.StartsAt.ToLocalTime().ToString("g")</time></li>
                 }
             </ul>
@@ -44,6 +47,7 @@
 </section>
 
 @code {
+    [CascadingParameter] private Accord.Shared.DemoSession? Session { get; set; }
     [Parameter, EditorRequired] public NodeDetailsResponse Node { get; set; } = default!;
     private List<OutageResponse>? _outages;
     private IReadOnlyList<RecordedStatusInterval> _manualIntervals = [];

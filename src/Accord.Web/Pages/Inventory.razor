@@ -6,7 +6,8 @@
 
 <PageTitle>@(IsAdministration ? "Inventory administration" : IsCreate ? "Add inventory item" : "Inventory") - Accord</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@(_dirtySections.Count > 0)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
-    <h1>@(IsAdministration ? "Inventory administration" : IsCreate ? "Add inventory item" : "Inventory")</h1>
+    @if (!IsList && _node is null)
+    { <h1>@(IsAdministration ? "Inventory administration" : IsCreate ? "Add inventory item" : "Inventory")</h1> }
     @if (ReturnToHealthChecks) { <p><a href="/outages/health-checks">Return to owner health checks</a></p> }
     @if (_error is not null) { <div class="error" role="alert">@_error</div> }
     @if (_message is not null) { <p role="status">@_message</p> }
@@ -21,7 +22,7 @@
             var pageItems = filtered.Skip(_page * PageSize).Take(PageSize).ToArray();
             <section aria-labelledby="inventory-heading" class="inventory-section">
                 <div class="inventory-heading">
-                    <div><h2 id="inventory-heading">Inventory items</h2><p>Browse records available to your account.</p></div>
+                    <h1 id="inventory-heading">Inventory items</h1>
                     <div class="inventory-actions">
                         @if (_options?.OrgUnits.Count > 0)
                         {
@@ -38,7 +39,6 @@
                         {
                             <a href="/inventory/import">Import</a>
                             <a href="/administration/inventory">Inventory administration</a>
-                            <a href="/administration/org-units">Org units and groups</a>
                         }
                     </div>
                 </div>
@@ -89,7 +89,7 @@
             <section aria-labelledby="create-heading" class="inventory-section">
                 <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="create-heading">Quick register</h2>
-                <p>Fields marked required must be completed. New items are restricted by default. Partners must choose an authorized owning group.</p>
+                <p>New items are restricted by default.@if (!_inventoryManager) { <text> Choose an owning group.</text> }</p>
                 @if (_upstreamContextUnavailable)
                 {
                     <p role="status">The upstream provider is unavailable for this node kind. Select an upstream provider manually if needed.</p>
@@ -189,15 +189,16 @@
         }
         @if (IsAdministration && _isAdmin)
         {
-            <p><a href="/inventory">Back to inventory</a></p>
-            <p><a href="/administration/org-units">Manage org units and groups</a></p>
-            <p><a href="/administration/customization">Manage custom fields and edit taxonomy</a></p>
+            <nav class="section-navigation" aria-label="Inventory administration">
+                <a href="/inventory">Back to inventory</a>
+                <a href="#component-options-heading">Values</a><a href="#hosting-rules-heading">Hosting</a>
+                <a href="#vendor-heading">Vendors</a><a href="#taxonomy-heading">Presets</a>
+                <a href="/administration/org-units">Manage org units and groups</a>
+                <a href="/administration/customization">Manage custom fields and edit taxonomy</a>
+            </nav>
             <section aria-labelledby="component-options-heading">
                 <h2 id="component-options-heading">Component values</h2>
-                <p>Changes apply to component forms and imports. Deactivated values remain on existing records.
-                    Criticality is not configurable.</p>
-                <p>Kind and environment values represent existing system behaviors and can be renamed,
-                    reordered or deactivated. Other groups can also have values added.</p>
+                <p>Values apply to forms and imports. Deactivating a value keeps existing assignments.</p>
                 <label for="component-option-group">Value group</label>
                 <select id="component-option-group" @key="@($"group-{_componentOptionSelectionVersion}")" value="@_componentOptionGroup" @onchange="ChangeComponentOptionGroupAsync">
                     <option value="component_type">Component type</option>
@@ -352,7 +353,7 @@
         {
             <section aria-labelledby="reference-heading">
                 <p><a href="/inventory">Back to inventory</a></p>
-                <h2 id="reference-heading">@_node.Reference.Name</h2>
+                <h1 id="reference-heading">@_node.Reference.Name</h1>
                 <p>Reference access: @KindLabel(_node.Reference.NodeKind). Effective status: @(_node.Reference.EffectiveStatus ?? "not available").</p>
                 <p>More details are not available at your current access level.</p>
             </section>
@@ -362,7 +363,23 @@
             var detail = _node.Details;
             <section aria-labelledby="details-heading" class="inventory-section">
                 <p><a href="/inventory">Back to inventory</a></p>
-                <h2 id="details-heading">@detail.Name</h2>
+                <div class="workspace-bar">
+                    <h1 id="details-heading">@detail.Name</h1>
+                    <div class="inventory-actions">
+                        <AccordStatus Status="@detail.EffectiveStatus" />
+                        <a href="@($"/inventory/{detail.Id}/status")">View component status</a>
+                        @if (CanWrite(detail))
+                        { <a href="#inventory-edit" class="inventory-primary-action" @onclick="() => _openEdit = true">Edit item</a> }
+                    </div>
+                </div>
+                <nav class="section-navigation" aria-label="Inventory record sections">
+                    <a href="#inventory-outages">Outages</a>
+                    <a href="#inventory-dependencies">Dependencies</a>
+                    @if (CanWrite(detail)) { <a href="#inventory-history">Status and history</a> }
+                    @if (_profile is not null && (CanWrite(detail) || _savedProfile.Count > 0)) { <a href="#inventory-profile">Profile</a> }
+                    <a href="#inventory-governance">Governance</a>
+                    @if (detail.AccessLevel == "Owner") { <a href="#inventory-group-access">Group access</a><a href="#inventory-visibility">Visibility and retirement</a> }
+                </nav>
                 @if (detail.NeedsApproval)
                 {
                     <div class="notice">Partner changes awaiting review
@@ -398,10 +415,10 @@
                         </ul>
                     </div>
                 }
-                <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />@if (detail.DirectStatus is not null) { <text>; direct status: </text><strong>@detail.DirectStatus</strong> }.</p>
-                <p><a href="@($"/inventory/{detail.Id}/status")">View component status</a></p>
+                @if (detail.DirectStatus is not null && detail.DirectStatus != detail.EffectiveStatus)
+                { <p>Direct status: <strong>@detail.DirectStatus</strong></p> }
                 @if (!string.IsNullOrWhiteSpace(detail.Description)) { <p>@detail.Description</p> }
-                <dl>
+                <dl class="operations-details">
                     @if (!string.IsNullOrWhiteSpace(detail.PublicDisplayName)) { <dt>Public display name</dt><dd>@detail.PublicDisplayName</dd> }
                     @if (detail.ComponentMetadata?.ComponentTypeId is not null) { <dt>Component type</dt><dd>@ComponentOptionLabel(detail.ComponentMetadata.ComponentTypeId)</dd> }
                     @if (!string.IsNullOrWhiteSpace(detail.ComponentMetadata?.EnvironmentName)) { <dt>Environment name</dt><dd>@detail.ComponentMetadata.EnvironmentName</dd> }
@@ -421,18 +438,8 @@
                     <button type="button" class="secondary" @onclick='() => Navigation.NavigateTo($"/inventory/{detail.Id}/dependency-map/upstream")'>Show all upstream components</button>
                     <button type="button" class="secondary" @onclick='() => Navigation.NavigateTo($"/inventory/{detail.Id}/dependency-map/downstream")'>Show all downstream components</button>
                 </div>
-                <nav class="section-navigation" aria-label="Inventory record sections">
-                    <a href="#inventory-outages">Outages</a>
-                    <a href="#inventory-dependencies">Dependencies</a>
-                    @if (CanWrite(detail)) { <a href="#inventory-edit">Overview and ownership</a><a href="#inventory-history">Status and history</a> }
-                    @if (_profile is not null && (CanWrite(detail) || ProfileValues(detail.Profile).Any())) { <a href="#inventory-profile">Profile</a> }
-                    <a href="#inventory-governance">Governance</a>
-                    @if (detail.AccessLevel == "Owner") { <a href="#inventory-visibility">Visibility and retirement</a> }
-                </nav>
                 <details id="inventory-dependencies" class="inventory-detail-section">
                 <summary><h3>Dependencies</h3></summary>
-                <p>An upstream provider is a component, service, or application that a downstream consumer relies on.
-                    Once approved, status can propagate from the upstream provider to the downstream consumer.</p>
                 @foreach (var upstream in new[] { true, false })
                 {
                     @foreach (var pending in new[] { false, true })
@@ -580,7 +587,7 @@
                 }
                 @if (CanWrite(detail))
                 {
-                    <details id="inventory-edit" class="inventory-detail-section">
+                    <details id="inventory-edit" class="inventory-detail-section" open="@_openEdit">
                     <summary><h3>Overview and ownership</h3></summary>
                     <form class="inventory-form" @onsubmit="SaveAsync" @onsubmit:preventDefault
                           @oninput='() => MarkDirty("edit")' @onchange='() => MarkDirty("edit")'>
@@ -633,13 +640,13 @@
                     { <button type="button" class="secondary" disabled="@_busy" @onclick="() => DeleteNodeAsync(detail)">Delete node</button> }
                     </details>
                 }
-                @if (_profile is not null && (CanWrite(detail) || ProfileValues(detail.Profile).Any()))
+                @if (_profile is not null && (CanWrite(detail) || _savedProfile.Count > 0))
                 {
                     <details id="inventory-profile" class="inventory-detail-section">
                     <summary><h3>@KindLabel(detail.NodeKind) profile</h3></summary>
-                    @if (ProfileValues(detail.Profile).Any())
+                    @if (_savedProfile.Count > 0)
                     {
-                        <dl>@foreach (var value in ProfileValues(detail.Profile)) { <dt>@value.Label</dt><dd>@value.Value</dd> }</dl>
+                        <dl>@foreach (var value in _savedProfile) { <dt>@value.Label</dt><dd>@value.Value</dd> }</dl>
                     }
                     @if (CanWrite(detail))
                     {

@@ -1,6 +1,8 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject NavigationManager Navigation
+@using Accord.Shared
+@inject Accord.Web.Core.Services.DemoApiService Sessions
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
 <svg class="icon-definitions" aria-hidden="true" focusable="false">
@@ -20,9 +22,12 @@
             <circle cx="7" cy="8" r="2" fill="currentColor" /><circle cx="25" cy="9" r="2" fill="currentColor" />
             <circle cx="16" cy="18" r="2.5" fill="currentColor" /><circle cx="16" cy="28" r="2" fill="currentColor" />
         </svg>
-        <span>Accord<small>Service intelligence</small></span>
+        <span>Accord</span>
     </a>
-    <div class="header-context"><span class="header-context-dot"></span> Your service workspace</div>
+    @if (_session is not null)
+    {
+        <a class="header-context" href="/"><span class="header-context-dot"></span>@_session.Name · @_session.Role</a>
+    }
     <button class="nav-toggle secondary" aria-expanded="@_navigationOpen.ToString().ToLowerInvariant()"
             aria-controls="app-navigation" @onclick="ToggleNavigation" @ref="_navigationButton">
         Menu
@@ -33,7 +38,17 @@
     <nav id="app-navigation" class="@(_navigationOpen ? "app-navigation open" : "app-navigation")"
          aria-label="Primary navigation" tabindex="-1" @onkeydown="HandleNavigationKeyAsync" @ref="_navigation">
         <p class="nav-label">Workspace</p>
-        <NavLink href="/" Match="NavLinkMatch.All"><svg class="nav-icon" aria-hidden="true"><use href="#icon-workspace" /></svg>Sign in</NavLink>
+        <NavLink href="/" Match="NavLinkMatch.All"><svg class="nav-icon" aria-hidden="true"><use href="#icon-workspace" /></svg>@(_session is null ? "Sign in" : "Home")</NavLink>
+        @if (_session is not null)
+        {
+        @if (_session.Role is "SystemAdmin" or "ITAnalyst")
+        {
+            <NavLink href="/governance"><svg class="nav-icon" aria-hidden="true"><use href="#icon-check" /></svg>Federated partners</NavLink>
+        }
+        else
+        {
+            <NavLink href="/attestations"><svg class="nav-icon" aria-hidden="true"><use href="#icon-check" /></svg>My reviews</NavLink>
+        }
         <NavLink href="/operations"><svg class="nav-icon" aria-hidden="true"><use href="#icon-layers" /></svg>My services</NavLink>
         <NavLink href="/triage"><svg class="nav-icon" aria-hidden="true"><use href="#icon-check" /></svg>Service desk triage</NavLink>
         <NavLink href="/inventory"><svg class="nav-icon" aria-hidden="true"><use href="#icon-grid" /></svg>Inventory</NavLink>
@@ -42,15 +57,26 @@
         <NavLink href="/integrations"><svg class="nav-icon" aria-hidden="true"><use href="#icon-connect" /></svg>Integrations</NavLink>
         <NavLink href="/dependencies"><svg class="nav-icon" aria-hidden="true"><use href="#icon-connect" /></svg>Dependency map</NavLink>
         <p class="nav-label">Operations</p>
-        <NavLink href="/outages" Match="NavLinkMatch.All"><svg class="nav-icon" aria-hidden="true"><use href="#icon-alert" /></svg>Outages and maintenance</NavLink>
+        <NavLink href="/outages" Match="NavLinkMatch.All"><svg class="nav-icon" aria-hidden="true"><use href="#icon-alert" /></svg>Outages</NavLink>
         <NavLink href="/outages/calendar"><svg class="nav-icon" aria-hidden="true"><use href="#icon-calendar" /></svg>Outage calendar</NavLink>
         <NavLink href="/outages/health-checks"><svg class="nav-icon" aria-hidden="true"><use href="#icon-check" /></svg>Owner health checks</NavLink>
         <NavLink href="/public-status-preview"><svg class="nav-icon" aria-hidden="true"><use href="#icon-layers" /></svg>Public status preview</NavLink>
-        <div class="nav-footer">See the connections.<br />Understand the impact.</div>
+        @if (_session.Role == "SystemAdmin")
+        {
+            <p class="nav-label">Administration</p>
+            <NavLink href="/administration/inventory"><svg class="nav-icon" aria-hidden="true"><use href="#icon-grid" /></svg>Inventory settings</NavLink>
+            <NavLink href="/administration/org-units"><svg class="nav-icon" aria-hidden="true"><use href="#icon-layers" /></svg>Groups and users</NavLink>
+        }
+        }
     </nav>
     <main id="main-content" tabindex="-1">
-        <p class="demo-banner"><strong>Impersonation is not authentication.</strong> Use fictional data only in an isolated environment.</p>
-        @Body
+        <p class="demo-banner"><strong>Impersonation is not authentication.</strong> Isolated demo · fictional data only.</p>
+        @if (_sessionError) { <p class="error" role="alert">Could not load workspace navigation. <a href="/">Check session</a></p> }
+        <CascadingValue Value="_session">
+            <CascadingValue Value="@((Action<DemoSession?>)SetSession)" IsFixed="true">
+                @Body
+            </CascadingValue>
+        </CascadingValue>
     </main>
 </div>
 
@@ -60,7 +86,29 @@
     private ElementReference _navigationButton;
     private ElementReference _navigation;
 
-    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+    private DemoSession? _session;
+    private bool _sessionError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        if (Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath == "/") return;
+        try
+        {
+            var result = await Sessions.GetSessionAsync();
+            _session = result.Value;
+            _sessionError = !result.IsSuccess && result.StatusCode != System.Net.HttpStatusCode.Unauthorized;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        { _sessionError = true; }
+    }
+
+    private void SetSession(DemoSession? session)
+    {
+        _session = session;
+        _sessionError = false;
+        StateHasChanged();
+    }
 
     private void ToggleNavigation()
     {

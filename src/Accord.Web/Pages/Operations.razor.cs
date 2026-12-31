@@ -14,6 +14,19 @@ public partial class Operations
 {
     [Inject] private InventoryApiService Api { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+    [CascadingParameter] private Accord.Shared.DemoSession? Session { get; set; }
+
+    private string View => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/').ToLowerInvariant();
+    private string Title => View switch
+    {
+        "operations" => "My dashboard",
+        "operations/notifications" => "Incident notifications",
+        "operations/flow" => "Layered flow and graph",
+        _ => "Service-desk triage"
+    };
+    private int _servicePage;
+    private const int ServicesPerPage = 20;
 
     private List<OperationalNodeResponse> _services = [];
     private List<NodeReferenceResponse> _ownedServices = [];
@@ -68,7 +81,9 @@ public partial class Operations
                 service.NodeKind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 StatusText(service.EffectiveStatus).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 AccordStatus.LabelForStatus(service.EffectiveStatus).Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                (service.Aliases?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false));
+                (service.Aliases?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false))
+                .OrderBy(service => service.EffectiveStatus switch { "Outage" => 0, "Degraded" => 1, _ => 2 })
+                .ThenBy(service => service.Name);
         }
     }
 
@@ -83,7 +98,7 @@ public partial class Operations
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focusServiceDetails && _selectedService is not null)
+        if (_focusServiceDetails && _selectedService is not null && View is "triage" or "service-desk")
         {
             _focusServiceDetails = false;
             await _serviceDetailsHeading.FocusAsync();

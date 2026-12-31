@@ -49,13 +49,13 @@ async function verifyOperationalIncidentTimeline(page) {
                 result: null, comments: null, rowVersion: null }
         ] }));
     await page.route("**/api/v1/outages", route => route.fulfill({ status: 200, json: events }));
-    await page.goto("http://127.0.0.1:5187/operations");
+    await page.goto("http://127.0.0.1:5187/triage");
     await page.locator("#operations-search").fill("operational");
     await page.getByRole("status").filter({ hasText: /[1-9]\d* visible services match/ }).waitFor();
     await page.getByRole("button", { name: "Clear search" }).click();
     await page.locator("#triage").getByRole("button", { name: "Demo restricted application", exact: true }).click();
     const details = page.locator("#service-details");
-    assert.equal(await details.locator("h3").evaluate(element => document.activeElement === element), true,
+    assert.equal(await details.locator("#service-details-heading").evaluate(element => document.activeElement === element), true,
         "selecting a service should move focus to its details");
     await details.locator("summary").filter({ hasText: "Impact and contact details" }).click();
     await details.getByText("Incident impact snapshot: Degraded", { exact: false }).first().waitFor();
@@ -909,7 +909,7 @@ async function verifyDependencyTerminology(page) {
     await page.getByRole("columnheader", { name: "Downstream consumer" }).waitFor();
     await page.getByText("A downstream consumer relies on an upstream provider.").waitFor();
     await page.getByText("Arrows show potential status propagation from upstream provider to downstream consumer.", { exact: false }).waitFor();
-    await page.goto("http://127.0.0.1:5187/operations");
+    await page.goto("http://127.0.0.1:5187/operations/flow");
     await page.locator("#graph-service").selectOption(consumerId);
     await page.getByText("A downstream consumer relies on an upstream provider.", { exact: false }).waitFor();
     assert.equal(await page.locator("#graph").getByText(`${consumerName} depends on ${providerName}`, { exact: false }).count(), 1);
@@ -935,7 +935,7 @@ async function verifyLanding(page) {
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     assert.deepEqual(accessibility.violations.map(item => item.id), []);
     await page.getByRole("link", { name: "Open operational dashboard" }).click();
-    await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
+    await page.getByRole("heading", { name: "My dashboard" }).waitFor();
 }
 
 async function verifyCalendarRedesign(page) {
@@ -1041,14 +1041,17 @@ async function verifyOutageRedesign(page) {
     await impactResponse;
     assert.equal(impactRequests, 1);
     await page.locator("#outage-update").fill("Unsaved update");
-    await page.getByLabel("Search by title").fill("Example outage 01");
+    assert.equal(await page.locator("#incident-list").count(), 0);
     page.once("dialog", dialog => dialog.dismiss());
-    await page.getByRole("button", { name: "View details for Example outage 01" }).click();
+    await page.getByRole("button", { name: "Back to outages" }).click();
     assert.equal(await page.locator("#outage-update").inputValue(), "Unsaved update");
     page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Back to outages" }).click();
+    await page.getByLabel("Search by title").fill("Example outage 01");
     await page.getByRole("button", { name: "View details for Example outage 01" }).click();
     await page.getByRole("heading", { name: "Example outage 01", exact: true }).waitFor();
     assert.equal(await page.getByText("First outage response").count(), 0);
+    await page.getByRole("button", { name: "Back to outages" }).click();
     outagesDenied = true;
     await page.getByLabel("Search by title").fill("Example outage 00");
     await page.getByRole("button", { name: "View details for Example outage 00" }).click();
@@ -1834,7 +1837,7 @@ async function verifyOrgUnitAdministration(page) {
     const stamp = Date.now();
     const orgName = `Faculty ${stamp}`;
     const groupName = `Owners ${stamp}`;
-    await page.getByRole("link", { name: "Org units and groups" }).click();
+    await page.getByRole("link", { name: "Groups and users" }).click();
     await page.getByRole("heading", { name: "Org units and groups" }).waitFor();
     await page.locator("#org-name").fill(orgName);
     await page.getByRole("button", { name: "Add org unit", exact: true }).click();
@@ -2438,18 +2441,20 @@ async function main() {
         }
         await verifyOperationalIncidentTimeline(page);
         await page.goto("http://127.0.0.1:5187/operations");
-        await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
         await page.getByRole("heading", { name: "My dashboard" }).waitFor();
+        assert.equal(await page.locator("#triage, #graph, #calendar, #catalogue, #integrations").count(), 0);
+        const views = page.getByRole("navigation", { name: "Operational views" });
+        await views.getByRole("link", { name: "Triage" }).click();
         await page.getByRole("heading", { name: "Service-desk triage", exact: true }).waitFor();
-        await page.getByRole("heading", { name: "Application catalogue" }).waitFor();
-        await page.getByRole("heading", { name: "Integrations" }).waitFor();
+        await views.getByRole("link", { name: "Notifications & exports" }).click();
         await page.getByRole("heading", { name: "Outage calendar and maintenance" }).waitFor();
-        await page.getByRole("heading", { name: "Layered flow and graph" }).waitFor();
         const [servicesDownload] = await Promise.all([
             page.waitForEvent("download"),
             page.getByRole("button", { name: "Export visible services (CSV)" }).click()
         ]);
         assert.equal(servicesDownload.suggestedFilename(), "accord-visible-services.csv");
+        await views.getByRole("link", { name: "My services" }).click();
+        await page.getByRole("heading", { name: "My dashboard" }).waitFor();
         const operationsAccessibility = await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(operationsAccessibility.violations.map(item => ({ id: item.id, description: item.description })), [],
@@ -2618,7 +2623,7 @@ async function main() {
         }));
         await page.goto("http://127.0.0.1:5187/outages/calendar");
         await page.getByRole("heading", { name: "Outage calendar", exact: true }).waitFor();
-        await page.getByText("Academic calendar conflicts are not included.", { exact: false }).waitFor();
+        await page.getByText("Academic conflicts excluded.", { exact: false }).waitFor();
         const calendar = page.getByRole("region", { name: /Outage calendar for/ });
         await calendar.getByRole("link", { name: /Cross-month maintenance/ }).first().waitFor();
         assert.equal(await calendar.getByRole("link", { name: /Cross-month maintenance/ }).count(), 2);
@@ -2673,8 +2678,8 @@ async function main() {
                 fixture(capabilityId, "Business capability", "BusinessCapability"));
             await route.fulfill({ response, json: services });
         });
-        await page.goto("http://127.0.0.1:5187/operations");
-        await page.getByRole("heading", { name: "My dashboard" }).waitFor();
+        await page.goto("http://127.0.0.1:5187/operations/flow");
+        await page.getByRole("heading", { name: "Layered flow and graph" }).waitFor();
         const graphEdges = Array.from({ length: 7 }, (_, index) => ({
             id: `10000000-0000-0000-0000-00000000000${index}`,
             providerNodeId: `20000000-0000-0000-0000-00000000000${index}`,
@@ -2810,7 +2815,7 @@ async function main() {
         assert.equal(await menu.getAttribute("aria-expanded"), "false");
         await page.setViewportSize({ width: 1280, height: 720 });
         await page.goto("http://127.0.0.1:5187/triage");
-        await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
+        await page.getByRole("heading", { name: "Service-desk triage" }).waitFor();
         await page.goto("http://127.0.0.1:5187/inventory");
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
         const accessibility = await new AxeBuilder({ page })

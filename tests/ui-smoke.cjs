@@ -20,7 +20,7 @@ async function main() {
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(accessibility.violations.map(item => item.id), []);
         await page.getByRole("link", { name: "Open operational dashboard" }).click();
-        await page.getByRole("heading", { name: "Operations dashboard and service-desk triage" }).waitFor();
+        await page.getByRole("heading", { name: "My dashboard" }).waitFor();
         await page.getByText("Last successful update:").waitFor();
         const services = await (await context.request.get(`${url}/api/v1/nodes/operational`)).json();
         const owned = await (await context.request.get(`${url}/api/v1/nodes/mine`)).json();
@@ -46,6 +46,20 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).click();
         await page.getByRole("button", { name: "Sign in as persona" }).waitFor();
         assert.equal((await context.request.get(`${url}/api/demo/session`)).status(), 401);
+        for (const [role, primary] of [["analyst", "/governance"], ["desk", "/triage"], ["incident", "/outages"], ["partner", "/attestations"]]) {
+            await page.locator("#persona").selectOption(role);
+            await page.getByRole("button", { name: "Sign in as persona" }).click();
+            await page.locator(`.home-quick-links a:first-child[href="${primary}"]`).waitFor();
+            assert.equal(await page.locator('#app-navigation a[href^="/administration/"]').count(), 0);
+            assert.equal(await page.locator('#app-navigation a[href="/governance"]').count(), role === "analyst" ? 1 : 0);
+            await page.locator('#app-navigation a[href="/outages"]').click();
+            await page.locator("#incident-list").waitFor();
+            assert.equal(await page.locator("#declare-outage").count(), role === "incident" ? 1 : 0);
+            await page.locator('#app-navigation a[href="/"]').click();
+            await page.getByRole("button", { name: "Sign out" }).click();
+            await page.locator("#persona").waitFor();
+            assert.equal(await page.locator("#app-navigation a").count(), 1);
+        }
         console.log("Impersonation and inventory landing checks passed.");
     } finally {
         await context.close();

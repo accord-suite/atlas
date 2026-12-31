@@ -144,8 +144,8 @@ persona switcher to development.
 
 | View | Proposed target route | Current baseline / migration requirement |
 | --- | --- | --- |
-| My Services | `/operations` | The inventory-backed operational dashboard replaces the retired simulated dashboard. Root provides persona sign-in and links to the operational views. |
-| Service desk | `/triage` | Present as an operations alias. Preserve existing links. |
+| My Services | `/operations` | Owned services, requests and upcoming maintenance. Root provides persona-specific shortcuts; notifications and CSV exports live at `/operations/notifications`, layered flow at `/operations/flow`. |
+| Service desk | `/triage`, `/service-desk` | Paged health-first lookup, routing, incident updates and authorized health-check responses. |
 | Inventory / detail | `/inventory`, `/inventory/{id}` | Present with searchable, filterable, sortable, client-paged results and progressive-disclosure detail sections. Older UI requirements suggest `/nodes/{id}`; agree on canonical routes and provide tested aliases before changing existing links. |
 | Quick Register | `/nodes/quick-register` | Current form is at `/inventory/new`, with authorized `?upstreamNodeId=` context and a fixed return link for owner health checks; legacy `/inventory?upstreamNodeId=` links still open registration. |
 | Component import | `/inventory/import` | System administrators can download a CSV template, upload it, review line-by-line validation and import all valid rows atomically. |
@@ -154,7 +154,7 @@ persona switcher to development.
 | Customization | `/administration/customization` | System administrators manage typed custom-field definitions and edit taxonomy preset and option labels. Writers edit active custom-field values on component details; stable keys, types and codes cannot be changed. |
 | Catalogue / integrations | `/catalogue`, `/integrations` | Dedicated routes include authorized profile columns, status, application posture and profile filters, integration interface and direction filters, and name/status sorting. |
 | Dependency explorer | `/dependencies` | An authorized complete overview and optional paginated node/relationship browsing provide a graph and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
-| Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
+| Outages / calendar | `/outages`, `/outages/calendar` | Active incidents first, separate detail view, searchable component selection. Incident managers record and resolve outages; owners and writers can correct eligible impacts. Academic-calendar integration remains unavailable. |
 | Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate and authorized pending-request views exist. Development sign-in requires returning to the link; production Entra sign-in is task 9. |
 | Status preview | `/public-status-preview` | Authenticated internal re-render, not a public static page. |
 | Governance / attestations | `/governance`, `/attestations`, `/attestations/{campaignId}` | Partner activity, campaign launch, scoped reviews and responses. |

@@ -10,22 +10,22 @@
 @inject IJSRuntime JS
 
 <PageTitle>@Title - Accord</PageTitle>
-<h1>@Title</h1>
-<p>@(IsCatalogue ? "Applications visible to your account." : "Automated processes and their integration profiles visible to your account.")</p>
+<div class="workspace-bar">
+    <h1>@Title</h1>
+    <FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh @Title</FluentButton>
+</div>
 @if (_error is not null)
 {
     <p role="alert" class="error">@_error</p>
 }
-<p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
-<FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh @Title</FluentButton>
+<small role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</small>
 @if (_loading && _lastUpdated is null)
 {
     <p>Loading @Title...</p>
 }
 else if (_lastUpdated is not null)
 {
-    <section aria-labelledby="directory-heading">
-        <h2 id="directory-heading">Visible @Title</h2>
+    <section aria-label="Visible @Title">
         <div class="inventory-filters">
         <div>
         <label for="directory-search">Search by name, status, or authorized alias</label>

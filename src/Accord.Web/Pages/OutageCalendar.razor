@@ -8,17 +8,17 @@
 @inject IJSRuntime JS
 
 <PageTitle>Outage calendar - Accord</PageTitle>
-<h1>Outage calendar</h1>
-<p>Events visible to your account. Academic calendar conflicts are not included.</p>
-<p>Times use your local time zone: @TimeZoneInfo.Local.Id.</p>
-<p><a href="/outages">Record or manage outages and maintenance</a></p>
+<div class="workspace-bar">
+    <h1>Outage calendar</h1>
+    <div class="inventory-actions"><a href="/outages">Outages and maintenance</a>
+        <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh calendar</button></div>
+</div>
 
 @if (_error is not null)
 {
     <p role="alert" class="error">@_error</p>
 }
-<p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</p>
-<button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh calendar</button>
+<small role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (data may be stale)" : "")</small>
 
 @if (_loading && _lastUpdated is null)
 {
@@ -33,7 +33,7 @@ else if (_lastUpdated is not null)
             <button class="secondary" @onclick="NextMonth">Next month</button>
             <button class="secondary" @onclick="CurrentMonth">Current month</button>
         </div>
-        <p>Events with no recorded end appear on their start date only.</p>
+        <p>@TimeZoneInfo.Local.Id · Events without an end appear on their start date only. Academic conflicts excluded.</p>
         <div class="table-container" role="region" aria-label="Outage calendar for @_month.ToString("MMMM yyyy")" tabindex="0">
             <table class="month-calendar">
                 <thead><tr>

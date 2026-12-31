@@ -37,14 +37,16 @@ else
         {
             <p>Download the CSV template and add one component per row. Keep the header unchanged.
                 Files must be UTF-8 CSV, at most 1 MB and 1,000 component rows.</p>
+            <p>New components are restricted by default. Imported dependencies are approved and can propagate status.</p>
+            <details><summary>CSV and dependency rules</summary>
             <p>Enclose values containing commas or quotes in double quotes, and double any quotes inside a value.
                 Fields cannot span lines; blank lines are ignored.</p>
             <p>Names must be unique across all component kinds, ignoring case and surrounding spaces.
-                New components are restricted by default. Imported dependencies are approved and can propagate status.
                 Dependencies matching the configured default hosting type pairs are imported as hosting relationships.
                 Other dependencies remain ordinary dependencies.
                 Separate dependency names with commas; names containing commas cannot be referenced in this column.
                 Links to retired components can be imported and should be reviewed on the component page.</p>
+            </details>
             <p><a download="accord-components-template.csv"
                   href="@TemplateUrl">Download template</a></p>
             <details>

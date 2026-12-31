@@ -84,6 +84,8 @@ public partial class Inventory
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
     private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove, _inventoryManager;
+    private bool _openEdit;
+    private IReadOnlyList<(string Label, string Value)> _savedProfile = [];
     private bool _upstreamContextUnavailable, _showHiddenCreate, _showHiddenEdit;
     private bool _addingUpstream, _addingDownstream;
     private int _page;
@@ -288,6 +290,7 @@ public partial class Inventory
         _nodes = [];
         _inventory = [];
         _options = null;
+        _openEdit = false;
         _vendors = [];
         _taxonomy = null;
         _dependencies.Clear();
@@ -379,6 +382,7 @@ public partial class Inventory
         if (_node?.Details is not { } details) return;
         _selectedProvider = null;
         _selectedConsumer = null;
+        _savedProfile = ProfileValues(details.Profile).ToArray();
         _profile = details.Profile ?? details.NodeKind switch
         {
             "UserApplication" => new(new ApplicationProfileData(), null, null),

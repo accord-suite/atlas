@@ -9,6 +9,7 @@ namespace Accord.Web.Pages;
 public partial class Home
 {
     [Inject] private DemoApiService Sessions { get; set; } = default!;
+    [CascadingParameter] private Action<DemoSession?>? SetSession { get; set; }
 
     private List<DemoPersona> _personas = [];
     private string _selectedPersona = "";
@@ -38,7 +39,7 @@ public partial class Home
         {
             _error = "Unable to connect to Accord. Check the server and try again.";
         }
-        finally { _loading = false; }
+        finally { _loading = false; SetSession?.Invoke(_session); }
     }
 
     private async Task SignInAsync()
@@ -49,7 +50,11 @@ public partial class Home
         try
         {
             var response = await Sessions.SignInAsync(_selectedPersona);
-            if (response.IsSuccess && response.Value is not null) _session = response.Value;
+            if (response.IsSuccess && response.Value is not null)
+            {
+                _session = response.Value;
+                SetSession?.Invoke(_session);
+            }
             else _error = response.Detail ?? "Unable to sign in as the selected persona.";
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException)
@@ -65,7 +70,11 @@ public partial class Home
         try
         {
             var response = await Sessions.SignOutAsync();
-            if (response.IsSuccess) _session = null;
+            if (response.IsSuccess)
+            {
+                _session = null;
+                SetSession?.Invoke(null);
+            }
             else _error = response.Detail ?? "Unable to sign out.";
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException)

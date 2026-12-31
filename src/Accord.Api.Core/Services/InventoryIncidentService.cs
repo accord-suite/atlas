@@ -55,8 +55,11 @@ public class InventoryIncidentService(
                 RootIds = group.Select(row => row.RootNodeId).Distinct().ToArray()
             });
         var impactedNodeIds = impacts.Keys.ToArray();
+        var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
         var impactedNodes = await db.Nodes.AsNoTracking().Where(node => impactedNodeIds.Contains(node.Id))
-            .Select(node => new { node.Id, node.Name, node.NodeKind }).OrderBy(node => node.Name).ThenBy(node => node.Id)
+            .Select(node => new { node.Id, node.Name, node.NodeKind,
+                IsOwner = db.NodeOwners.Any(owner => owner.NodeId == node.Id && owner.UserId == userId) })
+            .OrderBy(node => node.Name).ThenBy(node => node.Id)
             .ToListAsync(cancellationToken);
         var visible = new List<OutageNodeResponse>(impactedNodes.Count);
         foreach (var node in impactedNodes)
@@ -65,7 +68,8 @@ public class InventoryIncidentService(
                 access < NodeAccessLevel.Reference)
                 continue;
             visible.Add(new(node.Id, node.Name, node.NodeKind.ToString(), ((HealthStatus)impacts[node.Id].Status).ToString(),
-                componentIds.Contains(node.Id), access >= NodeAccessLevel.Read ? impacts[node.Id].RootIds : null));
+                componentIds.Contains(node.Id), access >= NodeAccessLevel.Read ? impacts[node.Id].RootIds : null,
+                principal.IsInRole("IncidentAdmin") || access >= NodeAccessLevel.Write || node.IsOwner));
         }
 
         var updates = await (from update in db.OutageUpdates.AsNoTracking()

@@ -17,12 +17,13 @@
 else if (_data is null) { <button type="button" class="secondary" disabled="@_busy" @onclick="ReloadAsync">Retry</button> }
 else
 {
-    <p>Only system administrators can manage custom fields and taxonomy.</p>
+    <nav class="section-navigation" aria-label="Customization settings">
+        <a href="#fields-heading">Custom fields</a><a href="#taxonomy-edit-heading">Taxonomy</a>
+    </nav>
     <button type="button" class="secondary" disabled="@_busy" @onclick="ReloadDataAsync">Reload data</button>
     <section class="inventory-section" aria-labelledby="fields-heading">
         <h2 id="fields-heading">Custom fields</h2>
-        <p>Kind, key and type cannot be changed after creation. Deactivated fields retain their existing values.
-            Required fields are checked when custom fields are saved.</p>
+        <p>Kind, key and type are fixed after creation. Deactivation retains existing values.</p>
         <label for="field-select">Field</label>
         <select id="field-select" @key="@($"field-{_fieldSelectionVersion}")" value="@_fieldId" @onchange="SelectFieldAsync" disabled="@_busy">
             <option value="">Add a custom field</option>

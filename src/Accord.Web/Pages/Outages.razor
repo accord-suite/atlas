@@ -10,13 +10,14 @@
 <PageTitle>Outages and maintenance - Accord</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@HasDrafts" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
 
+<div class="workspace-bar">
 <h1>Outages and maintenance</h1>
-<p>Record an outage, review its affected inventory, and check planned maintenance conflicts.</p>
-<nav aria-label="Outage workflows">
-    <a href="/operations">Operations dashboard</a>
+<nav class="section-navigation" aria-label="Outage workflows">
     <a href="/outages/calendar">Outage calendar</a>
     <a href="/outages/health-checks">Owner health checks</a>
+    <a href="/operations/notifications">Notifications</a>
 </nav>
+</div>
 @if (_error is not null)
 {
     <p role="alert" class="error">@_error</p>
@@ -35,7 +36,11 @@ else if (_loadFailed)
 }
 else
 {
-    <details class="inventory-detail-section" open="@(NodeId is not null)">
+    @if (_selected is null)
+    {
+    @if (CanManage)
+    {
+    <details class="inventory-detail-section create-outage" open="@(NodeId is not null || _createDirty)">
         <summary><h2 id="declare-outage">Record outage or maintenance</h2></summary>
         <div class="inventory-form" @oninput="() => _createDirty = true" @onchange="() => _createDirty = true">
         <label for="outage-title">Title</label>
@@ -61,20 +66,24 @@ else
         </select>
         <label for="outage-start">Start</label>
         <input id="outage-start" type="datetime-local" @bind="_startLocal" />
-        <label for="outage-end">End (optional; use a past time for an already resolved outage)</label>
+        <label for="outage-end">End (past time records a resolved outage)</label>
         <input id="outage-end" type="datetime-local" @bind="_endLocal" />
         <fieldset>
-            <legend>Affected inventory</legend>
-            @foreach (var node in _nodes)
+            <legend>Affected inventory (@_selectedNodes.Count selected)</legend>
+            <label for="affected-search">Find a component</label>
+            <input type="search" id="affected-search" @bind="_nodeSearch" @bind:event="oninput" @oninput:stopPropagation @onchange:stopPropagation />
+            <div class="affected-options">
+            @foreach (var node in _nodes.Where(n => _selectedNodes.Contains(n.Id) || n.Name.Contains(_nodeSearch.Trim(), StringComparison.OrdinalIgnoreCase)))
             {
-                <label><input type="checkbox" checked="@_selectedNodes.Contains(node.Id)"
+                <label @key="node.Id"><input type="checkbox" checked="@_selectedNodes.Contains(node.Id)"
                               @onchange="args => ToggleNode(node.Id, args)" /> @node.Name (@node.NodeKind)</label>
             }
+            </div>
         </fieldset>
         <button @onclick="CreateAsync" disabled="@_busy">Record outage</button>
         </div>
     </details>
-
+    }
     <section aria-labelledby="incident-list">
         <h2 id="incident-list">Outages</h2>
         <div class="inventory-filters">
@@ -108,7 +117,7 @@ else
                     <tbody>
                         @foreach (var outage in filtered.Skip(page * PageSize).Take(PageSize))
                         {
-                            <tr>
+                            <tr class="@(outage.Status == "Active" ? "incident-active" : "")">
                                 <td>@outage.Title</td><td>@outage.Type</td>
                                 <td>@outage.Severity / @outage.Frequency</td><td>@outage.Status</td>
                                 <td><time datetime="@outage.StartsAt.ToString("O")">@outage.StartsAt.ToLocalTime().ToString("g")</time></td>
@@ -126,30 +135,37 @@ else
             }
         }
     </section>
-
+    }
     @if (_selected is not null)
     {
+        <button class="secondary" @onclick="BackToListAsync" disabled="@_busy">Back to outages</button>
         <section aria-labelledby="outage-details">
-            <h2 id="outage-details" tabindex="-1" @ref="_detailsHeading">@_selected.Title</h2>
+            <div class="workspace-bar">
+                <h2 id="outage-details" tabindex="-1" @ref="_detailsHeading">@_selected.Title</h2>
+                <strong>@_selected.Status · @_selected.Type · @_selected.Severity</strong>
+            </div>
+            <p>@_selected.StartsAt.ToLocalTime().ToString("g") — @((_selected.ResolvedAt ?? _selected.EndsAt)?.ToLocalTime().ToString("g") ?? "Open")</p>
             <p>@_selected.Description</p>
             @if (Guid.TryParse(RootNodeId, out var rootId) &&
                  _selected.AffectedNodes.FirstOrDefault(node => node.Id == rootId && node.IsDirectlyAffected) is { } root)
             {
                 <p>Root component: <a href="@($"/inventory/{root.Id}")">@root.Name</a></p>
             }
-            <p>Status: <strong>@_selected.Status</strong>. Listed impact values are the saved incident snapshot.</p>
-            <ul>
+            <h3>Impact snapshot</h3>
+            <ul class="component-status-list">
                 @foreach (var node in _selected.AffectedNodes)
                 {
                     <li>
-                        @node.Name (@node.NodeKind) — @node.ImpactStatus
-                        @(node.IsDirectlyAffected ? " (directly affected)" : " (propagated impact)")
-                        <button class="secondary" @onclick="() => CorrectImpactAsync(node.Id)" disabled="@_busy">Not Actually Affected</button>
+                        <a href="@($"/inventory/{node.Id}")">@node.Name</a>
+                        <span>@node.ImpactStatus · @(node.IsDirectlyAffected ? "Direct" : "Propagated")</span>
+                        @if (CanManage || node.CanCorrectImpact)
+                        { <button class="secondary" @onclick="() => CorrectImpactAsync(node.Id)" disabled="@_busy">Not Actually Affected</button> }
                     </li>
                 }
             </ul>
-            <h3>Update severity and frequency</h3>
-            <div @oninput="() => _severityDirty = true" @onchange="() => _severityDirty = true">
+            @if (CanManage && _selected.Status != "Resolved")
+            {
+            <div class="inventory-actions" @oninput="() => _severityDirty = true" @onchange="() => _severityDirty = true">
             <label for="edit-severity">Severity</label>
             <select id="edit-severity" @bind="_editSeverity">
                 <option value="1">Minor</option><option value="2">Moderate</option><option value="3">Major</option>
@@ -158,8 +174,9 @@ else
             <select id="edit-frequency" @bind="_editFrequency">
                 <option value="1">Rare</option><option value="2">Intermittent</option><option value="3">Frequent</option>
             </select>
-            </div>
             <button class="secondary" @onclick="UpdateAsync" disabled="@_busy">Save severity</button>
+            </div>
+            }
             <h3>Timeline updates</h3>
             @if (_selected.Updates.Count == 0)
             {
@@ -174,10 +191,15 @@ else
                     }
                 </ol>
             }
+            @if (CanManage && _selected.Status != "Resolved")
+            {
             <label for="outage-update">Add update</label>
             <textarea id="outage-update" @bind="_updateMessage" @oninput="() => _updateDirty = true" maxlength="2000"></textarea>
             <button class="secondary" @onclick="AddUpdateAsync" disabled="@_busy">Add timeline update</button>
             <button @onclick="RequestHealthChecksAsync" disabled="@_busy">Request owner health checks</button>
+            }
+            @if (CanManage || Session?.Role == "ServiceDesk")
+            {
             <button class="secondary" @onclick="LoadHealthChecksAsync" disabled="@_busy">View health-check responses</button>
             @if (_healthChecks is not null)
             {
@@ -204,20 +226,23 @@ else
                     </div>
                 }
             }
-            @if (_selected.Status == "Scheduled")
+            }
+            @if (CanManage && _selected.Status == "Scheduled")
             {
                 <button class="secondary" @onclick="ActivateAsync" disabled="@_busy">Activate planned outage</button>
             }
-            @if (_selected.Status != "Resolved")
+            @if (CanManage && _selected.Status != "Resolved")
             {
                 <button @onclick="ResolveAsync" disabled="@_busy">Resolve outage</button>
             }
         </section>
     }
 
+    @if (_selected is null && CanManage)
+    {
     <details class="inventory-detail-section">
         <summary><h2 id="maintenance-preview">Maintenance conflict preview</h2></summary>
-        <p>Select affected inventory in the registration section above and choose a proposed window to find overlapping visible planned maintenance. Academic calendar conflicts are not checked.</p>
+        <p>Checks the components selected above against planned maintenance, not academic calendars.</p>
         <div class="inventory-form" @oninput="() => _previewDirty = true" @onchange="() => _previewDirty = true">
         <label for="preview-start">Proposed start</label>
         <input id="preview-start" type="datetime-local" @bind="_previewStart" />
@@ -242,9 +267,12 @@ else
             }
         }
     </details>
+    }
 }
 
 @code {
+    [CascadingParameter] private Accord.Shared.DemoSession? Session { get; set; }
+    private bool CanManage => Session?.Role is "SystemAdmin" or "IncidentAdmin";
     [SupplyParameterFromQuery(Name = "outageId")] public string? OutageId { get; set; }
     [SupplyParameterFromQuery(Name = "rootNodeId")] public string? RootNodeId { get; set; }
     [SupplyParameterFromQuery(Name = "nodeId")] public string? NodeId { get; set; }
@@ -255,7 +283,7 @@ else
     private List<OutageHealthCheckRequestResponse>? _healthChecks;
     private readonly HashSet<Guid> _selectedNodes = [];
     private string _title = "";
-    private string _search = "", _statusFilter = "";
+    private string _search = "", _statusFilter = "", _nodeSearch = "";
     private string? _description;
     private string _updateMessage = "";
     private short _type = 2;
@@ -278,7 +306,9 @@ else
     private bool HasDrafts => _createDirty || _severityDirty || _updateDirty || _previewDirty;
     private List<OutageResponse> FilteredOutages => _outages
         .Where(outage => outage.Title.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) &&
-            (_statusFilter == "" || outage.Status == _statusFilter)).ToList();
+            (_statusFilter == "" || outage.Status == _statusFilter))
+        .OrderBy(outage => outage.Status switch { "Active" => 0, "Scheduled" => 1, _ => 2 })
+        .ToList();
     private void ResetPage() => _page = 0;
     private void ClearFilters() { _search = _statusFilter = ""; ResetPage(); }
 
@@ -388,8 +418,26 @@ else
         _title = "";
         _description = null;
         await ReloadAsync(response.Value?.Id);
-        if (_error is null) { _updateMessage = ""; _updateDirty = false; _healthChecks = null; }
+        if (_error is null)
+        {
+            _updateMessage = _nodeSearch = "";
+            _selectedNodes.Clear();
+            _updateDirty = false;
+            _healthChecks = null;
+            _focusDetails = _selected is not null;
+        }
     }, discardSeverity: true, discardUpdate: true);
+
+    private async Task BackToListAsync()
+    {
+        if ((_severityDirty || _updateDirty) && !await ConfirmAsync("Discard the unsaved changes to this outage?")) return;
+        _selected = null;
+        _severityDirty = _updateDirty = false;
+        _error = _notice = null;
+        _updateMessage = "";
+        _healthChecks = null;
+        if (OutageId is not null) Navigation.NavigateTo("/outages", replace: true);
+    }
 
     private async Task SelectAsync(Guid id)
     {

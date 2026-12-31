@@ -11,7 +11,7 @@ public sealed record UpdateOutageRequest(
 
 public sealed record OutageNodeResponse(
     Guid Id, string Name, string NodeKind, string ImpactStatus, bool IsDirectlyAffected,
-    IReadOnlyList<Guid>? RootNodeIds = null);
+    IReadOnlyList<Guid>? RootNodeIds = null, bool CanCorrectImpact = false);
 
 public sealed record OutageUpdateResponse(Guid Id, string Message, DateTimeOffset CreatedAt, string CreatedBy);
 

@@ -1,20 +1,22 @@
 @page "/operations"
+@page "/operations/notifications"
+@page "/operations/flow"
 @page "/service-desk"
 @page "/triage"
 @implements IAsyncDisposable
 @using Accord.Shared.Inventory
 
-<PageTitle>Operations - Accord</PageTitle>
+<PageTitle>@Title - Accord</PageTitle>
 
-<h1>Operations dashboard and service-desk triage</h1>
-<p>Current service status, owned services, dependencies, incidents, and support routing.</p>
+<div class="workspace-bar">
+    <h1>@Title</h1>
+    <FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh operational data</FluentButton>
+</div>
 <nav class="section-navigation" aria-label="Operational views">
-    <a href="#dashboard">My dashboard</a>
-    <a href="#triage">Service triage</a>
-    <a href="#catalogue">Application catalogue</a>
-    <a href="#integrations">Integrations</a>
-    <a href="#calendar">Outage calendar</a>
-    <a href="#graph">Layered flow and graph</a>
+    <NavLink href="/operations" Match="NavLinkMatch.All">My services</NavLink>
+    <NavLink href="/triage">Triage</NavLink>
+    <NavLink href="/operations/notifications">Notifications &amp; exports</NavLink>
+    <NavLink href="/operations/flow">Layered flow</NavLink>
 </nav>
 
 @if (_loading && _services.Count == 0)
@@ -27,37 +29,22 @@ else
     {
         <p role="alert" class="error">@_error</p>
     }
-    <p role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (some data may be stale)" : "")</p>
-    <FluentButton Appearance="Appearance.Neutral" OnClick="RefreshAsync" Disabled="@_loading">Refresh operational data</FluentButton>
+    <small role="status">Last successful update: @(_lastUpdated?.ToLocalTime().ToString("g") ?? "Not yet updated")@(_error is not null && _lastUpdated is not null ? " (some data may be stale)" : "")</small>
 
-    @if (CurrentMaintenance.Count > 0)
+    @if (View == "operations")
     {
-        <section class="maintenance-banner" aria-labelledby="maintenance-banner-heading">
-            <h2 id="maintenance-banner-heading">Scheduled and active maintenance</h2>
-            @foreach (var outage in CurrentMaintenance)
-            {
-                <p><strong>@outage.Title</strong> — @outage.StartsAt.ToLocalTime().ToString("g")
-                    @if (outage.EndsAt is DateTimeOffset end)
-                    {
-                        <span> to @end.ToLocalTime().ToString("g")</span>
-                    }
-                </p>
-            }
-        </section>
-    }
-
-    <section id="dashboard" aria-labelledby="dashboard-heading">
-        <h2 id="dashboard-heading">My dashboard</h2>
-        <a href="/attestations">My governance reviews</a>
         @if (_error is null)
         {
             <div class="dashboard-metrics" aria-label="Workspace overview">
-                <div><span>Visible services</span><strong>@_services.Count</strong><small>Available to your account</small></div>
-                <div><span>Owned services</span><strong>@_ownedServices.Count</strong><small>In your workspace</small></div>
-                <div><span>Health checks</span><strong>@_healthChecks.Count</strong><small>Pending your response</small></div>
-                <div><span>Maintenance</span><strong>@CurrentMaintenance.Count</strong><small>Scheduled or active</small></div>
+                <div><a href="/inventory">Visible services</a><strong>@_services.Count</strong></div>
+                <div><a href="#dashboard">Owned services</a><strong>@_ownedServices.Count</strong></div>
+                <div><a href="/outages/health-checks">Health checks</a><strong>@_healthChecks.Count</strong></div>
+                <div><a href="/outages/calendar">Maintenance</a><strong>@CurrentMaintenance.Count</strong></div>
             </div>
         }
+    <section id="dashboard" aria-labelledby="dashboard-heading">
+        <div class="workspace-bar"><h2 id="dashboard-heading">My services</h2>
+            <a href="/attestations">My governance reviews</a></div>
         @if (_ownedServices.Count == 0)
         {
             <p>No visible owned services were found.</p>
@@ -71,7 +58,7 @@ else
                         @foreach (var service in _ownedServices)
                         {
                             <tr>
-                                <td><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button></td>
+                                <td><a href="@($"/inventory/{service.Id}")">@service.Name</a></td>
                                 <td>@service.NodeKind</td>
                                 <td><AccordStatus Status="@service.EffectiveStatus" /></td>
                             </tr>
@@ -80,13 +67,9 @@ else
                 </table>
             </div>
         }
-        <h3>Pending owner health checks</h3>
-        @if (_healthChecks.Count == 0)
+        @if (_healthChecks.Count != 0)
         {
-            <p>No pending owner health checks.</p>
-        }
-        else
-        {
+            <h3>Pending owner health checks</h3>
             <ul>
                 @foreach (var check in _healthChecks)
                 {
@@ -95,22 +78,37 @@ else
             </ul>
         }
     </section>
-
-    <section id="triage" aria-labelledby="triage-heading">
-        <h2 id="triage-heading">Service-desk triage</h2>
-        <p>Search visible inventory, then inspect root causes, ownership, support routing, aliases, and knowledge-base links.</p>
+    @if (CurrentMaintenance.Count > 0)
+    {
+        <section class="maintenance-banner" aria-labelledby="maintenance-banner-heading">
+            <h2 id="maintenance-banner-heading">Scheduled and active maintenance</h2>
+            <ul class="component-status-list">
+                @foreach (var outage in CurrentMaintenance.Take(5))
+                {
+                    <li><a href="@($"/outages?outageId={outage.Id}")">@outage.Title</a> @outage.StartsAt.ToLocalTime().ToString("g")</li>
+                }
+            </ul>
+            <a href="/outages/calendar">Open outage calendar</a>
+        </section>
+    }
+    }
+    else if (View is "triage" or "service-desk")
+    {
+    var services = FilteredServices.ToList();
+    var page = Math.Min(_servicePage, Math.Max(0, (services.Count - 1) / ServicesPerPage));
+    <section id="triage" aria-label="Service search">
         <label for="operations-search">Search by name, kind, effective status, or alias</label>
-        <input id="operations-search" type="search" @bind="_search" @bind:event="oninput" />
+        <input id="operations-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="() => _servicePage = 0" />
         @if (!string.IsNullOrWhiteSpace(_search))
         {
-            <button class="secondary" @onclick='() => _search = ""'>Clear search</button>
+            <button class="secondary" @onclick='() => { _search = ""; _servicePage = 0; }'>Clear search</button>
         }
-        <p role="status">@FilteredServices.Count() visible services match the search.</p>
+        <p role="status">@services.Count visible services match the search.</p>
         <div class="table-container" role="region" aria-label="Visible service inventory" tabindex="0">
             <table>
                 <thead><tr><th scope="col">Service</th><th scope="col">Kind</th><th scope="col">Direct status</th><th scope="col">Effective status</th></tr></thead>
                 <tbody>
-                    @foreach (var service in FilteredServices)
+                    @foreach (var service in services.Skip(page * ServicesPerPage).Take(ServicesPerPage))
                     {
                         <tr>
                             <td><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button></td>
@@ -122,14 +120,23 @@ else
                 </tbody>
             </table>
         </div>
-        @if (!FilteredServices.Any())
+        @if (services.Count > ServicesPerPage)
+        {
+            <nav class="inventory-pagination" aria-label="Service pages">
+                <button class="secondary" disabled="@(page == 0)" @onclick="() => _servicePage = page - 1">Previous</button>
+                <span>Page @(page + 1) of @((services.Count + ServicesPerPage - 1) / ServicesPerPage)</span>
+                <button class="secondary" disabled="@((page + 1) * ServicesPerPage >= services.Count)" @onclick="() => _servicePage = page + 1">Next</button>
+            </nav>
+        }
+        @if (services.Count == 0)
         {
             <p>No visible services match the search.</p>
         }
         @if (_selectedService is not null)
         {
             <section id="service-details" aria-labelledby="service-details-heading">
-                <h3 id="service-details-heading" tabindex="-1" @ref="_serviceDetailsHeading">@_selectedService.Name</h3>
+                <h2 id="service-details-heading" tabindex="-1" @ref="_serviceDetailsHeading">@_selectedService.Name</h2>
+                <a href="@($"/inventory/{_selectedService.Id}")">Open inventory record</a>
                 @if (_detailLoading)
                 {
                     <p>Loading support and dependency details...</p>
@@ -247,9 +254,10 @@ else
                                             </ol>
                                         }
                                     </details>
+                                    @if (Session?.Role is "SystemAdmin" or "IncidentAdmin" or "ServiceDesk")
+                                    {
                                     <details>
                                         <summary>Health-check responses for @outage.Title</summary>
-                                        <p>Responses are available to authorized incident and service-desk staff.</p>
                                         <button class="secondary" @onclick="() => LoadIncidentResponsesAsync(outage.Id)"
                                                 disabled="@_incidentResponseLoading.Contains(outage.Id)">
                                             @(_incidentResponses.ContainsKey(outage.Id) ? "Refresh health-check responses" : "Load health-check responses")
@@ -295,6 +303,7 @@ else
                                             }
                                         }
                                     </details>
+                                    }
                                 </li>
                             }
                         </ol>
@@ -314,38 +323,15 @@ else
                 }
             </section>
         }
+    </section>
+    }
+    else if (View == "operations/notifications")
+    {
+    <section aria-label="Data exports">
         <button class="secondary" @onclick="ExportServiceCsvAsync" disabled="@(_services.Count == 0)">Export visible services (CSV)</button>
         @if (_serviceExportError is not null)
         {
             <p role="alert" class="error">@_serviceExportError</p>
-        }
-    </section>
-
-    <section id="catalogue" aria-labelledby="catalogue-heading">
-        <h2 id="catalogue-heading">Application catalogue</h2>
-        <p>Applications available in the inventory you are authorized to view.</p>
-        <p><a href="/catalogue">Open application catalogue</a></p>
-        <ul>
-            @foreach (var service in _services.Where(service => service.NodeKind == "UserApplication").OrderBy(service => service.Name))
-            {
-                <li><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
-            }
-        </ul>
-    </section>
-
-    <section id="integrations" aria-labelledby="integrations-heading">
-        <h2 id="integrations-heading">Integrations</h2>
-        <p>Automated process records and their integration profiles.</p>
-        <p><a href="/integrations">Open integrations</a></p>
-        <ul>
-            @foreach (var service in _services.Where(service => service.NodeKind == "AutomatedProcess").OrderBy(service => service.Name))
-            {
-                <li><button class="link-button" @onclick="() => SelectServiceFromListAsync(service.Id)">@service.Name</button> — @StatusText(service.EffectiveStatus)</li>
-            }
-        </ul>
-        @if (_services.All(service => service.NodeKind != "AutomatedProcess"))
-        {
-            <p>No visible integration records were found.</p>
         }
     </section>
 
@@ -359,7 +345,7 @@ else
         else
         {
             <ol class="outage-calendar">
-                @foreach (var outage in _outages.OrderBy(outage => outage.StartsAt))
+                @foreach (var outage in _outages.OrderBy(outage => outage.Status == "Resolved").ThenByDescending(outage => outage.StartsAt))
                 {
                     <li id="outage-@outage.Id">
                         <h3>@outage.Title</h3>
@@ -387,7 +373,7 @@ else
                                     @foreach (var affected in outage.AffectedNodes)
                                     {
                                         <li>
-                                            <button class="link-button" @onclick="() => SelectServiceFromListAsync(affected.Id)">@affected.Name</button>
+                                            <a href="@($"/inventory/{affected.Id}")">@affected.Name</a>
                                             — @StatusText(affected.ImpactStatus)
                                             @if (affected.IsDirectlyAffected)
                                             {
@@ -441,8 +427,10 @@ else
         }
     </section>
 
-    <section id="graph" aria-labelledby="graph-heading">
-        <h2 id="graph-heading">Layered flow and graph</h2>
+    }
+    else
+    {
+    <section id="graph" aria-label="Service dependencies">
         <p><a href="/dependencies">Open dependency map</a></p>
         <label for="graph-service">Select a service to inspect its visible dependencies</label>
         <select id="graph-service" value="@(_selectedService?.Id.ToString() ?? string.Empty)" @onchange="OnGraphSelectionChangedAsync">
@@ -559,7 +547,7 @@ else
                                     <li>
                                         @if (_services.Any(service => service.Id == node.Id))
                                         {
-                                            <button class="link-button" @onclick="() => SelectServiceFromListAsync(node.Id)">@node.Name</button>
+                                            <button class="link-button" @onclick="() => SelectServiceAsync(node.Id)">@node.Name</button>
                                         }
                                         else
                                         {
@@ -596,4 +584,5 @@ else
             <p>Select a service to load its accessible graph.</p>
         }
     </section>
+    }
 }

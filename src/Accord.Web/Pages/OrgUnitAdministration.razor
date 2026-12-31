@@ -20,7 +20,9 @@ else if (_data is null)
 }
 else
 {
-    <p>Only system administrators can manage org units, groups, and group membership.</p>
+    <nav class="section-navigation" aria-label="Organization settings">
+        <a href="#org-units-heading">Org units</a><a href="#groups-heading">Groups and members</a><a href="#users-heading">Users</a>
+    </nav>
     <button class="secondary" type="button" @onclick="ReloadDataAsync" disabled="@_busy">Reload data</button>
     <section class="inventory-section" aria-labelledby="org-units-heading">
         <h2 id="org-units-heading">Org units</h2>
@@ -46,9 +48,8 @@ else
     </section>
     <section class="inventory-section" aria-labelledby="groups-heading">
         <h2 id="groups-heading">Groups</h2>
-        <p>Groups belong to one org unit. Selecting an owning group when creating a component grants that group owner access.
-            The creation permission lets group members register eligible components; it does not grant access to existing components.
-            Moving a group retains its memberships and existing component grants.</p>
+        <p>Owning groups receive owner access. Creation rights do not grant access to existing components.
+            Moving a group retains members and grants.</p>
         <label for="group-select">Group</label>
         <select id="group-select" @key="@($"group-{_groupSelectionVersion}")" value="@_groupId" @onchange="SelectGroupAsync" disabled="@_busy">
             <option value="">Add a group</option>

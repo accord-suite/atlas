@@ -2,11 +2,7 @@
 @using Accord.Shared
 
 <PageTitle>Accord</PageTitle>
-<div class="home-intro">
-    <p class="eyebrow">Service intelligence workspace</p>
-    <h1>Accord</h1>
-    <p>Bring your services, dependencies, and operational work into focus.</p>
-</div>
+<h1>Accord</h1>
 
 @if (_error is not null)
 {
@@ -19,9 +15,7 @@
 else if (_session is null)
 {
     <section class="home-session" aria-labelledby="session-heading">
-        <p class="eyebrow">Get started</p>
         <h2 id="session-heading">Choose an impersonation persona</h2>
-        <p>Persona impersonation is not authentication. Use this application only in an isolated environment with fictional data.</p>
         <div class="session-controls">
             <div>
                 <label for="persona">Persona</label>
@@ -38,19 +32,35 @@ else if (_session is null)
 }
 else
 {
-    <section class="home-session" aria-labelledby="session-heading">
-        <p class="eyebrow">Current session</p>
-        <h2 id="session-heading">Ready to explore</h2>
+    <div class="workspace-bar">
         <p>Signed in as <strong>@_session.Name</strong> (@_session.Role).</p>
         <FluentButton Appearance="Appearance.Neutral" OnClick="SignOutAsync" Disabled="@_busy">Sign out</FluentButton>
-    </section>
+    </div>
     <div class="home-quick-links">
         @if (_session.Role is "SystemAdmin" or "ITAnalyst")
-        { <a href="/governance"><strong>Federated partner dashboard</strong><small>Review changes and launch campaigns</small></a> }
-        else
-        { <a href="/attestations"><strong>My reviews</strong><small>Governance campaigns</small></a> }
-        <a href="/operations" aria-label="Open operational dashboard"><span>01 / OPERATIONS</span><strong>Operational dashboard</strong><small>Explore service health, dependencies, and support context.</small><b aria-hidden="true">→</b></a>
-        <a href="/inventory" aria-label="Open inventory"><span>02 / INVENTORY</span><strong>Service inventory</strong><small>Find and manage the components you have access to.</small><b aria-hidden="true">→</b></a>
-        <a href="/dependencies"><span>03 / RELATIONSHIPS</span><strong>Dependency map</strong><small>Understand how your services connect.</small><b aria-hidden="true">→</b></a>
+        {
+            <a href="/governance"><strong>Federated partner dashboard</strong><small>Approve changes or launch a campaign</small></a>
+            <a href="/inventory/new"><strong>Register a component</strong><small>Set ownership and dependencies</small></a>
+        }
+        @if (_session.Role is "IncidentAdmin" or "SystemAdmin")
+        {
+            <a href="/outages"><strong>Manage outages</strong><small>Record, update or resolve incidents</small></a>
+            <a href="/outages/calendar"><strong>Plan maintenance</strong><small>Check the calendar</small></a>
+        }
+        @if (_session.Role == "ServiceDesk")
+        {
+            <a href="/triage"><strong>Triage a service</strong><small>Find impact, contacts and routing</small></a>
+            <a href="/outages"><strong>Check incidents</strong><small>Read updates and owner responses</small></a>
+        }
+        @if (_session.Role == "FederatedPartner")
+        {
+            <a href="/attestations"><strong>Review my components</strong><small>Respond to campaigns</small></a>
+            <a href="/outages/health-checks"><strong>Check service health</strong><small>Respond to owner requests</small></a>
+        }
+        <a href="/inventory" aria-label="Open inventory"><strong>Service inventory</strong><small>Find a component</small></a>
+        <a href="/dependencies"><strong>Explore dependencies</strong><small>Trace upstream and downstream impact</small></a>
+        <a href="/operations" aria-label="Open operational dashboard"><strong>My services</strong><small>Health checks and notifications</small></a>
+        @if (_session.Role == "SystemAdmin")
+        { <a href="/administration/inventory"><strong>Configure inventory</strong><small>Values, groups and taxonomy</small></a> }
     </div>
 }
