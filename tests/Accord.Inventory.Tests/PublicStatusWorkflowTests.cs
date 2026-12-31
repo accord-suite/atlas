@@ -23,6 +23,20 @@ public sealed class PublicStatusWorkflowTests
         new(new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ConnectionString).Options);
 
     [Fact]
+    public void PublishedStatusPrioritizesDisruptionsAndNeverClaimsAnEmptyListIsHealthy()
+    {
+        var renderer = new PublicStatusHtmlRenderer();
+        var html = renderer.Render(new(DateTimeOffset.UtcNow, [
+            new("Service A", "Healthy"), new("Service B", "Outage"), new("Service C", "Degraded")
+        ])).Html;
+        Assert.Contains("Affected: 2 of 3", html);
+        Assert.True(html.IndexOf("Service B", StringComparison.Ordinal) < html.IndexOf("Service A", StringComparison.Ordinal));
+        var empty = renderer.Render(new(DateTimeOffset.UtcNow, [])).Html;
+        Assert.DoesNotContain("All services operational", empty);
+        Assert.Contains("No public production services", empty);
+    }
+
+    [Fact]
     public async Task ExportContainsOnlyEligiblePublicProductionFieldsAndEscapesNames()
     {
         await using var db = CreateContext();
@@ -58,7 +72,9 @@ public sealed class PublicStatusWorkflowTests
         Assert.DoesNotContain($"Unlabeled internal name {unique}", artifact.Html);
         Assert.Contains("lang=\"en\"", artifact.Html);
         Assert.Contains("name=\"viewport\"", artifact.Html);
-        Assert.Contains("<th scope=\"col\">Service</th>", artifact.Html);
+        Assert.Contains("component-status-banner outage", artifact.Html);
+        Assert.Contains("component-status-list", artifact.Html);
+        Assert.Contains("Service outage", artifact.Html);
         Assert.Contains("Outage", artifact.Html);
         Assert.DoesNotContain("<script>", artifact.Html);
         Assert.DoesNotContain("https://", artifact.Html);

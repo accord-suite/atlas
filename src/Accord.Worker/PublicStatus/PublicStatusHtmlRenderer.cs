@@ -18,36 +18,30 @@ public sealed class PublicStatusHtmlRenderer
             <head>
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width, initial-scale=1">
-              <meta name="color-scheme" content="light">
+              <meta name="color-scheme" content="dark">
               <title>Service status</title>
               <style>
-                :root { color-scheme: light; font-family: system-ui, sans-serif; color: #17212b; background: #f5f7fa; }
-                body { margin: 0; }
-                a { color: #075985; }
-                a:focus-visible { outline: 3px solid #0b63ce; outline-offset: 3px; }
-                header, main { max-width: 52rem; margin: 0 auto; padding: 1rem; }
-                header { background: #fff; border-bottom: 1px solid #cbd5e1; }
-                main { padding-top: 1.5rem; }
-                h1 { margin-top: 0; }
-                .updated { color: #334155; }
-                table { width: 100%; border-collapse: collapse; background: #fff; }
-                th, td { padding: .8rem; border: 1px solid #cbd5e1; text-align: left; }
-                th { background: #eaf0f6; }
-                .status { font-weight: 700; }
-                .operational { color: #14532d; }
-                .degraded { color: #713f12; }
-                .outage { color: #7f1d1d; }
-                @media (max-width: 32rem) {
-                  header, main { padding: .75rem; }
-                  th, td { padding: .6rem; }
-                }
+                :root { font: 1rem/1.5 system-ui, sans-serif; color: #edf2f7; background: #15171a; }
+                main { max-width: 860px; margin: 2rem auto; padding: 0 1rem; overflow-wrap: anywhere; }
+                h1, h2 { margin: .2rem 0 .9rem; }
+                p { color: #b7c0cc; }
+                .component-status-banner, li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; padding: .85rem 1rem; }
+                .component-status-banner { border: 1px solid currentColor; border-radius: .5rem; }
+                .operational { color: #b9f4ce; --fill: #173a2b; }
+                .degraded { color: #ffe3a3; --fill: #473719; }
+                .outage { color: #ffd1ce; --fill: #4a2529; }
+                .unknown { color: #e2e8f0; --fill: #303842; }
+                .component-status-banner { background: var(--fill); }
+                section { margin: 1.3rem 0; padding: 1rem; background: #1d2025; border: 1px solid #414750; border-radius: .65rem; }
+                ul { padding: 0; margin: 0; border: 1px solid #525a65; border-radius: .45rem; }
+                li + li { border-top: 1px solid #525a65; }
+                .component-status-label { font-weight: 650; }
               </style>
             </head>
             <body>
-              <header><a href="/">Accord</a></header>
               <main>
+                <p>Accord</p>
                 <h1>Service status</h1>
-                <p>Current status of publicly listed production services.</p>
                 <p class="updated">Last updated: <time datetime="
             """);
         html.Append(WebUtility.HtmlEncode(timestamp));
@@ -61,36 +55,20 @@ public sealed class PublicStatusHtmlRenderer
         }
         else
         {
-            html.Append("""
-                <table>
-                  <caption>Public production service status</caption>
-                  <thead><tr><th scope="col">Service</th><th scope="col">Status</th></tr></thead>
-                  <tbody>
-                """);
-            foreach (var service in snapshot.Services)
+            var summary = PublicStatusPresentation.Summary(snapshot);
+            html.Append($"<div class=\"component-status-banner {summary.ClassName}\"><strong>{summary.Heading}</strong><span>{summary.Count}</span></div>");
+            html.Append("<section><h2>Production services</h2><ul class=\"component-status-list\">");
+            foreach (var service in PublicStatusPresentation.Ordered(snapshot))
             {
-                var (cssClass, icon, label) = service.Status switch
-                {
-                    "Healthy" => ("operational", "&#10003;", "Operational"),
-                    "Degraded" => ("degraded", "&#9888;", "Degraded"),
-                    "Outage" => ("outage", "&#10007;", "Outage"),
-                    _ => ("", "&#63;", "Unknown")
-                };
-                html.Append("<tr><th scope=\"row\">");
+                var status = PublicStatusPresentation.Describe(service.Status);
+                html.Append("<li>");
                 html.Append(WebUtility.HtmlEncode(service.Name));
-                html.Append("</th><td><span class=\"status ");
-                html.Append(cssClass);
-                html.Append("\"><span aria-hidden=\"true\">");
-                html.Append(icon);
-                html.Append("</span> ");
-                html.Append(label);
-                html.Append("</span></td></tr>");
+                html.Append($" <span class=\"component-status-label {status.ClassName}\">{status.Label}</span></li>");
             }
-            html.Append("</tbody></table>");
+            html.Append("</ul></section>");
         }
 
         html.Append("""
-                <footer><p>Status data is provided for information only.</p></footer>
               </main>
             </body>
             </html>

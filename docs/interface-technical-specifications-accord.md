@@ -156,7 +156,7 @@ persona switcher to development.
 | Dependency explorer | `/dependencies` | An authorized complete overview and optional paginated node/relationship browsing provide a graph and synchronized tables in both lenses; the selected-service layered diagram remains a separate focused view. |
 | Outages / calendar | `/outages`, `/outages/calendar` | Active incidents first, separate detail view, searchable component selection. Incident managers record and resolve outages; owners and writers can correct eligible impacts. Academic-calendar integration remains unavailable. |
 | Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate and authorized pending-request views exist. Development sign-in requires returning to the link; production Entra sign-in is task 9. |
-| Status preview | `/public-status-preview` | Authenticated internal re-render, not a public static page. |
+| Status preview | `/public-status-preview` | Authenticated preview shares the static artifact's incident-first list, health banner and UTC timestamp. Both use only sanitized public display names and effective status, not internal history or relationships. |
 | Governance / attestations | `/governance`, `/attestations`, `/attestations/{campaignId}` | Partner activity, campaign launch, scoped reviews and responses. |
 | Administration | `/admin` | Planned and subject to scope, API and authorization. |
 

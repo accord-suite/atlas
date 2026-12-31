@@ -6,47 +6,45 @@
 
 <PageTitle>Public status preview</PageTitle>
 
-    <h1>Public status preview</h1>
-    <p><a href="/">Back to Accord dashboard</a></p>
-    <p>This app preview renders the sanitized status data. The generated static HTML remains a local artifact and is not served here.</p>
+<div class="component-status-page">
+    <header class="workspace-bar">
+        <div><p class="component-status-eyebrow">Public status preview</p><h1>Service status</h1></div>
+        <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh status preview</button>
+    </header>
     @if (_error is not null)
     {
         <div class="error" role="alert">@_error</div>
     }
-    <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh status preview</button>
     @if (_loading && _preview is null)
     {
         <p role="status">Loading public status data...</p>
     }
     @if (_preview is not null)
     {
-        <p role="status">Generated <time datetime="@_preview.GeneratedAt.ToString("O")">@_preview.GeneratedAt.ToLocalTime().ToString("g")</time>@(_error is not null ? " (data may be stale)" : "")</p>
+        <p role="status">Last updated: <time datetime="@_preview.GeneratedAt.ToString("O")">@_preview.GeneratedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'")</time>@(_error is not null ? " (data may be stale)" : "")</p>
         @if (_preview.Services.Count == 0)
         {
             <p>No public production services are currently listed.</p>
         }
         else
         {
-            <div class="table-container" role="region" aria-label="Public production service status" tabindex="0">
-                <table>
-                    <caption>Public production service status</caption>
-                    <thead>
-                        <tr><th scope="col">Service</th><th scope="col">Status</th></tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var service in _preview.Services)
-                        {
-                            var (statusClass, label) = StatusLabel(service.Status);
-                            <tr>
-                                <th scope="row">@service.Name</th>
-                                <td><span class="public-status @statusClass">@label</span></td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            var summary = PublicStatusPresentation.Summary(_preview);
+            <div class="component-status-banner @summary.ClassName">
+                <strong>@summary.Heading</strong><span>@summary.Count</span>
             </div>
+            <section aria-labelledby="public-services">
+                <h2 id="public-services">Production services</h2>
+                <ul class="component-status-list">
+                    @foreach (var service in PublicStatusPresentation.Ordered(_preview))
+                    {
+                        var status = PublicStatusPresentation.Describe(service.Status);
+                        <li>@service.Name <span class="component-status-label @status.ClassName">@status.Label</span></li>
+                    }
+                </ul>
+            </section>
         }
     }
+</div>
 
 @code {
     private PublicStatusPreviewResponse? _preview;
@@ -92,11 +90,4 @@
         }
     }
 
-    private static (string ClassName, string Label) StatusLabel(string status) => status switch
-    {
-        "Healthy" => ("operational", "Operational"),
-        "Degraded" => ("degraded", "Degraded"),
-        "Outage" => ("outage", "Outage"),
-        _ => ("unknown", "Unknown")
-    };
 }

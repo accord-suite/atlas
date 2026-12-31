@@ -963,10 +963,12 @@ async function verifyPublicPreviewRedesign(page) {
     let status = 200;
     await page.route("**/api/public-status/preview", route => status === 200
         ? route.fulfill({ status: 200, json: { generatedAt: "2025-01-01T10:00:00Z",
-            services: [{ name: "Example public service", status: "Healthy" }] } })
+            services: [{ name: "Example public service", status: "Healthy" }, { name: "Example disruption", status: "Degraded" }] } })
         : route.fulfill({ status }));
     await page.goto("http://127.0.0.1:5187/public-status-preview");
     await page.getByText("Example public service").waitFor();
+    await page.locator(".component-status-banner.degraded").getByText("Affected: 1 of 2").waitFor();
+    assert.match(await page.locator(".component-status-list li").first().innerText(), /Example disruption/);
     status = 503;
     await page.getByRole("button", { name: "Refresh status preview" }).click();
     await page.getByRole("status").filter({ hasText: "data may be stale" }).waitFor();
