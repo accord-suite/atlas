@@ -166,3 +166,9 @@ keyboard activation opened the exact downstream neighborhood.
   combine it with affected-only, and both managers can follow the match.
   All five verified an empty intersection, stable center and cleared local
   search after moving to the provider.
+
+- [x] **07 — Direct reach.** The outage with one consumer always ranked
+  above a healthy provider with two. Keep health first for Desk and Incident
+  Admin. Give Admin and Analyst a reach sort and Partner alphabetical lookup.
+  All five verified both orders without moving the center. Counts describe
+  visible, approved direct connections, not total incident impact.

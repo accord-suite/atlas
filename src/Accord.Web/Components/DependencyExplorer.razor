@@ -65,6 +65,14 @@
 }
 <div class="workspace-bar">
     <h2>Components (@_matches.Count)</h2>
+    <div class="inventory-actions">
+        <label for="explorer-sort">Order components</label>
+        <select id="explorer-sort" @bind="_order" @bind:after="SortComponents">
+            <option value="status">Worst health first</option>
+            <option value="consumers">Most direct consumers</option>
+            <option value="name">Name A–Z</option>
+        </select>
+    </div>
     @if (_matches.Count > PageSize)
     {
         <nav class="inventory-actions" aria-label="Explorer pages">
@@ -81,7 +89,7 @@
         <button class="secondary neighbor" data-health="@Health(node)" aria-pressed="@((_focus?.Id == node.Id).ToString().ToLowerInvariant())"
                 @onclick="() => Explore(node)">
             <span>@node.Name</span>
-            <small>@AccordStatus.LabelForStatus(node.EffectiveStatus) · @_downstream[node.Id].Count() downstream</small>
+            <small>@AccordStatus.LabelForStatus(node.EffectiveStatus) · @_downstream[node.Id].Count() direct downstream</small>
         </button>
     }
 </div>
@@ -98,6 +106,7 @@
     private const int PageSize = 12;
     private int _page;
     private string _kind = "", _health = "", _search = "", _neighborSearch = "";
+    private string _order = "status";
     private ElementReference _heading;
     private bool _moveFocus, _affectedOnly;
 
@@ -119,14 +128,18 @@
             _byId.ContainsKey(e.ProviderNodeId) && _byId.ContainsKey(e.ConsumerNodeId)).ToList();
         _upstream = edges.ToLookup(e => e.ConsumerNodeId);
         _downstream = edges.ToLookup(e => e.ProviderNodeId);
-        _nodes = Map.Nodes.OrderBy(Rank).ThenByDescending(n => _downstream[n.Id].Count()).ThenBy(n => n.Name).ToList();
+        SortNodes();
         _trail.RemoveAll(id => !_byId.ContainsKey(id));
         if (!_nodes.Any(n => n.NodeKind == _kind)) _kind = "";
         var page = _page;
         FilterComponents();
         _page = Math.Min(page, Math.Max(0, (_matches.Count - 1) / PageSize));
         if (previous is Guid id && _byId.TryGetValue(id, out var current)) _focus = current;
-        else _neighborSearch = "";
+        else
+        {
+            _focus = _matches.FirstOrDefault();
+            _neighborSearch = "";
+        }
     }
 
     private static string Health(NodeReferenceResponse node) => HealthSummary.Health(node.EffectiveStatus);
@@ -136,6 +149,7 @@
     {
         _neighborSearch = "";
         FilterComponents();
+        _focus = _matches.FirstOrDefault();
     }
 
     private void FilterComponents()
@@ -143,12 +157,30 @@
         _page = 0;
         _matches = _nodes.Where(n => (_kind == "" || n.NodeKind == _kind) && (_health == "" || Health(n) == _health) &&
             n.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-        _focus = _matches.FirstOrDefault();
+    }
+
+    private void SortComponents()
+    {
+        SortNodes();
+        FilterComponents();
+    }
+
+    private void SortNodes()
+    {
+        var sorted = _order switch
+        {
+            "consumers" => Map.Nodes.OrderByDescending(n => _downstream[n.Id].Count()).ThenBy(Rank).ThenBy(n => n.Name),
+            "name" => Map.Nodes.OrderBy(n => n.Name),
+            _ => Map.Nodes.OrderBy(Rank).ThenByDescending(n => _downstream[n.Id].Count()).ThenBy(n => n.Name)
+        };
+        _nodes = sorted.ThenBy(n => n.Id).ToList();
     }
 
     private void Clear()
     {
         _kind = _health = _search = "";
+        _order = "status";
+        SortNodes();
         _affectedOnly = false;
         Find();
     }

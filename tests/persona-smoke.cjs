@@ -108,6 +108,14 @@ async function inventoryJourney(page, role) {
     await upstream.click();
     assert.equal(await neighbors.inputValue(), "");
     assert.equal(await focus.innerText(), "Campus service 02");
+    const picker = page.locator(".component-picker button");
+    assert.match(await picker.first().innerText(), /Demo internal application/);
+    const order = page.getByLabel("Order components");
+    await order.selectOption("consumers");
+    assert.match(await picker.first().innerText(), /Campus service 01.*2 direct downstream/s);
+    assert.equal(await focus.innerText(), "Campus service 02");
+    await order.selectOption("name");
+    assert.match(await picker.nth(1).innerText(), /Campus service 02/);
 }
 
 async function exercise(browser, role) {
