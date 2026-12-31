@@ -794,6 +794,7 @@ Each pass below includes a solution build and the cumulative five-role check.
 3. All five roles returned to the same second page; new searches reset paging.
 4. Direct diagram controls passed measured zoom and fit checks in Chromium.
 5. Searching record dependencies by opposite endpoint preserved diagram zoom.
+6. Local neighbor search combined with affected-only without changing focus.
 
 **Remaining gates:** Task 8 is not complete. The simulated persona
 passes do not replace manual accessibility or human workflow review.

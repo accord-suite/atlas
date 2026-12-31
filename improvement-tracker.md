@@ -42,7 +42,7 @@ record, direct diagram, directional traces and dependency explorer.
 - [x] 03 `0c2efbc` Return to a paged list and query reset passed.
 - [x] 04 `61ec5de` Direct diagram keyboard zoom and fit passed.
 - [x] 05 `c9eb535` Record dependency search and retained zoom passed.
-- [ ] 06 Searching neighbors without moving the focus
+- [x] 06 `1759668` Local search, affected-only and focus checks passed.
 - [ ] 07 Prioritizing high-impact providers
 - [ ] 08 Switching between the neighborhood and full map
 - [ ] 09 Orienting directional traces
