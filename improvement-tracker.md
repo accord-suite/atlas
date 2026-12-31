@@ -45,7 +45,7 @@ record, direct diagram, directional traces and dependency explorer.
 - [x] 06 `1759668` Local search, affected-only and focus checks passed.
 - [x] 07 `655e03c` Health, consumer count and name order passed.
 - [x] 08 `4958a54` Map selection round trips and large-map regression passed.
-- [ ] 09 Orienting directional traces
+- [x] 09 `eca3aaa` Distance, direct-only scope and direction switches passed.
 - [ ] 10 Keeping connections visible while filtering
 
 ## Release checks

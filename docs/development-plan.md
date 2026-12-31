@@ -798,6 +798,8 @@ Each pass below includes a solution build and the cumulative five-role check.
 7. Verified health-first defaults and sorting by visible direct consumers or name.
 8. Selection survived both complete-map scope changes. The map suite passed
    large graphs, paged scopes, access expiry, mobile and accessibility checks.
+9. Scoped traces passed shortest visible distance, direct-only filtering,
+   reversal and reset checks with a two-hop dependency and a separate branch.
 
 **Remaining gates:** Task 8 is not complete. The simulated persona
 passes do not replace manual accessibility or human workflow review.
