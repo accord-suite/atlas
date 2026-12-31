@@ -27,9 +27,14 @@
     private bool _disposed, _updating, _dirty;
     private long _revision;
     private string? _error;
+    private NodeDetailsResponse? _renderedNode;
+    private IReadOnlyList<DependencyResponse>? _renderedDependencies;
 
     protected override void OnParametersSet()
     {
+        if (ReferenceEquals(Node, _renderedNode) && ReferenceEquals(Dependencies, _renderedDependencies)) return;
+        _renderedNode = Node;
+        _renderedDependencies = Dependencies;
         _dirty = true;
         _revision++;
     }

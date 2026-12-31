@@ -7,6 +7,7 @@ const consumer = "40000000-0000-0000-0000-000000000003";
 const incidentTitle = "Registration interruption";
 const latest = "Checking recovery";
 const inventoryOnly = process.env.ACCORD_INVENTORY_MAP_ONLY === "1";
+const campus = number => `41000000-0000-0000-0000-${String(number).padStart(12, "0")}`;
 
 async function seed(api) {
     async function post(path, data, status = 201) {
@@ -14,8 +15,17 @@ async function seed(api) {
         assert.equal(response.status(), status, await response.text());
         if (status !== 204) return response.json();
     }
-    const edge = await post(`nodes/${consumer}/dependencies`, { providerNodeId: provider });
-    await post(`nodes/${consumer}/dependencies/${edge.id}/approval`, { approvalStatus: 1 }, 204);
+    async function connect(from, to) {
+        const edge = await post(`nodes/${to}/dependencies`, { providerNodeId: from });
+        await post(`nodes/${to}/dependencies/${edge.id}/approval`, { approvalStatus: 1 }, 204);
+    }
+    await connect(provider, consumer);
+    if (inventoryOnly) {
+        await connect(campus(1), campus(2));
+        await connect(campus(2), consumer);
+        await connect(campus(3), consumer);
+        await connect(campus(1), campus(4));
+    }
     const incident = await post("outages", {
         title: incidentTitle, type: 2, severity: 3, frequency: 3,
         startsAt: new Date(Date.now() - 60000).toISOString(), affectedNodeIds: [provider]
@@ -62,6 +72,18 @@ async function inventoryJourney(page, role) {
     const original = await zoom();
     await diagram.getByRole("button", { name: "Zoom out" }).press("Enter");
     assert.ok(await zoom() < original);
+    const reduced = await zoom();
+    await page.locator("#inventory-dependencies > summary").click();
+    const dependencies = page.locator("#inventory-dependencies");
+    const connected = dependencies.getByRole("searchbox");
+    assert.equal(await dependencies.locator("li a").count(), 3);
+    await connected.fill("SERVICE 02");
+    assert.equal(await dependencies.locator("li a").innerText(), "Campus service 02");
+    await connected.fill("public");
+    await dependencies.getByText("No matching upstream providers.").waitFor();
+    await connected.clear();
+    assert.equal(await dependencies.locator("li a").count(), 3);
+    assert.equal(await zoom(), reduced);
     await diagram.getByRole("button", { name: "Fit map" }).click();
     assert.equal(await zoom(), original);
     await page.getByRole("link", { name: "Back to inventory" }).click();

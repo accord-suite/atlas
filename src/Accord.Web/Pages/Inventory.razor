@@ -449,20 +449,29 @@
                 </div>
                 <details id="inventory-dependencies" class="inventory-detail-section">
                 <summary><h3>Dependencies</h3></summary>
+                @if (_dependencies.Count > 0)
+                {
+                    <label for="dependency-search">Find a connected component</label>
+                    <input id="dependency-search" type="search" @bind="_dependencySearch" @bind:event="oninput"
+                           disabled="@(_editingDependency is not null)" />
+                }
                 @foreach (var upstream in new[] { true, false })
                 {
                     @foreach (var pending in new[] { false, true })
                     {
                     var matchingDependencies = _dependencies.Where(dependency =>
                         (upstream ? dependency.ConsumerNodeId == detail.Id : dependency.ProviderNodeId == detail.Id) &&
-                        (dependency.ApprovalStatus != 1) == pending).ToArray();
+                        (dependency.ApprovalStatus != 1) == pending &&
+                        (upstream ? dependency.ProviderName : dependency.ConsumerName)
+                            .Contains(_dependencySearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
                     if (pending && matchingDependencies.Length == 0) continue;
                     var heading = pending
                         ? (upstream ? "Pending upstream dependencies" : "Pending downstream dependencies")
                         : (upstream ? "Upstream providers" : "Downstream consumers");
                     <section aria-label="@heading">
                     <h4>@heading</h4>
-                    @if (matchingDependencies.Length == 0) { <p>No visible @(upstream ? "upstream providers" : "downstream consumers").</p> }
+                    @if (matchingDependencies.Length == 0)
+                    { <p>No @(string.IsNullOrWhiteSpace(_dependencySearch) ? "visible" : "matching") @(upstream ? "upstream providers" : "downstream consumers").</p> }
                     else
                     {
                     <ul>

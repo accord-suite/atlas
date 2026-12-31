@@ -152,3 +152,10 @@ keyboard activation opened the exact downstream neighborhood.
   reset, and Admin and Analyst need space to inspect links. Moved the two
   explanatory paragraphs into a legend and shared the map controls. All
   five reduced the actual diagram scale with Enter and restored it with Fit.
+
+- [x] **05 — Record dependency search.** Each role had three providers and
+  no list search. Desk and Incident Admin need the opposite endpoint, not
+  the current record. Partner and inventory managers need drafts and zoom
+  protected. Filtering is disabled during relationship edits. All five
+  narrowed three providers to one, excluded the current name, cleared the
+  filter and retained the reduced diagram scale.

@@ -36,6 +36,7 @@ public partial class Inventory
     private List<NodeReferenceResponse> _nodes = [];
     private List<InventoryListItemResponse> _inventory = [];
     private List<DependencyResponse> _dependencies = [];
+    private string _dependencySearch = "";
     private List<NodeStatusHistoryEntry> _statusHistory = [];
     private List<InventoryUserOption> _ownerOptions = [];
     private List<NodeGroupAccessOption> _groupAccessOptions = [];
@@ -308,6 +309,7 @@ public partial class Inventory
         _vendors = [];
         _taxonomy = null;
         _dependencies.Clear();
+        _dependencySearch = "";
         _statusHistory.Clear();
         _groupAccessOptions.Clear();
         try
