@@ -759,10 +759,13 @@ missing owner email. The following checks use that same workflow unless noted.
     inventory and operations suite passed, including hover, network lens,
     lane expansion, refresh, CSV and automated accessibility.
 
+Layered flow now includes service search, health filtering and responsive
+fit-to-width. The build and five-role workflow passed with combined filters,
+zero results and measured diagram and page widths at 360px.
+
 **Remaining gates:** Task 8 is not complete. The ten simulated persona
 passes do not replace manual accessibility or human workflow review.
-Layered flow still lacks fit-to-viewport and its own search/filter controls;
-encryption metadata is not modeled. Complete the outstanding Fluent control
+Encryption metadata is not modeled. Complete the outstanding Fluent control
 migration before closing this task. Production identity and integration
 testing remain deferred to tasks 9 and 10.
 

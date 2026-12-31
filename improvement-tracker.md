@@ -33,5 +33,7 @@ apply the change and retest it before marking the cycle complete.
 
 ## Release checks
 
-- [ ] Final build and integration checks in progress.
+- [x] Task 8 flow controls — `7fbc28c`. Five roles, combined filters and 360px fit passed.
+- [ ] Task 8 network encryption metadata in progress.
+- [ ] Final build and integration checks.
 - Local commits only. Remote push deferred by request.
