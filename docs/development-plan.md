@@ -578,6 +578,17 @@ recorded outage, not verified uptime; reference-only root attribution remains
 redacted. Isolated component-status and outage-page browser checks passed,
 including overlapping incidents, root links, keyboard access and accessibility.
 
+Main dependency lists and maps now show only approved relationships; proposed
+and flagged relationships remain separately reviewable. Solid and dashed
+dependency arrows show hard and soft strength, with dotted arrows for redacted
+details. Inventory records link to complete authorized upstream and downstream
+maps with clickable nodes, and show their recorded propagated-incident timeline.
+The solution build, four focused PostgreSQL authorization and pagination tests,
+and isolated dependency-map, dependency-management, terminology and
+component-status browser checks passed. Timeline green still means no visible
+recorded outage, not measured uptime. Existing manual accessibility and
+production identity gates remain open.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
