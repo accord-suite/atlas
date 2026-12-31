@@ -29,9 +29,9 @@ apply the change and retest it before marking the cycle complete.
 - [x] 07 — `2356926` Scoped recommendation counts and links passed.
 - [x] 08 — `a94b892` Relationship cues, redaction and affected neighbors passed.
 - [x] 09 — `eaa3878` Focused link, refresh and unavailable target passed.
-- [ ] 10 — In progress: navigate the layered diagram.
+- [x] 10 — `0debb69` Layered flow zoom, keyboard and pointer navigation passed.
 
 ## Release checks
 
-- [ ] Final build and integration checks.
+- [ ] Final build and integration checks in progress.
 - Local commits only. Remote push deferred by request.

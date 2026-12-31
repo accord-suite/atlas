@@ -754,12 +754,17 @@ missing owner email. The following checks use that same workflow unless noted.
 9. Inventory, component status and triage can link to a focused neighborhood.
    Five roles tested inventory round trips and refresh; an unknown ID showed
    a neutral unavailable state.
+10. Layered cards open authorized neighborhoods via pointer or keyboard.
+    The five-role run measured 125% zoom and reset. The full isolated
+    inventory and operations suite passed, including hover, network lens,
+    lane expansion, refresh, CSV and automated accessibility.
 
-**Remaining gates:** Task 8 is not complete. Remaining layered-flow
-interactions are outstanding; encryption
-metadata is not modeled. Complete Fluent control migration and
-manual accessibility review and the remaining representative-persona
-workflow verification before closing this task.
+**Remaining gates:** Task 8 is not complete. The ten simulated persona
+passes do not replace manual accessibility or human workflow review.
+Layered flow still lacks fit-to-viewport and its own search/filter controls;
+encryption metadata is not modeled. Complete the outstanding Fluent control
+migration before closing this task. Production identity and integration
+testing remain deferred to tasks 9 and 10.
 
 ### 9. Production identity and integration boundary
 
