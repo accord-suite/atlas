@@ -23,8 +23,8 @@ apply the change and retest it before marking the cycle complete.
 - [x] 01 — `d8fe4e4` Triage to incident navigation, five roles passed.
 - [x] 02 — `d9fe775` Section navigation and repeat editing passed.
 - [x] 03 — `1588f0a` Outage search by component and type passed.
-- [ ] 04 — In progress: investigate direct and propagated impact.
-- [ ] 05
+- [x] 04 — `c3c500e` Impact counts and search passed.
+- [ ] 05 — In progress: health-prioritized inventory.
 - [ ] 06
 - [ ] 07
 - [ ] 08

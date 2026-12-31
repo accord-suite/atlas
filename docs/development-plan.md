@@ -738,6 +738,8 @@ missing owner email. The following checks use that same workflow unless noted.
    inventory managers reopened a collapsed editor. Browser helper syntax passed.
 3. All roles found outages by direct and propagated components. Type, status,
    return and reset passed, along with the focused outage redesign suite.
+4. All roles verified visible direct and propagated impact counts and search.
+   The focused outage suite also passed after the impact changes.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
