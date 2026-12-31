@@ -45,6 +45,8 @@ public partial class Operations
     private Guid? _hoveredGraphNode;
     private const int GraphLaneLimit = 6;
     private int _flowZoom = 100;
+    private bool _fitFlow;
+    private string _flowSearch = "", _flowHealth = "";
     private string _graphLens = "dependency";
     private OperationalNodeResponse? _selectedService;
     private NodeDetailsResponse? _selectedDetails;
@@ -73,23 +75,27 @@ public partial class Operations
     private IJSObjectReference? _operationsModule;
     private DotNetObjectReference<Operations>? _visibilityCallback;
 
-    private IEnumerable<OperationalNodeResponse> FilteredServices
+    private IEnumerable<OperationalNodeResponse> FilteredServices =>
+        FindServices(_search).Where(service => !_missingContact || service.Owners is { } owners &&
+            !owners.Any(owner => ValidEmail(owner.Email) is not null));
+
+    private IEnumerable<OperationalNodeResponse> FindServices(string query)
     {
-        get
-        {
-            var search = _search.Trim();
-            return _services.Where(service => !_missingContact || service.Owners is { } owners &&
-                    !owners.Any(owner => ValidEmail(owner.Email) is not null))
-                .Where(service =>
+        var search = query.Trim();
+        return _services.Where(service =>
                 service.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 service.NodeKind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 StatusText(service.EffectiveStatus).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 AccordStatus.LabelForStatus(service.EffectiveStatus).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 (service.Aliases?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false))
-                .OrderBy(service => service.EffectiveStatus switch { "Outage" => 0, "Degraded" => 1, _ => 2 })
-                .ThenBy(service => service.Name);
-        }
+            .OrderBy(service => PublicStatusPresentation.Describe(service.EffectiveStatus).Order)
+            .ThenBy(service => service.Name);
     }
+
+    private IEnumerable<OperationalNodeResponse> FlowChoices => FindServices(_flowSearch)
+        .Where(service => _flowHealth == "" || service.EffectiveStatus == _flowHealth);
+
+    private void ClearFlowFilters() => _flowHealth = _flowSearch = "";
 
     private List<OutageResponse> CurrentMaintenance => _outages
         .Where(outage => outage.Type == "Planned" && (outage.Status is "Active" or "Scheduled"))
@@ -260,6 +266,7 @@ public partial class Operations
     private async Task SelectServiceAsync(Guid id)
     {
         _expandedGraphLayers.Clear();
+        if (View == "operations/flow") ClearFlowFilters();
         _selectedService = _services.FirstOrDefault(service => service.Id == id);
         await LoadSelectedServiceAsync();
     }

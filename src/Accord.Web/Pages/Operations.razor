@@ -455,14 +455,28 @@ else
     {
     <section id="graph" aria-label="Service dependencies">
         <p><a href="@(_selectedService is null ? "/dependencies" : $"/dependencies?focus={_selectedService.Id}")">Open dependency map</a></p>
-        <label for="graph-service">Select a service to inspect its visible dependencies</label>
-        <select id="graph-service" value="@(_selectedService?.Id.ToString() ?? string.Empty)" @onchange="OnGraphSelectionChangedAsync">
-            <option value="">Select a service</option>
-            @foreach (var service in _services.OrderBy(service => service.Name))
-            {
-                <option value="@service.Id">@service.Name</option>
-            }
-        </select>
+        @{ var choices = FlowChoices.ToList(); }
+        <div class="inventory-filters">
+            <div><label for="flow-search">Find by service or alias</label>
+                <input id="flow-search" type="search" @bind="_flowSearch" @bind:event="oninput" /></div>
+            <div><label for="flow-health">Service health</label>
+                <select id="flow-health" @bind="_flowHealth">
+                    <option value="">All statuses</option>
+                    <option value="Outage">Outage</option><option value="Degraded">Degraded</option>
+                    <option value="Healthy">Operational</option>
+                </select>
+            </div>
+            <div><label for="graph-service">Select a service (@choices.Count matches)</label>
+                <select id="graph-service" value="@(_selectedService?.Id.ToString() ?? string.Empty)" @onchange="OnGraphSelectionChangedAsync">
+                    <option value="">Select a service</option>
+                    @if (_selectedService is { } current && !choices.Any(service => service.Id == current.Id))
+                    { <option value="@current.Id">@current.Name (current)</option> }
+                    @foreach (var service in choices)
+                    { <option value="@service.Id">@service.Name</option> }
+                </select>
+            </div>
+            <div class="inventory-actions"><FluentButton Appearance="Appearance.Neutral" OnClick="ClearFlowFilters">Clear filters</FluentButton></div>
+        </div>
         @if (_selectedService is not null)
         {
             @if (_graphLoading)
@@ -517,10 +531,11 @@ else
                 <div class="workspace-bar">
                     <h3>Dependency flow</h3>
                     <div class="inventory-actions" role="group" aria-label="Flow scale">
-                        <button class="secondary" disabled="@(_flowZoom == 75)" @onclick="() => _flowZoom -= 25">Zoom out</button>
-                        <button class="secondary" @onclick="() => _flowZoom = 100">Reset zoom</button>
-                        <button class="secondary" disabled="@(_flowZoom == 200)" @onclick="() => _flowZoom += 25">Zoom in</button>
-                        <span role="status">@_flowZoom%</span>
+                        <button class="secondary" aria-pressed="@_fitFlow.ToString().ToLowerInvariant()" @onclick="() => _fitFlow = !_fitFlow">Fit width</button>
+                        <button class="secondary" disabled="@(_fitFlow || _flowZoom == 75)" @onclick="() => _flowZoom -= 25">Zoom out</button>
+                        <button class="secondary" @onclick="() => { _fitFlow = false; _flowZoom = 100; }">Reset zoom</button>
+                        <button class="secondary" disabled="@(_fitFlow || _flowZoom == 200)" @onclick="() => _flowZoom += 25">Zoom in</button>
+                        <span role="status">@(_fitFlow ? "Fit" : $"{_flowZoom}%")</span>
                     </div>
                 </div>
                 <p>A downstream consumer relies on an upstream provider. Arrows show potential status propagation
@@ -528,7 +543,7 @@ else
                     proposed edges are dotted and flagged edges are dash-dotted.</p>
                 <p>Technology without a recorded or accessible sublayer appears under Unclassified technology.</p>
                 <div class="graph-visual-container" role="region" aria-label="Dependency flow diagram" tabindex="0">
-                    <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" style="width: @(820 * _flowZoom / 100)px"
+                    <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" style="@(_fitFlow ? "width: 100%" : $"width: {820 * _flowZoom / 100}px")"
                          role="group" aria-label="Open a component neighborhood">
                         <defs>
                             <marker id="dependency-arrow" viewBox="0 0 10 10" refX="9" refY="5"

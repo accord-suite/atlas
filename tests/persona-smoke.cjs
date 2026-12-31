@@ -175,6 +175,11 @@ async function exercise(browser, role) {
         }
         await go("/operations");
         await page.getByRole("link", { name: "Layered flow" }).click();
+        await page.locator("#flow-search").fill("public");
+        await page.locator("#flow-health").selectOption("Healthy");
+        assert.equal(await page.locator("#graph-service option").count(), 1);
+        await page.locator("#flow-health").selectOption("Outage");
+        assert.equal(await page.locator("#graph-service option").count(), 2);
         await page.locator("#graph-service").selectOption(consumer);
         const diagram = page.getByRole("region", { name: "Dependency flow diagram" });
         const card = diagram.getByRole("link", { name: "Explore Demo internal application: Outage" });
@@ -185,6 +190,12 @@ async function exercise(browser, role) {
         assert.equal(await width(), original * 1.25);
         await page.getByRole("button", { name: "Reset zoom" }).click();
         assert.equal(await width(), original);
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.getByRole("button", { name: "Fit width" }).click();
+        assert.ok(await diagram.evaluate(el => el.scrollWidth <= el.clientWidth));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.getByRole("button", { name: "Reset zoom" }).click();
+        await page.setViewportSize({ width: 1280, height: 720 });
         if (role === "desk") await card.click();
         else await card.press("Enter");
         await page.waitForURL(`**/dependencies?focus=${provider}`);

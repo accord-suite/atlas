@@ -145,8 +145,9 @@ the graph library cannot load. The map refreshes while visible and on visibility
 restoration. Large unbounded graphs can still be expensive to render.
 
 This is a development baseline, not completion of every target in the screen
-inventory above. Remaining layered-flow interactions and governance-attestation links remain
-unimplemented. The browser smoke workflow passed against an isolated fresh
+inventory above. Layered flow includes service search, status filtering,
+fit-to-width, zoom and keyboard links to focused neighborhoods. Dashboard
+links lead to scoped campaign reviews. The browser smoke workflow passed against an isolated fresh
 API/Web host with a disposable fictional database. It covers the operational
 route, automated accessibility scan, mobile reflow, impersonation landing,
 API error recovery, visibility resynchronization, 30-second polling, CSV

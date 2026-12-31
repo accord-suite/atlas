@@ -561,8 +561,9 @@ or controls become available.
   keyboard-accessible “N more” control based only on visible authorized
   records. Draw labeled SVG Bezier connections; dimming on hover or focus is
   supplementary, never the sole way to discover a relationship. Layered
-  cards link to the focused neighborhood. The diagram zooms from 75% to
-  200% and resets to 100% without changing the selected service.
+  cards link to the focused neighborhood. Filter the service picker by
+  search and health without hiding the current selection. The diagram
+  fits the available width or zooms from 75% to 200% and resets to 100%.
 * Dependency lens uses provider → consumer. Hard propagates full status; Soft
   caps Outage at Degraded. Proposed and flagged edges are distinguished and
   do not propagate.
