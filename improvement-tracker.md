@@ -25,8 +25,8 @@ apply the change and retest it before marking the cycle complete.
 - [x] 03 — `1588f0a` Outage search by component and type passed.
 - [x] 04 — `c3c500e` Impact counts and search passed.
 - [x] 05 — `0836d3e` Severity sort, combined filter and history links passed.
-- [ ] 06 — In progress: scoped governance review queues.
-- [ ] 07
+- [x] 06 — `e7924b5` Assignment queues and partner submission passed.
+- [ ] 07 — In progress: surface campaign recommendations.
 - [ ] 08
 - [ ] 09
 - [ ] 10

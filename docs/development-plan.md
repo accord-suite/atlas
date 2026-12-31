@@ -743,6 +743,9 @@ missing owner email. The following checks use that same workflow unless noted.
 5. Inventory status sorting now uses the shared worst-first ranking. All
    roles verified affected-only results and history links. The isolated
    inventory redesign suite passed.
+6. Review queues distinguish assignments from pending and reviewed work.
+   The partner submitted Needs Update, the analyst saw progress, and
+   unassigned roles had no campaign names or actions.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
