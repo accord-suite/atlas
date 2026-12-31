@@ -589,6 +589,11 @@ component-status browser checks passed. Timeline green still means no visible
 recorded outage, not measured uptime. Existing manual accessibility and
 production identity gates remain open.
 
+Catalogue and integration list actions now open the authorized inventory
+record directly. The redundant “Dependency” arrow label was removed while
+line styles and hosting labels remain. The solution build, focused directory
+and dependency-map checks, and full isolated inventory browser workflow passed.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
