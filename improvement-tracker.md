@@ -44,7 +44,7 @@ record, direct diagram, directional traces and dependency explorer.
 - [x] 05 `c9eb535` Record dependency search and retained zoom passed.
 - [x] 06 `1759668` Local search, affected-only and focus checks passed.
 - [x] 07 `655e03c` Health, consumer count and name order passed.
-- [ ] 08 Switching between the neighborhood and full map
+- [x] 08 `4958a54` Map selection round trips and large-map regression passed.
 - [ ] 09 Orienting directional traces
 - [ ] 10 Keeping connections visible while filtering
 
