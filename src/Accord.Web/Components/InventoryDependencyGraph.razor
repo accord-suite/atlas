@@ -56,7 +56,7 @@
             var visualNodes = nodes.Select(node => new VisualNode(node.Key.ToString(), node.Value.Name, node.Value.Kind)).ToArray();
             var visualEdges = approved.Select(edge => new VisualEdge(
                 edge.Id.ToString(), edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString(),
-                edge.RelationshipType is null ? "Relationship" : edge.RelationshipType == 2 ? "Hosting" : "Dependency",
+                edge.RelationshipType is null ? "Relationship" : edge.RelationshipType == 2 ? "Hosting" : "",
                 edge.RelationshipType is null ? "dotted" : edge.Severity == 2 ? "dashed" : "solid",
                 "none", "triangle", edge.RelationshipType == 2 && edge.RequestDirection is not null,
                 edge.ProviderNodeId.ToString(), edge.ConsumerNodeId.ToString())).ToArray();

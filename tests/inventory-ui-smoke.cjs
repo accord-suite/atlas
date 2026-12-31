@@ -432,7 +432,7 @@ async function verifyInventoryDependencySections(page) {
     assert.deepEqual(await page.evaluate(id => {
         const edge = document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id);
         return [edge.data("label"), edge.data("lineStyle")];
-    }, pendingId), ["Dependency", "dashed"]);
+    }, pendingId), ["", "dashed"]);
     await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), provider);
     await page.getByRole("heading", { name: providerName, exact: true }).waitFor();
     await page.locator("#inventory-dependencies > summary").click();
@@ -459,7 +459,7 @@ async function verifyInventoryDependencySections(page) {
     assert.deepEqual(await page.evaluate(id => {
         const edge = document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id);
         return [edge.data("label"), edge.data("lineStyle")];
-    }, edges[0].id), ["Dependency", "solid"]);
+    }, edges[0].id), ["", "solid"]);
     await page.evaluate(id => document.querySelector(".dependency-map-canvas")._cyreg.cy.getElementById(id).emit("tap"), other);
     await page.getByRole("heading", { name: otherName, exact: true }).waitFor();
     await page.locator("#inventory-dependencies > summary").click();
@@ -1522,16 +1522,15 @@ async function verifyDirectoryRedesign(page) {
             name: `Example ${String(index).padStart(2, "0")}`, nodeKind, effectiveStatus: "Healthy"
         })));
     await page.route("**/api/v1/nodes/directory", route => route.fulfill({ status: 200, json: records }));
-    for (const [path, title] of [["catalogue", "Application catalogue"], ["integrations", "Integrations"]]) {
+    for (const [path, title, kind] of [["catalogue", "Application catalogue", 0], ["integrations", "Integrations", 1]]) {
         await page.goto(`http://127.0.0.1:5187/${path}`);
         await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
         await page.getByRole("navigation", { name: `${title} pages` }).getByRole("button", { name: "Next" }).click();
         await page.getByText("Showing 21–26 of 26 visible records.").waitFor();
         await page.getByLabel("Search by name, status, or authorized alias").fill("Example 01");
         await page.getByText("Showing 1–1 of 1 visible records.").waitFor();
-        await page.getByRole("button", { name: "View details for Example 01" }).click();
-        await page.getByText("Profile details are not available at your current access level.").waitFor();
-        await page.waitForFunction(() => document.activeElement === document.querySelector("#directory-detail"), null, { timeout: 5000 });
+        await page.getByRole("link", { name: "View details for Example 01" }).click();
+        await page.waitForURL(`**/inventory/90000000-0000-0000-000${kind}-000000000001`);
         await page.setViewportSize({ width: 320, height: 800 });
         await page.goto(`http://127.0.0.1:5187/${path}`);
         await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
@@ -1547,15 +1546,12 @@ async function verifyDirectoryRedesign(page) {
     await page.getByRole("heading", { name: "Application catalogue", exact: true }).waitFor();
     await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
     await page.getByRole("columnheader", { name: "Target state" }).waitFor();
-    await page.getByRole("button", { name: "View details for Example 01" }).click();
-    await page.getByRole("heading", { name: "Example 01", exact: true }).waitFor();
     await page.getByLabel("Filter by target state").fill("Invest");
     await navigation.getByRole("link", { name: "Integrations", exact: true }).click();
     await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
     await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
     await page.getByRole("columnheader", { name: "Interface type" }).waitFor();
     assert.equal(await page.getByLabel("Filter by interface type").inputValue(), "");
-    assert.equal(await page.getByRole("heading", { name: "Example 01", exact: true }).count(), 0);
     await page.goBack();
     await page.getByRole("heading", { name: "Application catalogue", exact: true }).waitFor();
     await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
@@ -1563,6 +1559,38 @@ async function verifyDirectoryRedesign(page) {
     await page.goForward();
     await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
     await page.unroute("**/api/v1/nodes/directory");
+    const nodeId = "40000000-0000-0000-0000-000000000001";
+    await page.goto("http://127.0.0.1:5187/catalogue");
+    await page.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
+    await page.getByRole("link", { name: "View details for Demo restricted application" }).click();
+    await page.waitForURL(`**/inventory/${nodeId}`);
+    await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();
+    await page.locator("#inventory-profile > summary").click();
+    await page.locator("#profile-queue").fill("Directory navigation queue");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await page.getByRole("status").filter({ hasText: "Profile saved." }).waitFor();
+    await page.goto("http://127.0.0.1:5187/catalogue");
+    await page.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
+    await page.getByRole("link", { name: "View details for Demo restricted application" }).click();
+    await page.waitForURL(`**/inventory/${nodeId}`);
+    await page.locator("#inventory-profile > summary").click();
+    await page.locator("#inventory-profile").getByText("Directory navigation queue", { exact: true }).waitFor();
+
+    const origin = "http://127.0.0.1:5187";
+    const revoke = await page.context().request.post(`${origin}/api/v1/groups/30000000-0000-0000-0000-000000000002/members/20000000-0000-0000-0000-000000000004/remove`,
+        { headers: { Origin: origin } });
+    assert.equal(revoke.status(), 204);
+    const partner = await page.context().browser().newContext();
+    try {
+        await partner.request.post(`${origin}/api/demo/session`, { headers: { Origin: origin }, data: { personaId: "partner" } });
+        const partnerPage = await partner.newPage();
+        await partnerPage.goto(`${origin}/catalogue`);
+        await partnerPage.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
+        await partnerPage.getByRole("link", { name: "View details for Demo restricted application" }).click();
+        await partnerPage.waitForURL(`**/inventory/${nodeId}`);
+        await partnerPage.getByText("Reference access:", { exact: false }).waitFor();
+        assert.equal(await partnerPage.getByText("Private demo details").count(), 0);
+    } finally { await partner.close(); }
 }
 
 async function verifyInventoryRedesign(page) {
@@ -2238,8 +2266,11 @@ async function main() {
         await page.getByRole("heading", { name: "Application catalogue", exact: true }).waitFor();
         await page.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
         const catalogueRow = page.getByRole("row").filter({ hasText: "Demo restricted application" });
-        await catalogueRow.getByRole("button", { name: "View details for Demo restricted application" }).click();
-        await page.getByRole("link", { name: "Open inventory record" }).waitFor();
+        await catalogueRow.getByRole("link", { name: "View details for Demo restricted application" }).click();
+        await page.waitForURL("**/inventory/40000000-0000-0000-0000-000000000001");
+        await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();
+        await page.goto("http://127.0.0.1:5187/catalogue");
+        await page.getByRole("heading", { name: "Application catalogue", exact: true }).waitFor();
         const catalogueAccessibility = await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(catalogueAccessibility.violations.map(item => item.id), [],
@@ -2247,8 +2278,8 @@ async function main() {
         await page.route("**/api/v1/nodes/directory", route => route.fulfill({ status: 401 }));
         await page.getByRole("button", { name: "Refresh Application catalogue" }).click();
         await page.getByRole("alert").waitFor();
-        assert.equal(await page.getByRole("link", { name: "Open inventory record" }).count(), 0,
-            "directory must discard selected details when authorization expires");
+        assert.equal(await page.getByRole("region", { name: "Application catalogue results" }).count(), 0,
+            "directory must discard records when authorization expires");
         await page.unroute("**/api/v1/nodes/directory");
         await page.route("**/api/v1/nodes/directory", route => route.fulfill({
             status: 200,
@@ -2303,27 +2334,9 @@ async function main() {
         assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1,
             "internet-facing filters must exclude Reference-only records");
         await page.getByRole("button", { name: "Reset filters" }).click();
-        await page.route("**/api/v1/nodes/00000000-0000-0000-0000-000000000001", route => route.fulfill({
-            status: 200, contentType: "application/json", body: JSON.stringify({
-                id: "00000000-0000-0000-0000-000000000001", orgUnitId: "00000000-0000-0000-0000-000000000099",
-                profile: { application: {
-                    targetState: "Invest", hasSupportContract: true, deploymentMethod: "Hosted",
-                    technicalFit: "Good", ticketCategoryQueue: "Example queue", supportTier: "Tier 2",
-                    aliases: "Example alias", isCentrallyManaged: true
-                } }
-            })
-        }));
-        await page.getByRole("row").filter({ hasText: "Status example 1" })
-            .getByRole("button", { name: "View details for Status example 1" }).click();
-        const catalogueDetails = page.locator("section").filter({
-            has: page.getByRole("heading", { name: "Status example 1", exact: true })
-        });
-        await catalogueDetails.locator("dt").filter({ hasText: "Support queue" }).locator("+ dd")
-            .getByText("Example queue").waitFor();
-        assert.equal(await catalogueDetails.locator("dt").filter({ hasText: "Vendor" }).locator("+ dd").innerText(), "Example vendor");
-        assert.equal(await catalogueDetails.locator("dt").filter({ hasText: "Support tier" }).locator("+ dd").innerText(), "Tier 2");
-        assert.equal(await catalogueDetails.locator("dt").filter({ hasText: "Aliases" }).locator("+ dd").innerText(), "Example alias");
-        await page.unroute("**/api/v1/nodes/00000000-0000-0000-0000-000000000001");
+        assert.equal(await page.getByRole("row").filter({ hasText: "Status example 1" })
+            .getByRole("link", { name: "View details for Status example 1" }).getAttribute("href"),
+            "/inventory/00000000-0000-0000-0000-000000000001");
         await page.getByLabel("Filter by effective status").selectOption("Unknown");
         assert.equal(await page.getByRole("row").filter({ hasText: "Status example" }).count(), 1);
         await page.getByRole("row").filter({ hasText: "Status example 4" }).waitFor();
@@ -2359,19 +2372,8 @@ async function main() {
         await page.getByText("No visible records match the current filters.").waitFor();
         await page.getByRole("button", { name: "Reset filters" }).click();
         await page.getByRole("row").filter({ hasText: "Reference integration" }).waitFor();
-        await page.route("**/api/v1/nodes/00000000-0000-0000-0000-000000000010", route => route.fulfill({
-            status: 200, contentType: "application/json", body: JSON.stringify({
-                id: "00000000-0000-0000-0000-000000000010", orgUnitId: "00000000-0000-0000-0000-000000000099",
-                profile: { integration: { interfaceType: "REST", assessmentScore: 4.5 } }
-            })
-        }));
-        await integrationRow.getByRole("button", { name: "View details for Example integration" }).click();
-        const integrationDetails = page.locator("section").filter({
-            has: page.getByRole("heading", { name: "Example integration", exact: true })
-        });
-        await integrationDetails.locator("dt").filter({ hasText: "Assessment score" }).locator("+ dd")
-            .getByText("4.5").waitFor();
-        await page.unroute("**/api/v1/nodes/00000000-0000-0000-0000-000000000010");
+        assert.equal(await integrationRow.getByRole("link", { name: "View details for Example integration" }).getAttribute("href"),
+            "/inventory/00000000-0000-0000-0000-000000000010");
         await page.unroute("**/api/v1/nodes/directory");
         await page.getByRole("button", { name: "Refresh Integrations" }).click();
         await page.getByText("No visible integrations records were found.").waitFor();
@@ -2686,7 +2688,9 @@ async function main() {
         await page.getByRole("button", { name: "Edit dependency" }).click();
         await page.getByRole("button", { name: "Save dependency" }).click();
         await page.getByRole("status").filter({ hasText: "No dependency changes to save." }).waitFor();
-        assert.match(await page.locator("main").innerText(), /Approved/);
+        await page.getByRole("region", { name: "Upstream providers" })
+            .getByRole("link", { name: "Demo restricted application" }).waitFor();
+        assert.equal(await page.getByRole("region", { name: "Pending upstream dependencies" }).count(), 0);
         await page.locator("main .accord-status").first().getByText("Degraded").waitFor();
         await page.getByRole("button", { name: "Edit dependency" }).click();
         await page.locator("#edit-dependency-severity").selectOption("1");
@@ -2777,11 +2781,10 @@ async function main() {
                 "Reference-only operational results must contain only the authorized stub fields");
             await partner.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
             const referenceRow = partner.getByRole("row").filter({ hasText: "Demo restricted application" });
-            await referenceRow.getByRole("button", { name: "View details for Demo restricted application" }).click();
-            await partner.getByText("Profile details are not available at your current access level.").waitFor();
-            assert.equal(await partner.getByText("Browser support queue").count(), 0);
-            await partner.goto("http://127.0.0.1:5187/inventory/40000000-0000-0000-0000-000000000001");
+            await referenceRow.getByRole("link", { name: "View details for Demo restricted application" }).click();
+            await partner.waitForURL("**/inventory/40000000-0000-0000-0000-000000000001");
             await partner.getByText("Reference access:", { exact: false }).waitFor();
+            assert.equal(await partner.getByText("Browser support queue").count(), 0);
             const referenceDependenciesStatus = await partner.evaluate(async () =>
                 (await fetch("/api/v1/nodes/40000000-0000-0000-0000-000000000001/dependencies")).status);
             assert.equal(referenceDependenciesStatus, 404,

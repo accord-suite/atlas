@@ -140,7 +140,7 @@ else if (_lastUpdated is not null)
                                     <td>@FieldText(item, item.Integration?.DataFormat)</td>
                                     <td>@FieldText(item, item.Integration?.SlaWindow)</td>
                                 }
-                                <td><button class="link-button directory-details-button" @onclick="() => SelectFromListAsync(item.Id)">View details<span class="visually-hidden"> for @item.Name</span></button></td>
+                                <td><a class="directory-details-button" href="@($"/inventory/{item.Id}")">View details<span class="visually-hidden"> for @item.Name</span></a></td>
                             </tr>
                         }
                     </tbody>
@@ -154,72 +154,8 @@ else if (_lastUpdated is not null)
         }
     </section>
 }
-@if (_selected is not null)
-{
-    <section aria-labelledby="directory-detail">
-        <h2 id="directory-detail" tabindex="-1" @ref="_detailHeading">@_selected.Name</h2>
-        @if (_detailLoading)
-        {
-            <p role="status">Loading details...</p>
-        }
-        else if (_detailError is not null)
-        {
-            <p role="alert" class="error">@_detailError</p>
-        }
-        else if (_details is null)
-        {
-            <p>Profile details are not available at your current access level.</p>
-        }
-        else if (IsCatalogue && _details.Profile?.Application is { } application)
-        {
-            <dl class="operations-details">
-                <dt>Component type</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.ComponentTypeId)</dd>
-                <dt>Ownership and management</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.ManagementId)</dd>
-                <dt>Solution type</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.SolutionTypeId)</dd>
-                <dt>Fit</dt><dd>@ComponentOptionText(_details.ComponentMetadata?.FitId)</dd>
-                <dt>Target state</dt><dd>@(application.TargetState ?? "Not recorded")</dd>
-                <dt>Vendor</dt><dd>@(_selected.Application?.Vendor ?? "Not recorded")</dd>
-                <dt>Support contract</dt><dd>@(application.HasSupportContract ? "In place" : "Not recorded")</dd>
-                <dt>Deployment method</dt><dd>@(application.DeploymentMethod ?? "Not recorded")</dd>
-                <dt>Assessment score</dt><dd>@(application.AssessmentScore?.ToString() ?? "Not recorded")</dd>
-                <dt>Legacy application technical fit</dt><dd>@(application.TechnicalFit ?? "Not recorded")</dd>
-                <dt>Standards status</dt><dd>@(application.StandardsStatus ?? "Not recorded")</dd>
-                <dt>Legacy centrally managed flag</dt><dd>@BoolText(application.IsCentrallyManaged)</dd>
-                <dt>WAF enabled</dt><dd>@BoolText(application.WafEnabled)</dd>
-                <dt>Internet-facing</dt><dd>@BoolText(application.InternetFacing)</dd>
-                <dt>Data residency</dt><dd>@(application.DataResidency ?? "Not recorded")</dd>
-                <dt>Recovery time objective</dt><dd>@(application.Rto ?? "Not recorded")</dd>
-                <dt>Recovery point objective</dt><dd>@(application.Rpo ?? "Not recorded")</dd>
-                <dt>Support queue</dt><dd>@(application.TicketCategoryQueue ?? "Not recorded")</dd>
-                <dt>Support tier</dt><dd>@(application.SupportTier ?? "Not recorded")</dd>
-                <dt>Aliases</dt><dd>@(application.Aliases ?? "Not recorded")</dd>
-            </dl>
-        }
-        else if (!IsCatalogue && _details.Profile?.Integration is { } integration)
-        {
-            <dl class="operations-details">
-                <dt>Interface type</dt><dd>@(integration.InterfaceType ?? "Not recorded")</dd>
-                <dt>Direction</dt><dd>@(integration.Direction ?? "Not recorded")</dd>
-                <dt>Frequency</dt><dd>@(integration.Frequency ?? "Not recorded")</dd>
-                <dt>Volume</dt><dd>@(integration.Volume ?? "Not recorded")</dd>
-                <dt>Data format</dt><dd>@(integration.DataFormat ?? "Not recorded")</dd>
-                <dt>SLA window</dt><dd>@(integration.SlaWindow ?? "Not recorded")</dd>
-                <dt>Assessment score</dt><dd>@(integration.AssessmentScore?.ToString() ?? "Not recorded")</dd>
-            </dl>
-        }
-        else
-        {
-            <p>No profile has been recorded.</p>
-        }
-        <p><a href="@($"/inventory/{_selected.Id}")">Open inventory record</a></p>
-    </section>
-}
-
 @code {
     private List<DirectoryNodeResponse> _items = [];
-    private DirectoryNodeResponse? _selected;
-    private NodeDetailsResponse? _details;
-    private TaxonomyResponse? _taxonomy;
     private string _search = "";
     private string _statusFilter = "";
     private string _wafFilter = "";
@@ -231,13 +167,10 @@ else if (_lastUpdated is not null)
     private string _sort = "name";
     private string _sortOrder = "ascending";
     private string? _directoryPath;
-    private string? _error, _detailError;
-    private bool _loading, _detailLoading, _hidden, _disposed;
-    private bool _focusDetails;
-    private ElementReference _detailHeading;
+    private string? _error;
+    private bool _loading, _hidden, _disposed;
     private int _page;
     private const int PageSize = 20;
-    private long _selectionVersion;
     private DateTimeOffset? _lastUpdated;
     private readonly CancellationTokenSource _cancellation = new();
     private Task? _visibilityInitialization, _polling;
@@ -297,12 +230,6 @@ else if (_lastUpdated is not null)
              !path.Equals("integrations", StringComparison.OrdinalIgnoreCase)) ||
             path.Equals(_directoryPath, StringComparison.OrdinalIgnoreCase)) return false;
         _directoryPath = path;
-        _selectionVersion++;
-        _selected = null;
-        _details = null;
-        _detailError = null;
-        _detailLoading = false;
-        _focusDetails = false;
         ResetFilters();
         _sort = "name";
         _sortOrder = "ascending";
@@ -319,11 +246,6 @@ else if (_lastUpdated is not null)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focusDetails && _selected is not null)
-        {
-            _focusDetails = false;
-            await _detailHeading.FocusAsync();
-        }
         if (firstRender)
         {
             _visibilityInitialization = InitializeVisibilityAsync();
@@ -386,10 +308,6 @@ else if (_lastUpdated is not null)
                 if (result.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
                 {
                     _items = [];
-                    _selected = null;
-                    _details = null;
-                    _selectionVersion++;
-                    _detailLoading = false;
                     _lastUpdated = null;
                 }
             }
@@ -397,19 +315,6 @@ else if (_lastUpdated is not null)
             {
                 _items = result.Value;
                 _lastUpdated = DateTimeOffset.UtcNow;
-                if (_selected is not null)
-                {
-                    var refreshed = _items.FirstOrDefault(item => item.Id == _selected.Id);
-                    if (refreshed is null || refreshed.CanRead is not true)
-                    {
-                        _selectionVersion++;
-                        _details = null;
-                        _detailLoading = false;
-                    }
-                    _selected = refreshed;
-                    if (refreshed is not null && refreshed.CanRead is true)
-                        await SelectAsync(refreshed.Id);
-                }
             }
         }
         catch (HttpRequestException) { _error = "Unable to connect to the Accord API."; }
@@ -417,44 +322,7 @@ else if (_lastUpdated is not null)
         finally { _loading = false; }
     }
 
-    private async Task SelectAsync(Guid id)
-    {
-        var version = ++_selectionVersion;
-        _selected = _items.First(item => item.Id == id);
-        _details = null;
-        _detailError = null;
-        _detailLoading = _selected.CanRead is true;
-        if (!_detailLoading) return;
-        try
-        {
-            var result = await Api.GetAsync(id);
-            if (_disposed || version != _selectionVersion) return;
-            if (!result.IsSuccess || result.Value is null)
-                _detailError = result.Detail ?? $"Unable to load details (HTTP {(int)result.StatusCode}).";
-            else
-            {
-                var taxonomy = await Api.GetTaxonomyAsync();
-                if (_disposed || version != _selectionVersion) return;
-                if (!taxonomy.IsSuccess || taxonomy.Value is null)
-                    _detailError = taxonomy.Detail ?? $"Unable to load component values (HTTP {(int)taxonomy.StatusCode}).";
-                else { _taxonomy = taxonomy.Value; _details = result.Value.Details; }
-            }
-        }
-
-        catch (HttpRequestException) { if (version == _selectionVersion) _detailError = "Unable to connect to the Accord API."; }
-        catch (JsonException) { if (version == _selectionVersion) _detailError = "The Accord API returned an unexpected response."; }
-        finally { if (version == _selectionVersion) _detailLoading = false; }
-    }
-
-    private Task SelectFromListAsync(Guid id)
-    {
-        _focusDetails = true;
-        return SelectAsync(id);
-    }
-
     private static string BoolText(bool? value) => value switch { true => "Yes", false => "No", null => "Not recorded" };
-    private string ComponentOptionText(Guid? id) =>
-        _taxonomy?.ComponentOptions.FirstOrDefault(option => option.Id == id)?.Name ?? "Not recorded";
     private static string FieldText(DirectoryNodeResponse item, string? value) =>
         item.CanRead is true ? value ?? "Not recorded" : "Not available at your access level";
 

@@ -513,6 +513,8 @@ or controls become available.
 * `/integrations` lists authorized `AutomatedProcess` records and interface,
   direction, frequency, volume, format and SLA. Support understandable
   filters, sorting, no-match and error states.
+* Each directory's **View details** link opens the corresponding authorized
+  inventory record rather than a panel below the list.
 * Nadia's security-field filters require authorized server-side projections;
   an absent or inaccessible value is “Not recorded” or unavailable, never
   silently interpreted as false. On small screens use stacked summaries or

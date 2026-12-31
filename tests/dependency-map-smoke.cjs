@@ -92,7 +92,7 @@ async function main() {
             window.testMapGraph.getElementById(ids[0]).data("lineStyle") === "dashed" &&
             window.testMapGraph.getElementById(ids[1]).empty() &&
             window.testMapGraph.getElementById(ids[2]).data("lineStyle") === "dotted" &&
-            window.testMapGraph.getElementById(ids[0]).data("label") === "Dependency", edges.map(edge => edge.id));
+            window.testMapGraph.getElementById(ids[0]).data("label") === "", edges.map(edge => edge.id));
         await page.getByRole("button", { name: "Fit map" }).click();
         await page.getByRole("button", { name: "Zoom in" }).click();
         await page.getByRole("button", { name: "Zoom out" }).click();
