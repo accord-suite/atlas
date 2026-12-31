@@ -734,6 +734,8 @@ missing owner email. The following checks use that same workflow unless noted.
 
 1. Triage now opens the matching outage. All five sessions verified incident
    details, update permissions and the owned-services shortcut.
+2. Record navigation stayed on the component for all five roles. Both
+   inventory managers reopened a collapsed editor. Browser helper syntax passed.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption

@@ -21,8 +21,8 @@ and Federated Partner. Record observations and changes in recommendations.md,
 apply the change and retest it before marking the cycle complete.
 
 - [x] 01 — `d8fe4e4` Triage to incident navigation, five roles passed.
-- [ ] 02 — In progress: record section navigation.
-- [ ] 03
+- [x] 02 — `d9fe775` Section navigation and repeat editing passed.
+- [ ] 03 — In progress: outage lookup by impacted component.
 - [ ] 04
 - [ ] 05
 - [ ] 06
