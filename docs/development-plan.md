@@ -763,9 +763,16 @@ Layered flow now includes service search, health filtering and responsive
 fit-to-width. The build and five-role workflow passed with combined filters,
 zero results and measured diagram and page widths at 360px.
 
+ConnectionEncryptionRequirement adds an optional inventory declaration to
+relationships, not a measurement of traffic. Apply this migration through
+the normal backed-up update process. Four PostgreSQL authorization and edit
+checks, EF model comparison, database-update failure/retry, creation and
+clearing, reapproval, network map and full isolated inventory browser checks
+passed. Both endpoints must be readable to see the requirement.
+
 **Remaining gates:** Task 8 is not complete. The ten simulated persona
 passes do not replace manual accessibility or human workflow review.
-Encryption metadata is not modeled. Complete the outstanding Fluent control
+Complete the outstanding Fluent control
 migration before closing this task. Production identity and integration
 testing remain deferred to tasks 9 and 10.
 

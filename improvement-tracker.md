@@ -34,6 +34,6 @@ apply the change and retest it before marking the cycle complete.
 ## Release checks
 
 - [x] Task 8 flow controls — `7fbc28c`. Five roles, combined filters and 360px fit passed.
-- [ ] Task 8 network encryption metadata in progress.
-- [ ] Final build and integration checks.
+- [x] Task 8 network metadata — `e3bfd37`. Authorization, reapproval, map, update and integrated browser checks passed. Apply `ConnectionEncryptionRequirement` before using this build.
+- [ ] Final build and integration checks in progress.
 - Local commits only. Remote push deferred by request.
