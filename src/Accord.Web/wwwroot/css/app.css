@@ -364,9 +364,10 @@ button.component-timeline-bar:focus-visible { outline: 2px solid white; outline-
 .dependency-line { stroke: #a1d9f3; }
 #dependency-arrow path { fill: #a1d9f3; }
 .dependency-label { fill: #fff; stroke: #15191e; }
-.graph-node-card { fill: #202a32; stroke: #82c8e8; }
+.graph-node-card { fill: #202a32; stroke: var(--signal, #82c8e8); }
+.graph-visual-container a:is(:focus, :hover) .graph-node-card { fill: #233d52; stroke: #fff; stroke-width: 4; }
 .graph-node-name { fill: #fff; }
-.graph-node-status { fill: #d4e5ef; }
+.graph-node-status { fill: var(--signal, #d4e5ef); }
 .dependency-map-canvas { background: #15191e; }
 .home-intro { padding: .5rem 0 1rem; }
 .dashboard-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin: 1.2rem 0 1.5rem; }

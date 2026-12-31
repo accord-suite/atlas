@@ -173,6 +173,22 @@ async function exercise(browser, role) {
             await page.getByRole("link", { name: "Explore visible components" }).waitFor();
             assert.equal(await focused.count(), 0);
         }
+        await go("/operations");
+        await page.getByRole("link", { name: "Layered flow" }).click();
+        await page.locator("#graph-service").selectOption(consumer);
+        const diagram = page.getByRole("region", { name: "Dependency flow diagram" });
+        const card = diagram.getByRole("link", { name: "Explore Demo internal application: Outage" });
+        await card.waitFor();
+        const width = () => diagram.locator("svg").evaluate(el => el.getBoundingClientRect().width);
+        const original = await width();
+        await page.getByRole("button", { name: "Zoom in" }).click();
+        assert.equal(await width(), original * 1.25);
+        await page.getByRole("button", { name: "Reset zoom" }).click();
+        assert.equal(await width(), original);
+        if (role === "desk") await card.click();
+        else await card.press("Enter");
+        await page.waitForURL(`**/dependencies?focus=${provider}`);
+        assert.equal(await focused.innerText(), "Demo internal application");
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {

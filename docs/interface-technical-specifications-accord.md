@@ -559,8 +559,10 @@ or controls become available.
   invented intermediate nodes.
 * Show 6–8 cards per lane, prioritizing degraded/Tier-1 nodes, with a
   keyboard-accessible “N more” control based only on visible authorized
-  records. Draw labeled SVG Bezier connections; dimming on hover is
-  supplementary, never the sole way to discover a relationship.
+  records. Draw labeled SVG Bezier connections; dimming on hover or focus is
+  supplementary, never the sole way to discover a relationship. Layered
+  cards link to the focused neighborhood. The diagram zooms from 75% to
+  200% and resets to 100% without changing the selected service.
 * Dependency lens uses provider → consumer. Hard propagates full status; Soft
   caps Outage at Degraded. Proposed and flagged edges are distinguished and
   do not propagate.

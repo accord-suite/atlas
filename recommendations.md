@@ -102,3 +102,14 @@ the public service with a contact and retained the internal service without one.
   status or triage. All five reopened the exact downstream service, moved
   upstream and kept that focus after refresh. An unavailable ID showed no
   substitute service and offered a way back.
+
+### 10 — Make layered cards usable without a mouse
+
+- [x] Each persona selected the downstream service in Layered flow and found
+  zero interactive diagram nodes. Admin and Analyst need to follow an edge;
+  Incident Admin and Desk need legible health and a quick jump to the affected
+  service. Partner needs the same keyboard route without new access.
+  Visible cards now open the focused explorer. All five measured a 25% width
+  increase and reset. Desk used a pointer; the other four used Enter. The
+  integrated browser suite also passed hover, list and automated accessibility
+  checks. These checks do not replace human assistive-technology testing.

@@ -454,7 +454,7 @@ else
     else
     {
     <section id="graph" aria-label="Service dependencies">
-        <p><a href="/dependencies">Open dependency map</a></p>
+        <p><a href="@(_selectedService is null ? "/dependencies" : $"/dependencies?focus={_selectedService.Id}")">Open dependency map</a></p>
         <label for="graph-service">Select a service to inspect its visible dependencies</label>
         <select id="graph-service" value="@(_selectedService?.Id.ToString() ?? string.Empty)" @onchange="OnGraphSelectionChangedAsync">
             <option value="">Select a service</option>
@@ -514,13 +514,22 @@ else
                 }
                 else
                 {
-                <h3>Dependency flow</h3>
+                <div class="workspace-bar">
+                    <h3>Dependency flow</h3>
+                    <div class="inventory-actions" role="group" aria-label="Flow scale">
+                        <button class="secondary" disabled="@(_flowZoom == 75)" @onclick="() => _flowZoom -= 25">Zoom out</button>
+                        <button class="secondary" @onclick="() => _flowZoom = 100">Reset zoom</button>
+                        <button class="secondary" disabled="@(_flowZoom == 200)" @onclick="() => _flowZoom += 25">Zoom in</button>
+                        <span role="status">@_flowZoom%</span>
+                    </div>
+                </div>
                 <p>A downstream consumer relies on an upstream provider. Arrows show potential status propagation
                     from upstream provider to downstream consumer. Approved Soft Depends on relationships are dashed;
                     proposed edges are dotted and flagged edges are dash-dotted.</p>
                 <p>Technology without a recorded or accessible sublayer appears under Unclassified technology.</p>
                 <div class="graph-visual-container" role="region" aria-label="Dependency flow diagram" tabindex="0">
-                    <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" aria-hidden="true" focusable="false">
+                    <svg viewBox="@($"0 0 820 {GraphVisualHeight}")" style="width: @(820 * _flowZoom / 100)px"
+                         role="group" aria-label="Open a component neighborhood">
                         <defs>
                             <marker id="dependency-arrow" viewBox="0 0 10 10" refX="9" refY="5"
                                     markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -529,27 +538,33 @@ else
                         </defs>
                         @foreach (var lane in GraphVisualLanes())
                         {
-                            <g>
+                            <g aria-hidden="true">
                                 <rect class="graph-lane-background" x="10" y="@lane.Y" width="800" height="@lane.Height" rx="6" />
                                 <text class="graph-lane-label" x="25" y="@(lane.Y + 24)">@lane.Name</text>
                             </g>
                         }
                         @foreach (var edge in GraphVisualEdges())
                         {
-                            <g class="@(DimGraphEdge(edge) ? "graph-dimmed" : null)">
+                            <g aria-hidden="true" class="@(DimGraphEdge(edge) ? "graph-dimmed" : null)">
                                 <path class="@edge.CssClass" d="@edge.Path" marker-end="url(#dependency-arrow)" />
                                 <text class="dependency-label" x="@edge.LabelX" y="@edge.LabelY" text-anchor="middle">@edge.Label</text>
                             </g>
                         }
                         @foreach (var node in GraphVisualNodes())
                         {
-                            <g class="@(DimGraphNode(node.Node.Id) ? "graph-dimmed" : null)"
+                            <a href="@($"/dependencies?focus={node.Node.Id}")"
+                               aria-label="@($"Explore {node.Node.Name}: {AccordStatus.LabelForStatus(node.Node.EffectiveStatus)}")"
+                               class="@(DimGraphNode(node.Node.Id) ? "graph-dimmed" : null)"
+                               data-health="@node.Node.EffectiveStatus"
+                               @onfocus="() => _hoveredGraphNode = node.Node.Id"
+                               @onblur="() => _hoveredGraphNode = null"
                                @onmouseenter="() => _hoveredGraphNode = node.Node.Id"
                                @onmouseleave="() => _hoveredGraphNode = null">
+                                <title>@node.Node.Name</title>
                                 <rect class="graph-node-card" x="@node.X" y="@node.Y" width="220" height="56" rx="6" />
                                 <text class="graph-node-name" x="@(node.X + 10)" y="@(node.Y + 22)">@ShortGraphLabel(node.Node.Name)</text>
-                                <text class="graph-node-status" x="@(node.X + 10)" y="@(node.Y + 43)">@StatusText(node.Node.EffectiveStatus)</text>
-                            </g>
+                                <text class="graph-node-status" x="@(node.X + 10)" y="@(node.Y + 43)">@AccordStatus.LabelForStatus(node.Node.EffectiveStatus)</text>
+                            </a>
                         }
                     </svg>
                 </div>

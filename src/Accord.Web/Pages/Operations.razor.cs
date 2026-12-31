@@ -44,6 +44,7 @@ public partial class Operations
     private readonly HashSet<string> _expandedGraphLayers = [];
     private Guid? _hoveredGraphNode;
     private const int GraphLaneLimit = 6;
+    private int _flowZoom = 100;
     private string _graphLens = "dependency";
     private OperationalNodeResponse? _selectedService;
     private NodeDetailsResponse? _selectedDetails;
