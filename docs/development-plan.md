@@ -751,6 +751,9 @@ missing owner email. The following checks use that same workflow unless noted.
    update and retirement responses, revocation and conflicts.
 8. Five roles traced affected neighbors. The isolated map suite verified
    soft and redacted relationships, filters, traces, reflow and accessibility.
+9. Inventory, component status and triage can link to a focused neighborhood.
+   Five roles tested inventory round trips and refresh; an unknown ID showed
+   a neutral unavailable state.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption

@@ -28,8 +28,8 @@ apply the change and retest it before marking the cycle complete.
 - [x] 06 — `e7924b5` Assignment queues and partner submission passed.
 - [x] 07 — `2356926` Scoped recommendation counts and links passed.
 - [x] 08 — `a94b892` Relationship cues, redaction and affected neighbors passed.
-- [ ] 09 — In progress: open a specific neighborhood from a record.
-- [ ] 10
+- [x] 09 — `eaa3878` Focused link, refresh and unavailable target passed.
+- [ ] 10 — In progress: navigate the layered diagram.
 
 ## Release checks
 
