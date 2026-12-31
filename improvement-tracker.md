@@ -10,8 +10,8 @@ not live user data. No production identity work or shared database upgrades.
 - [x] Governance campaigns and federated dashboard — `1981b1c`, plan `7b5c043`. Five-role campaign workflow passed.
 - [x] Role-based workspace — `adc3a32`. Five-persona navigation, profile saves, outage details and integrated browser workflow passed.
 - [x] Mailpit — `d3a763f`. Six actual messages: create + two updates to a direct and a downstream partner. Seven worker/SMTP checks and migration checks passed.
-- [ ] **In progress:** Public status and preview parity without private data.
-- [ ] Health-first dependency explorer.
+- [x] Public status — `cab149c`. Six publication checks plus mobile preview and automated accessibility passed.
+- [ ] **In progress:** Health-first dependency explorer.
 - [ ] Initial feature recommendations, persona critiques and implementation.
 
 ## Persona improvement cycles

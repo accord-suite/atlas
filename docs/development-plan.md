@@ -644,6 +644,11 @@ propagation, deduplication and restricted name filtering. Seven worker and
 SMTP checks plus migration rollback/retry passed. The worker must be running;
 the check does not establish delivery from a separately deployed instance.
 
+The static public page and authenticated preview share the internal status
+layout, worst-first ordering and UTC summary without expanding the public
+data contract. Six publication checks and the mobile/automated accessibility
+preview workflow passed, including escaping, denied access and failed writes.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
