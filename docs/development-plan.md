@@ -621,6 +621,15 @@ tests passed, including stale reviews, denied access, dependency guards,
 rollback and retry. Apply InventoryReview through the normal backed-up update
 process. This is demo impersonation, not production identity.
 
+System administrators and IT analysts can now launch scoped in-app governance
+campaigns and monitor pending approvals, attributed partner changes and
+responses. My reviews links to current assignments. Confirmation updates
+verification; recommendations do not retire nodes. The build and isolated
+PostgreSQL browser/API workflow passed for all five personas, including
+revocation, stale/duplicate responses, progress and deletion guards. Apply
+GovernanceCampaigns through the backed-up update flow. Email campaigns and
+scheduled dispatch are not included.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
@@ -691,8 +700,8 @@ accessibility and mobile checks. The full inventory workflow passed on retry;
 an earlier run timed out during taxonomy preset activation. Several actions use
 Fluent controls, but many existing form controls still require migration.
 
-**Remaining gates:** Task 8 is not complete. Governance-attestation links
-and remaining layered-flow interactions remain outstanding; encryption
+**Remaining gates:** Task 8 is not complete. Remaining layered-flow
+interactions are outstanding; encryption
 metadata is not modeled. Complete Fluent control migration and
 manual accessibility review and the remaining representative-persona
 workflow verification before closing this task.
