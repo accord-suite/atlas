@@ -48,6 +48,7 @@ public partial class Operations
     private OperationalNodeResponse? _selectedService;
     private NodeDetailsResponse? _selectedDetails;
     private string _search = "";
+    private bool _missingContact;
     private string? _error;
     private string? _detailError;
     private string? _graphError;
@@ -76,7 +77,9 @@ public partial class Operations
         get
         {
             var search = _search.Trim();
-            return _services.Where(service =>
+            return _services.Where(service => !_missingContact || service.Owners is { } owners &&
+                    !owners.Any(owner => ValidEmail(owner.Email) is not null))
+                .Where(service =>
                 service.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 service.NodeKind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 StatusText(service.EffectiveStatus).Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -90,6 +93,11 @@ public partial class Operations
     private List<OutageResponse> CurrentMaintenance => _outages
         .Where(outage => outage.Type == "Planned" && (outage.Status is "Active" or "Scheduled"))
         .OrderBy(outage => outage.StartsAt).ToList();
+
+    private IEnumerable<(OutageResponse Incident, OutageUpdateResponse? Latest)> ActiveIncidents => _outages
+        .Where(item => item.Status == "Active" && item.Type == "Unplanned")
+        .Select(item => (Incident: item, Latest: item.Updates.MaxBy(update => update.CreatedAt)))
+        .OrderByDescending(item => item.Latest?.CreatedAt ?? item.Incident.StartsAt);
 
     private string? PrimaryOwnerEmail => _selectedService?.Owners?
         .Select(owner => ValidEmail(owner.Email)).FirstOrDefault(email => email is not null);

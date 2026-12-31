@@ -1,0 +1,80 @@
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright-core");
+
+const origin = "http://127.0.0.1:5187";
+const provider = "40000000-0000-0000-0000-000000000002";
+const consumer = "40000000-0000-0000-0000-000000000003";
+const incidentTitle = "Registration interruption";
+const latest = "Checking recovery";
+
+async function seed(api) {
+    async function post(path, data, status = 201) {
+        const response = await api.post(`${origin}/api/v1/${path}`, { headers: { Origin: origin }, data });
+        assert.equal(response.status(), status, await response.text());
+        if (status !== 204) return response.json();
+    }
+    const edge = await post(`nodes/${consumer}/dependencies`, { providerNodeId: provider });
+    await post(`nodes/${consumer}/dependencies/${edge.id}/approval`, { approvalStatus: 1 }, 204);
+    const incident = await post("outages", {
+        title: incidentTitle, type: 2, severity: 3, frequency: 3,
+        startsAt: new Date(Date.now() - 60000).toISOString(), affectedNodeIds: [provider]
+    });
+    for (const message of ["Investigating interruption", latest])
+        await post(`outages/${incident.id}/updates`, { message }, 200);
+    await post("governance/campaigns", {
+        title: "Campus review", dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+    });
+}
+
+async function exercise(browser, role) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const go = path => page.locator(`#app-navigation a[href="${path}"]`).click();
+    const manager = role === "admin" || role === "analyst";
+    const responder = role === "admin" || role === "incident";
+    try {
+        await page.goto(origin);
+        await page.locator("#persona").selectOption(role);
+        await page.getByRole("button", { name: "Sign in as persona" }).click();
+        await page.getByRole("button", { name: "Sign out" }).waitFor();
+        if (role === "admin") await seed(context.request);
+        assert.equal(await page.locator('#app-navigation a[href="/governance"]').count(), manager ? 1 : 0);
+        await go("/operations");
+        const handoff = page.locator(".handoff");
+        await handoff.getByText(latest, { exact: false }).waitFor();
+        assert.doesNotMatch(await handoff.innerText(), /Investigating/);
+        await handoff.getByRole("link", { name: incidentTitle }).click();
+        await page.locator("#outage-details").waitFor();
+        assert.equal(await page.getByRole("button", { name: "Add timeline update" }).count(), responder ? 1 : 0);
+        await go("/triage");
+        const rows = page.locator("#triage tbody tr");
+        await rows.filter({ hasText: "Demo public application" }).first().waitFor();
+        await page.getByLabel("Missing owner email").check();
+        assert.equal(await rows.filter({ hasText: "Demo public application" }).count(), 0);
+        await page.locator("#operations-search").fill("internal");
+        assert.equal(await rows.count(), 1);
+        await rows.getByRole("button").click();
+        await page.locator("#service-details-heading").waitFor();
+        await page.locator(".impact-details > summary").click();
+        await page.locator(".impact-details").getByRole("link", { name: incidentTitle }).waitFor();
+        assert.deepEqual(errors, []);
+        console.log(`${role}: passed`);
+    } catch (error) {
+        console.error(role, page.url(), await page.locator("main").innerText().then(text => text.slice(0, 500)));
+        throw error;
+    } finally { await context.close(); }
+}
+
+async function main() {
+    const browser = await chromium.launch(process.env.ACCORD_BROWSER_PATH
+        ? { executablePath: process.env.ACCORD_BROWSER_PATH }
+        : { channel: process.env.ACCORD_BROWSER_CHANNEL || "msedge" });
+    try {
+        for (const role of ["admin", "analyst", "incident", "desk", "partner"]) await exercise(browser, role);
+        console.log("All five persona workflows passed.");
+    } finally { await browser.close(); }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

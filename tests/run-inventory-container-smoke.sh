@@ -9,7 +9,7 @@ if [ "${1:-}" = "--inside" ]; then
     api_log=$3
     test_script=$4
     case "$test_script" in
-        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs|tests/ui-smoke.cjs|tests/inventory-update-smoke.cjs|tests/mailpit-smoke.cjs) ;;
+        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs|tests/ui-smoke.cjs|tests/inventory-update-smoke.cjs|tests/mailpit-smoke.cjs|tests/persona-smoke.cjs) ;;
         *) echo "Invalid browser test script." >&2; exit 2 ;;
     esac
     ip link set lo up
@@ -80,10 +80,11 @@ case "${1:-}" in
     --dependency-map) test_script=tests/dependency-map-smoke.cjs ;;
     --update) test_script=tests/inventory-update-smoke.cjs ;;
     --session) test_script=tests/ui-smoke.cjs ;;
+    --personas) test_script=tests/persona-smoke.cjs ;;
     --mailpit) test_script=tests/mailpit-smoke.cjs ;;
-    *) echo "Usage: $0 [--dependency-map|--update|--session|--mailpit]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--dependency-map|--update|--session|--mailpit|--personas]" >&2; exit 2 ;;
 esac
-if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map|--update|--session]" >&2; exit 2; fi
+if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map|--update|--session|--mailpit|--personas]" >&2; exit 2; fi
 if ! docker image inspect postgres:16 >/dev/null; then
     echo "Cannot inspect postgres:16; ensure Docker is available and the image is present locally." >&2
     exit 1
@@ -160,6 +161,12 @@ else
     done
 fi
 
+if [ "$test_script" = tests/persona-smoke.cjs ]; then
+    docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO node_owners (node_id, user_id, owner_type) VALUES
+('40000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000004', 1);
+SQL
+fi
 if [ "$test_script" = tests/mailpit-smoke.cjs ]; then
     mailpit=$(docker create --network none --pull never axllent/mailpit:latest)
     docker cp "$mailpit:/mailpit" "$temp_dir/mailpit" || { docker rm -v "$mailpit"; exit 1; }

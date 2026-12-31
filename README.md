@@ -108,6 +108,8 @@ namespace. Use fictional data only.
 Pass `--dependency-map` to run the focused map browser checks instead of the
 full inventory workflow, or `--update` to exercise the update page and EF
 migrations against an empty disposable schema.
+Use `--personas` to exercise incident handoff and service triage through
+five independent Chromium sessions signed in using the persona picker.
 
 ## Container publishing
 

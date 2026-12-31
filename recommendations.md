@@ -1,0 +1,24 @@
+# Accord recommendations
+
+These are simulated task reviews, not interviews. Each pass uses Chromium,
+the development persona picker and fictional records in an isolated database.
+The [tracker](improvement-tracker.md) links the work to local commits.
+
+## Initial recommendations: incident handoff
+
+- [x] **Show active incidents on My services.** System Admin needs a current
+  handoff, not another maintenance list. Incident Admin needs a direct link to
+  publish the next update. Service Desk needs the newest note, not the first
+  one. IT Analyst and Federated Partner need the visible impact count without
+  implying that they can manage the incident. Show at most five active
+  unplanned incidents, newest activity first, with a route to the rest.
+- [x] **Find gaps in owner contact coverage.** Service Desk and Incident Admin
+  need to spot missing escalation contacts. System Admin and IT Analyst need
+  a path to correct them; partners should be able to check their own records.
+  Filter readable results by missing usable owner email, alongside search.
+  Restricted fields are unknown, not evidence that a contact is missing.
+  This is not a test of SMTP delivery or partner group membership.
+
+**Verified:** All five roles saw the second note rather than the first, opened
+the linked incident and saw the correct update permissions. Filtering removed
+the public service with a contact and retained the internal service without one.

@@ -42,6 +42,25 @@ else
                 <div><a href="/outages/calendar">Maintenance</a><strong>@CurrentMaintenance.Count</strong></div>
             </div>
         }
+    @if (ActiveIncidents.ToList() is { Count: > 0 } active)
+    {
+        <section aria-labelledby="handoff-heading">
+            <div class="workspace-bar">
+                <h2 id="handoff-heading">Active incidents (@active.Count)</h2>
+                <a href="/outages">All outages</a>
+            </div>
+            <ul class="component-status-list handoff">
+                @foreach (var (incident, latest) in active.Take(5))
+                {
+                    <li>
+                        <a href="@($"/outages?outageId={incident.Id}")">@incident.Title</a>
+                        <small>@incident.Severity · @incident.AffectedNodes.Count visible components</small>
+                        <span>@((latest?.CreatedAt ?? incident.StartsAt).ToLocalTime().ToString("g")) · @(latest?.Message ?? "No updates yet")</span>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
     <section id="dashboard" aria-labelledby="dashboard-heading">
         <div class="workspace-bar"><h2 id="dashboard-heading">My services</h2>
             <a href="/attestations">My governance reviews</a></div>
@@ -99,6 +118,7 @@ else
     <section id="triage" aria-label="Service search">
         <label for="operations-search">Search by name, kind, effective status, or alias</label>
         <input id="operations-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="() => _servicePage = 0" />
+        <label><input type="checkbox" @bind="_missingContact" @bind:after="() => _servicePage = 0" /> Missing owner email</label>
         @if (!string.IsNullOrWhiteSpace(_search))
         {
             <button class="secondary" @onclick='() => { _search = ""; _servicePage = 0; }'>Clear search</button>
