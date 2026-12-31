@@ -56,6 +56,14 @@ async function inventoryJourney(page, role) {
     await pages.getByRole("button", { name: "Next" }).click();
     await grid.getByRole("link", { name: "Demo public application", exact: true }).click();
     await page.locator("#details-heading").waitFor();
+    const diagram = page.getByRole("region", { name: "Direct dependency graph" });
+    const zoom = () => diagram.locator(".dependency-map-canvas").evaluate(el => el._cyreg.cy.zoom());
+    await diagram.getByRole("button", { name: "Fit map" }).click();
+    const original = await zoom();
+    await diagram.getByRole("button", { name: "Zoom out" }).press("Enter");
+    assert.ok(await zoom() < original);
+    await diagram.getByRole("button", { name: "Fit map" }).click();
+    assert.equal(await zoom(), original);
     await page.getByRole("link", { name: "Back to inventory" }).click();
     assert.equal(await search.inputValue(), "faculty");
     assert.match(await pages.innerText(), /Page 2 of 2/);

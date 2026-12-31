@@ -117,11 +117,7 @@ else if (_map is not null)
         <p>Non-boundary node shapes: technology rectangle; application rounded rectangle; automated process hexagon; manual process diamond; business service ellipse; business capability octagon.</p>
         <p>@(_lens == "dependency" ? "Arrows show potential status propagation from upstream provider to downstream consumer. Solid arrows indicate hard dependencies, dashed arrows indicate soft dependencies, and dotted arrows indicate unavailable details. Hosting propagates full status regardless of strength." : "Arrows show recorded request direction, not reciprocal operational dependencies. Missing direction is shown without an arrow.")</p>
         </details>
-        <div class="map-controls">
-            <button class="secondary" @onclick="FitAsync" disabled="@(_graph is null)">Fit map</button>
-            <button class="secondary" @onclick="ZoomInAsync" disabled="@(_graph is null)">Zoom in</button>
-            <button class="secondary" @onclick="ZoomOutAsync" disabled="@(_graph is null)">Zoom out</button>
-        </div>
+        <MapControls Graph="_graph" />
         <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
         @if (VisibleNodes.Count == 0)
         {

@@ -1,0 +1,14 @@
+@using Microsoft.JSInterop
+
+<div class="map-controls" role="group" aria-label="Map controls">
+    <button class="secondary" disabled="@(Graph is null)" @onclick="FitAsync">Fit map</button>
+    <button class="secondary" disabled="@(Graph is null)" @onclick="() => ZoomAsync(1.25)">Zoom in</button>
+    <button class="secondary" disabled="@(Graph is null)" @onclick="() => ZoomAsync(0.8)">Zoom out</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IJSObjectReference? Graph { get; set; }
+
+    private Task FitAsync() => Graph?.InvokeVoidAsync("fit").AsTask() ?? Task.CompletedTask;
+    private Task ZoomAsync(double factor) => Graph?.InvokeVoidAsync("zoom", factor).AsTask() ?? Task.CompletedTask;
+}

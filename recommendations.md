@@ -146,3 +146,9 @@ keyboard activation opened the exact downstream neighborhood.
   again. Record-to-list navigation now retains the page within Inventory,
   clamped to fresh results. All returned to page two and a new query reset
   to page one. No search or owner data is stored in the URL.
+
+- [x] **04 — Direct diagram.** No persona had zoom buttons on a record.
+  Desk and Partner need keyboard controls, Incident Admin needs a quick
+  reset, and Admin and Analyst need space to inspect links. Moved the two
+  explanatory paragraphs into a legend and shared the map controls. All
+  five reduced the actual diagram scale with Enter and restored it with Fit.

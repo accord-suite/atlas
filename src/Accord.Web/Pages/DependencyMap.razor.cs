@@ -353,10 +353,6 @@ public partial class DependencyMap
         }
     }
 
-    private Task FitAsync() => _graph?.InvokeVoidAsync("fit").AsTask() ?? Task.CompletedTask;
-    private Task ZoomInAsync() => _graph?.InvokeVoidAsync("zoom", 1.25).AsTask() ?? Task.CompletedTask;
-    private Task ZoomOutAsync() => _graph?.InvokeVoidAsync("zoom", 0.8).AsTask() ?? Task.CompletedTask;
-
     private string EdgeDirection(DependencyResponse edge) => _lens != "network"
         ? $"{edge.ProviderName} → {edge.ConsumerName}"
         : edge.RequestDirection switch

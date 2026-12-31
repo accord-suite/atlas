@@ -6,9 +6,13 @@
 
 <section aria-labelledby="inventory-graph-heading">
     <h3 id="inventory-graph-heading">Direct dependency graph</h3>
-    <p>Arrows point from upstream providers to downstream consumers. Hosting relationships appear as boundaries; additional hosts remain links. Solid arrows indicate hard dependencies, dashed arrows indicate soft dependencies, and dotted arrows indicate unavailable details. Select a node to open its inventory record.</p>
-    <p>Non-boundary node shapes: technology rectangle; application rounded rectangle; automated process hexagon; manual process diamond; business service ellipse; business capability octagon.</p>
+    <details>
+        <summary>Map legend</summary>
+        <p>Arrows point from upstream providers to downstream consumers. Hosting relationships appear as boundaries; additional hosts remain links. Solid arrows indicate hard dependencies, dashed arrows indicate soft dependencies, and dotted arrows indicate unavailable details. Select a node to open its inventory record.</p>
+        <p>Non-boundary node shapes: technology rectangle; application rounded rectangle; automated process hexagon; manual process diamond; business service ellipse; business capability octagon.</p>
+    </details>
     @if (_error is not null) { <p class="error" role="alert">@_error The dependency lists remain available.</p> }
+    else { <MapControls Graph="_graph" /> }
     <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
 </section>
 
@@ -38,6 +42,7 @@
         _completion = completion;
         try
         {
+            var initializing = _graph is null;
             if (_graph is null)
             {
                 _callback = DotNetObjectReference.Create(this);
@@ -63,6 +68,7 @@
             await _graph.InvokeVoidAsync("update", visualNodes, visualEdges);
             await _graph.InvokeVoidAsync("select", Node.Id.ToString());
             if (revision == _revision) _dirty = false;
+            if (initializing && !_disposed) await InvokeAsync(StateHasChanged);
         }
         catch (JSException)
         {
