@@ -704,7 +704,7 @@ public class InventoryGraphService(
 
     private async Task<bool> IsApproverAsync(ClaimsPrincipal principal, CancellationToken cancellationToken) =>
         await authorization.ResolveUserIdAsync(principal, cancellationToken) is not null &&
-        (principal.IsInRole("SystemAdmin") || principal.IsInRole("GovernanceAdmin"));
+        (NodeAuthorizationService.IsInventoryManager(principal) || principal.IsInRole("GovernanceAdmin"));
 
     private static bool Valid(CreateDependencyRequest request) =>
         ValidDependencyAttributes(request.ProviderNodeId, request.Severity, request.RelationshipType,

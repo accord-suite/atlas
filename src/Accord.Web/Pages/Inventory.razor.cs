@@ -83,7 +83,7 @@ public partial class Inventory
     private int _newSuggestionVersion, _upstreamSuggestionVersion, _downstreamSuggestionVersion;
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
-    private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove;
+    private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove, _inventoryManager;
     private bool _upstreamContextUnavailable, _showHiddenCreate, _showHiddenEdit;
     private bool _addingUpstream, _addingDownstream;
     private int _page;
@@ -299,7 +299,8 @@ public partial class Inventory
             if (version != _loadVersion) return;
             _signedIn = session.IsSuccess;
             _isAdmin = session.Value?.Role == "SystemAdmin";
-            _canApprove = session.Value?.Role is "SystemAdmin" or "GovernanceAdmin";
+            _inventoryManager = session.Value?.Role is "SystemAdmin" or "ITAnalyst";
+            _canApprove = _inventoryManager || session.Value?.Role == "GovernanceAdmin";
             if (!session.IsSuccess)
             {
                 if (session.StatusCode != HttpStatusCode.Unauthorized)
@@ -307,7 +308,7 @@ public partial class Inventory
                 return;
             }
             if (IsCreate && short.TryParse(CreateKind, out var kind) &&
-                Kinds.Any(choice => choice.Value == kind && (_isAdmin || kind <= 4)))
+                Kinds.Any(choice => choice.Value == kind && (_inventoryManager || kind <= 4)))
                 _newKind = kind;
             if (IsList)
             {
@@ -345,7 +346,7 @@ public partial class Inventory
             _taxonomy = taxonomy.Value;
             if (IsCreate)
             {
-                var kinds = ComponentOptions("kind").Where(option => _isAdmin || option.Behavior <= 4).ToArray();
+                var kinds = ComponentOptions("kind").Where(option => _inventoryManager || option.Behavior <= 4).ToArray();
                 if (!kinds.Any(option => option.Behavior == _newKind) && kinds.FirstOrDefault()?.Behavior is short kindBehavior)
                     _newKind = kindBehavior;
                 var environments = ComponentOptions("environment").ToArray();
@@ -697,7 +698,7 @@ public partial class Inventory
     {
         var org = _options?.OrgUnits.FirstOrDefault(org => org.Id == _newOrg);
         var group = _options?.Groups.FirstOrDefault(group => group.Id == _newGroup);
-        if (org is null || (!_isAdmin && group is null) || (group is not null && group.OrgUnitId != org.Id))
+        if (org is null || (!_inventoryManager && group is null) || (group is not null && group.OrgUnitId != org.Id))
         { _error = "Select an authorized org unit and owning group."; return; }
         var response = await Api.CreateAsync(new(_newName, _newKind, org.Id, _newEnvironment,
             ComponentOptionBehavior(_newLifecycleOption) ?? 1, _newCriticality, group?.Id,
@@ -737,6 +738,23 @@ public partial class Inventory
     {
         try { return await Js.InvokeAsync<bool>("confirm", message); }
         catch (JSException) { _error = "Unable to open the confirmation. No changes were made."; return false; }
+    }
+
+    private Task ApproveNodeAsync(NodeDetailsResponse node) => RunAsync(async () =>
+    {
+        if (Check(await Api.ApproveNodeAsync(node.Id, node.RowVersion)))
+            await RefreshAsync(node.Id, "Node approved.");
+    }, reloadsDetails: true);
+
+    private async Task DeleteNodeAsync(NodeDetailsResponse node)
+    {
+        if (_busy || !await ConfirmAsync($"Delete {node.Name} from inventory? The audit record will be retained.")) return;
+        await RunAsync(async () =>
+        {
+            if (!Check(await Api.DeleteNodeAsync(node.Id, node.RowVersion))) return;
+            _dirtySections.Clear();
+            Navigation.NavigateTo("/inventory");
+        }, reloadsDetails: true);
     }
 
     private async Task RetireAsync()

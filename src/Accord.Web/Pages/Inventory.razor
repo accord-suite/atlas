@@ -29,7 +29,7 @@
                             <details class="inventory-add-choices">
                                 <summary>Add a specific kind</summary>
                                 <ul>
-                                    @foreach (var kind in ComponentOptions("kind").Where(choice => _isAdmin || choice.Behavior <= 4))
+                                    @foreach (var kind in ComponentOptions("kind").Where(choice => _inventoryManager || choice.Behavior <= 4))
                                     { <li><a href="@($"/inventory/new?kind={kind.Behavior}")">Add @kind.Name</a></li> }
                                 </ul>
                             </details>
@@ -101,7 +101,7 @@
                     <input id="new-name" @bind="_newName" maxlength="200" required />
                     <label for="new-kind">Kind</label>
                     <select id="new-kind" @bind="_newKind" @bind:after="ValidateNewProvider">
-                        @foreach (var option in ComponentOptions("kind").Where(option => _isAdmin || option.Behavior <= 4))
+                        @foreach (var option in ComponentOptions("kind").Where(option => _inventoryManager || option.Behavior <= 4))
                         { <option value="@option.Behavior">@option.Name</option> }
                     </select>
                     <label for="new-component-type">Component type (required)</label>
@@ -114,9 +114,9 @@
                         <option value="">Select an org unit</option>
                         @foreach (var org in _options.OrgUnits) { <option value="@org.Id">@org.Name</option> }
                     </select>
-                    <label for="new-group">Owning group @(!_isAdmin ? "(required)" : "(optional)")</label>
-                    <select id="new-group" @bind="_newGroup" required="@(!_isAdmin)">
-                        <option value="">@(_isAdmin ? "No group" : "Select a group")</option>
+                    <label for="new-group">Owning group @(!_inventoryManager ? "(required)" : "(optional)")</label>
+                    <select id="new-group" @bind="_newGroup" required="@(!_inventoryManager)">
+                        <option value="">@(_inventoryManager ? "No group" : "Select a group")</option>
                         @foreach (var group in _options.Groups.Where(group => group.OrgUnitId == _newOrg)) { <option value="@group.Id">@group.Name</option> }
                     </select>
                     <label for="new-management">Ownership and management (required)</label>
@@ -363,6 +363,13 @@
             <section aria-labelledby="details-heading" class="inventory-section">
                 <p><a href="/inventory">Back to inventory</a></p>
                 <h2 id="details-heading">@detail.Name</h2>
+                @if (detail.NeedsApproval)
+                {
+                    <div class="notice">Partner changes awaiting review
+                        @if (_inventoryManager)
+                        { <button type="button" disabled="@_busy" @onclick="() => ApproveNodeAsync(detail)">Approve node</button> }
+                    </div>
+                }
                 <p>@KindLabel(detail.NodeKind) | @EnvironmentLabel(detail.Environment) | @LifecycleLabel(detail.ComponentMetadata?.LifecycleOptionId, detail.LifecycleStage) | @detail.CriticalityTier | @detail.VisibilityTier</p>
                 @if (detail.LifecycleStage == "Retired")
                 {
@@ -622,6 +629,8 @@
                         </fieldset>
                         <button type="submit" disabled="@_busy">Save changes</button>
                     </form>
+                    @if (_inventoryManager)
+                    { <button type="button" class="secondary" disabled="@_busy" @onclick="() => DeleteNodeAsync(detail)">Delete node</button> }
                     </details>
                 }
                 @if (_profile is not null && (CanWrite(detail) || ProfileValues(detail.Profile).Any()))

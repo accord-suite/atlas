@@ -45,7 +45,7 @@ async function main() {
         await page.getByRole("heading", { name: "Database update" }).waitFor();
         const details = await (await context.request.get(`${base}/api/system/update`)).json();
         assert.equal(details.state, "UpdateRequired");
-        assert.equal(details.pendingMigrations.length, 1);
+        assert.ok(details.pendingMigrations.length > 0);
         assert.equal((await context.request.post(`${base}/api/system/update`, {
             headers: origin, data: { backupConfirmed: false }
         })).status(), 400);
@@ -72,7 +72,7 @@ async function main() {
             VALUES ('99999999999999_FutureMigration', '10.0.0')`);
         await page.getByText("The database history is incompatible", { exact: false }).waitFor({ timeout: 25000 });
         sql(`DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '99999999999999_FutureMigration'`);
-        await page.getByText("1 pending migration(s).").waitFor({ timeout: 25000 });
+        await page.getByText(`${details.pendingMigrations.length} pending migration(s).`).waitFor({ timeout: 25000 });
         assert.equal(await update.isDisabled(), true);
         await page.getByLabel("I confirm that a database backup has been performed.").check();
 
@@ -83,7 +83,7 @@ async function main() {
         sql(`INSERT INTO users (id, display_name, external_subject_id)
             VALUES ('20000000-0000-0000-0000-000000000001', 'Impersonated system administrator', 'admin')`);
         assert.equal((await context.request.get(`${base}/api/v1/nodes/inventory`)).status(), 200);
-        assert.equal(sql(`SELECT count(*) FROM "__EFMigrationsHistory"`), "1");
+        assert.equal(sql(`SELECT count(*) FROM "__EFMigrationsHistory"`), String(details.pendingMigrations.length));
         sql(`INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
             VALUES ('99999999999999_FutureMigration', '10.0.0')`);
         await page.getByRole("heading", { name: "Accord is being updated" }).waitFor({ timeout: 25000 });

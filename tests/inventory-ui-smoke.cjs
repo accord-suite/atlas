@@ -2182,6 +2182,54 @@ async function verifyGroupAccessEditor(page) {
     } finally { await partnerContext.close(); }
 }
 
+async function verifyAnalyst(page) {
+    const origin = "http://127.0.0.1:5187";
+    const post = (path, data) => page.context().request.post(`${origin}/api/${path}`, { headers: { Origin: origin }, data });
+    const signIn = async personaId => assert.equal((await post("demo/session", { personaId })).status(), 200);
+    const name = `Partner component ${Date.now()}`;
+    const request = { name, nodeKind: 2, environment: 1, lifecycleStage: 1, criticalityTier: 2,
+        orgUnitId: "10000000-0000-0000-0000-000000000001", ownerGroupId: "30000000-0000-0000-0000-000000000001" };
+    await signIn("partner");
+    const created = await post("v1/nodes", request);
+    assert.equal(created.status(), 201, await created.text());
+    const id = (await created.json()).id;
+    const read = () => page.context().request.get(`${origin}/api/v1/nodes/${id}`);
+    const first = await (await read()).json();
+    assert.equal(first.needsApproval, true);
+    for (const action of ["approve", "delete"])
+        assert.equal((await post(`v1/nodes/${id}/${action}`, { rowVersion: first.rowVersion })).status(), 403);
+    assert.equal((await post(`v1/nodes/${id}/name`, { name: `${name} updated` })).status(), 204);
+    await signIn("analyst");
+    assert.equal((await post(`v1/nodes/${id}/approve`, { rowVersion: first.rowVersion })).status(), 409);
+    assert.equal((await post("v1/nodes/import/validate", { csv: "" })).status(), 403);
+    assert.equal((await post("v1/nodes", { ...request, name: `Business ${name}`, nodeKind: 5, ownerGroupId: null })).status(), 201);
+    await page.goto(`${origin}/inventory/${id}`);
+    await page.getByRole("button", { name: "Approve node", exact: true }).click();
+    await page.getByText("Node approved.", { exact: true }).waitFor();
+    assert.equal((await (await read()).json()).needsApproval, false);
+    await page.locator("#inventory-edit > summary").click();
+    await page.locator("#edit-name").fill(`${name} reviewed`);
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+    await page.getByRole("heading", { name: `${name} reviewed`, exact: true }).waitFor();
+    await signIn("partner");
+    assert.equal((await post(`v1/nodes/${id}/name`, { name })).status(), 204);
+    assert.equal((await (await read()).json()).needsApproval, true);
+    await signIn("analyst");
+    assert.equal((await post(`v1/nodes/${id}/delete`, { rowVersion: first.rowVersion })).status(), 409);
+    const edge = await post(`v1/nodes/${id}/dependencies`, { providerNodeId: "40000000-0000-0000-0000-000000000001" });
+    assert.equal(edge.status(), 201, await edge.text());
+    const edgePath = `v1/nodes/${id}/dependencies/${(await edge.json()).id}`;
+    assert.equal((await post(`${edgePath}/approval`, { approvalStatus: 1 })).status(), 204);
+    assert.equal((await post(`v1/nodes/${id}/delete`, { rowVersion: (await (await read()).json()).rowVersion })).status(), 409);
+    assert.equal((await post(`${edgePath}/remove`, {})).status(), 204);
+    await page.reload();
+    await page.locator("#inventory-edit > summary").click();
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Delete node" }).click();
+    await page.waitForURL(`${origin}/inventory`);
+    assert.equal((await read()).status(), 404);
+}
+
 async function main() {
     const browser = await chromium.launch({ ...launchOptions, headless: true });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -2193,6 +2241,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_ANALYST_ONLY === "1") {
+            await verifyAnalyst(page);
+            console.log("IT analyst browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_CUSTOMIZATION_ONLY === "1") {
             await verifyCustomizationEditors(page);
             console.log("Customization editor browser checks passed.");

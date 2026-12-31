@@ -15,9 +15,12 @@ public sealed class VisibleInventoryNode
 
 public class NodeAuthorizationService(InventoryDbContext db)
 {
+    internal static bool IsInventoryManager(ClaimsPrincipal principal) =>
+        principal.IsInRole("SystemAdmin") || principal.IsInRole("ITAnalyst");
+
     public virtual IQueryable<VisibleInventoryNode> VisibleNodes(ClaimsPrincipal principal, Guid userId)
     {
-        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
+        var privileged = IsInventoryManager(principal) || principal.IsInRole("IncidentAdmin") ||
                          principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
         return from node in db.Nodes.AsNoTracking()
                join nodeOrg in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals nodeOrg.Id
@@ -68,6 +71,7 @@ public class NodeAuthorizationService(InventoryDbContext db)
                             where permission.NodeId == nodeId && member.UserId == userId.Value
                             select (short?)permission.AccessLevel)
             .MaxAsync(cancellationToken) ?? 0;
+        if (principal.IsInRole("ITAnalyst")) access = Math.Max(access, (short)NodeAccessLevel.Write);
         if (node.VisibilityTier is VisibilityTier.Internal or VisibilityTier.Public ||
             principal.IsInRole("IncidentAdmin") || principal.IsInRole("ServiceDesk") ||
             principal.IsInRole("GovernanceAdmin"))
@@ -88,7 +92,7 @@ public class NodeAuthorizationService(InventoryDbContext db)
         if (ownerGroupId is not null && !await db.Groups.AnyAsync(
                 group => group.Id == ownerGroupId && group.OrgUnitId == orgUnitId, cancellationToken))
             return false;
-        if (principal.IsInRole("SystemAdmin")) return true;
+        if (IsInventoryManager(principal)) return true;
         if (layer == ArchitectureLayer.Business || ownerGroupId is null) return false;
         return await (from grp in db.Groups.AsNoTracking()
                       join org in db.OrgUnits.AsNoTracking() on grp.OrgUnitId equals org.Id

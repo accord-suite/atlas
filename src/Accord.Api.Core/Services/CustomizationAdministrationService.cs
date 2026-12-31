@@ -201,7 +201,7 @@ public class CustomizationAdministrationService(
         }
         node.CustomAttributes = JsonDocument.Parse(attributes.ToJsonString());
         node.UpdatedAt = DateTimeOffset.UtcNow;
-        await audit.RecordAsync(principal, nodeId, "node.custom-fields.edit", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.custom-fields.edit", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This component changed. Reload it before saving custom fields."); }
         await transaction.CommitAsync(cancellationToken);

@@ -10,7 +10,8 @@ public sealed record InventoryListItemResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Environment,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleStage,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Owners,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? LifecycleOptionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? LifecycleOptionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NeedsApproval = null);
 public sealed record OperationalNodeResponse(
     Guid Id, string Name, string NodeKind, string? DirectStatus, string? EffectiveStatus,
     string? KnowledgebaseUrl, string? TicketCategoryQueue, string? SupportTier, string? Aliases,
@@ -38,7 +39,8 @@ public sealed record NodeDetailsResponse(
     string? PublicDisplayName, string? Description, string? ServiceUrl, string? DocumentationUrl,
     string? KnowledgebaseUrl, string? CodeRepoUrl, uint RowVersion, string AccessLevel,
     IReadOnlyList<NodeOwnerResponse> Owners, NodeProfileResponse? Profile, IReadOnlyList<TaxonomyOptionResponse> Tags,
-    JsonElement CustomAttributes, ComponentMetadata? ComponentMetadata = null);
+    JsonElement CustomAttributes, ComponentMetadata? ComponentMetadata = null, bool NeedsApproval = false);
+public sealed record NodeActionRequest(uint? RowVersion);
 
 public sealed record ComponentMetadata(
     Guid? ComponentTypeId, Guid? ManagementId, Guid? SolutionTypeId, Guid? LifecycleOptionId,

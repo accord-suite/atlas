@@ -4,6 +4,7 @@ INSERT INTO org_units (id, name) VALUES
 ('10000000-0000-0000-0000-000000000002', 'Other demo faculty');
 
 INSERT INTO users (id, display_name, external_subject_id) VALUES
+('20000000-0000-0000-0000-000000000005', 'Demo IT analyst', 'analyst'),
 ('20000000-0000-0000-0000-000000000001', 'Demo administrator', 'admin'),
 ('20000000-0000-0000-0000-000000000002', 'Demo incident administrator', 'incident'),
 ('20000000-0000-0000-0000-000000000003', 'Demo service desk', 'desk'),

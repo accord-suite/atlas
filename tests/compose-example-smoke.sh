@@ -53,9 +53,9 @@ fi
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
     'SELECT count(*) FROM nodes' | grep -qx 0
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
-    'SELECT count(*) FROM "__EFMigrationsHistory"' | grep -qx 1
+    'SELECT count(*) FROM "__EFMigrationsHistory"' | grep -qx "$(grep -c 'INSERT INTO \"__EFMigrationsHistory\"' "$root/db-init/accord-baseline.sql")"
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
-    "SELECT count(*) FROM users WHERE external_subject_id IN ('admin', 'incident', 'desk', 'partner')" | grep -qx 4
+    "SELECT count(*) FROM users WHERE external_subject_id IN ('admin', 'incident', 'desk', 'partner', 'analyst')" | grep -qx 5
 compose exec -T db psql -U accord_demo -d accord_demo -v ON_ERROR_STOP=1 -Atqc \
     "SELECT to_regclass('public.demo_nodes') IS NULL" | grep -qx t
 ready=false

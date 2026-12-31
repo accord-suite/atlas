@@ -31,6 +31,7 @@ public class Node : SoftDeletableEntity
     public string? TechnicalContact { get; set; }
     public JsonDocument CustomAttributes { get; set; } = JsonDocument.Parse("{}");
     public DateTimeOffset? LastVerifiedAt { get; set; }
+    public bool NeedsApproval { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public uint RowVersion { get; set; }

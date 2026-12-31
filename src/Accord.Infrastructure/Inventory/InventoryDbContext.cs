@@ -140,6 +140,7 @@ internal sealed class NodeConfiguration : IEntityTypeConfiguration<Node>
         entity.HasOne<ComponentOption>().WithMany().HasForeignKey(node => node.FitId);
         entity.Property(node => node.CustomAttributes).HasColumnName("custom_attributes").HasColumnType("jsonb").IsRequired();
         entity.Property(node => node.LastVerifiedAt).HasColumnName("last_verified_at");
+        entity.Property(node => node.NeedsApproval).HasColumnName("needs_approval").HasDefaultValue(false);
         entity.Property(node => node.CreatedAt).HasColumnName("created_at");
         entity.Property(node => node.UpdatedAt).HasColumnName("updated_at");
         entity.Property(node => node.RowVersion).HasColumnName("xmin").IsRowVersion();
@@ -348,6 +349,7 @@ internal sealed class NodeGroupPermissionConfiguration : IEntityTypeConfiguratio
             entity.HasKey(record => record.Id);
             entity.Property(record => record.Id).HasColumnName("id").ValueGeneratedNever();
             entity.Property(record => record.ActorUserId).HasColumnName("actor_user_id");
+            entity.Property(record => record.ActorRole).HasColumnName("actor_role").HasMaxLength(80);
             entity.Property(record => record.TargetId).HasColumnName("target_id");
             entity.Property(record => record.RelatedId).HasColumnName("related_id");
             entity.Property(record => record.Action).HasColumnName("action").HasMaxLength(80).IsRequired();

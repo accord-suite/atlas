@@ -236,6 +236,12 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<bool>> UpdateAsync(Guid id, UpdateNodeRequest request) =>
         SendWithoutContentAsync($"api/v1/nodes/{id}/edit", request);
 
+    public Task<InventoryApiResponse<bool>> ApproveNodeAsync(Guid id, uint version) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/approve", new NodeActionRequest(version));
+
+    public Task<InventoryApiResponse<bool>> DeleteNodeAsync(Guid id, uint version) =>
+        SendWithoutContentAsync($"api/v1/nodes/{id}/delete", new NodeActionRequest(version));
+
     public virtual Task<InventoryApiResponse<bool>> RetireAsync(Guid id, uint version) =>
         SendWithoutContentAsync($"api/v1/nodes/{id}/retire", new RetireNodeRequest(version));
 

@@ -217,7 +217,7 @@ public class InventoryTaxonomyService(
         foreach (var optionId in request.OptionIds.Where(optionId => !existing.Any(tag => tag.LookupOptionId == optionId)))
             db.NodeFrameworkTags.Add(new NodeFrameworkTag { NodeId = id, LookupOptionId = optionId });
         node.UpdatedAt = DateTimeOffset.UtcNow;
-        await audit.RecordAsync(principal, id, "node.tags", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.tags", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before saving."); }
         await transaction.CommitAsync(cancellationToken);

@@ -11,7 +11,9 @@
             @foreach (var node in Items)
             {
                 <tr>
-                    <td><a href="@($"/inventory/{node.Id}")">@node.Name</a></td>
+                    <td><a href="@($"/inventory/{node.Id}")">@node.Name</a>
+                        @if (node.NeedsApproval == true) { <small>Pending review</small> }
+                    </td>
                     <td>@LabelForKind(node.NodeKind)</td>
                     <td><AccordStatus Status="@node.EffectiveStatus" /></td>
                     <td>@(node.OrgUnitName ?? "Not available")</td>

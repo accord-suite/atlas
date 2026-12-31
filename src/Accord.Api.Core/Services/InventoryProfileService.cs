@@ -170,7 +170,7 @@ public class InventoryProfileService(
         }
         else return new(InventoryResultCode.Invalid, "The profile must match the node kind.");
         node.UpdatedAt = DateTimeOffset.UtcNow;
-        await audit.RecordAsync(principal, id, "node.profile", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.profile", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before saving."); }
         await transaction.CommitAsync(cancellationToken);

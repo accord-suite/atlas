@@ -175,6 +175,16 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateNodeRequest request, CancellationToken cancellationToken) =>
         Map(await nodes.UpdateAsync(User, id, request, cancellationToken));
 
+    [HttpPost("{id:guid}/approve")]
+    [Authorize(Roles = "SystemAdmin,ITAnalyst")]
+    public async Task<IActionResult> Approve(Guid id, [FromBody] NodeActionRequest request, CancellationToken cancellationToken) =>
+        Map(await nodes.ApproveAsync(User, id, request.RowVersion, cancellationToken));
+
+    [HttpPost("{id:guid}/delete")]
+    [Authorize(Roles = "SystemAdmin,ITAnalyst")]
+    public async Task<IActionResult> Delete(Guid id, [FromBody] NodeActionRequest request, CancellationToken cancellationToken) =>
+        Map(await nodes.DeleteAsync(User, id, request.RowVersion, cancellationToken));
+
     [HttpPost("{id:guid}/retire")]
     public async Task<IActionResult> Retire(Guid id, [FromBody] RetireNodeRequest request, CancellationToken cancellationToken) =>
         Map(await nodes.RetireAsync(User, id, request, cancellationToken));

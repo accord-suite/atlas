@@ -209,6 +209,14 @@ incident intervals and legacy non-healthy manual status periods affecting the
 component, including propagated and degraded impact. Planned maintenance is
 excluded. Upstream manual history follows currently approved dependencies;
 this is recorded history, not a measured availability guarantee.
+System administrators and IT analysts can review partner node changes. A
+partner save marks the current node for approval without changing its lifecycle,
+visibility or dependency approval. Review is an audited acknowledgement, not
+a staging area. A later partner edit requires another review. Analysts can
+create across org units, edit inventory, approve dependencies, and soft-delete
+unlinked nodes without outage history; this role does not grant user, access,
+import, taxonomy or incident administration.
+
 The inventory Outages section lists visible current, scheduled, and past
 incidents affecting the component, including propagated impact. Its Add outage
 button opens the creation form with the component preselected. Incident

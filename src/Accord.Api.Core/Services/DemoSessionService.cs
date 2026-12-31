@@ -8,6 +8,7 @@ public class DemoSessionService
     private static readonly DemoPersona[] Personas =
     [
         new("admin", "Demo System Administrator", "SystemAdmin"),
+        new("analyst", "Demo IT Analyst", "ITAnalyst"),
         new("incident", "Demo Incident Administrator", "IncidentAdmin"),
         new("desk", "Demo Service Desk", "ServiceDesk"),
         new("partner", "Demo Federated Partner", "FederatedPartner")

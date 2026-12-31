@@ -25,7 +25,7 @@ The stack uses `thestamp/accord-api`, `thestamp/accord-web`, and
 Mailpit. Those application images must first have been published to Docker Hub.
 On the first start, an initialization container applies the inventory EF
 baseline to an empty database. It creates an org unit named `Default org unit`
-and four impersonation identities, but no example services or incidents. Set
+and five impersonation identities, but no example services or incidents. Set
 `ACCORD_ORG_UNIT_NAME` before the first start to choose another name.
 Mailpit captures mail rather than delivering it externally.
 

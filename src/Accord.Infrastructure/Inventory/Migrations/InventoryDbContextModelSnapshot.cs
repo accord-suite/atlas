@@ -506,6 +506,11 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("action");
 
+                    b.Property<string>("ActorRole")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("actor_role");
+
                     b.Property<Guid>("ActorUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("actor_user_id");
@@ -687,6 +692,12 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<bool>("NeedsApproval")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("needs_approval");
 
                     b.Property<short>("NodeKind")
                         .HasColumnType("smallint")

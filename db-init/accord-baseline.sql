@@ -1206,3 +1206,40 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231183636_InventoryReview') THEN
+    ALTER TABLE nodes ADD needs_approval boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231183636_InventoryReview') THEN
+    ALTER TABLE inventory_audit_records ADD actor_role character varying(80);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231183636_InventoryReview') THEN
+    INSERT INTO users (id, display_name, external_subject_id)
+    SELECT '20000000-0000-0000-0000-000000000005', 'Impersonated IT analyst', 'analyst'
+    WHERE EXISTS (SELECT 1 FROM users WHERE id = '20000000-0000-0000-0000-000000000001'
+        AND external_subject_id = 'admin' AND deleted_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM users WHERE external_subject_id = 'analyst'
+        OR id = '20000000-0000-0000-0000-000000000005');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231183636_InventoryReview') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261231183636_InventoryReview', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

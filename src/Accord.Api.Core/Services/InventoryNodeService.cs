@@ -26,20 +26,8 @@ public class InventoryNodeService(
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
         if (userId is null) return null;
-        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
-                         principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
-        var nodes = await (from node in db.Nodes.AsNoTracking()
-                           join org in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals org.Id
-                           where privileged || node.VisibilityTier == VisibilityTier.Internal ||
-                                 node.VisibilityTier == VisibilityTier.Public ||
-                                 (from permission in db.NodeGroupPermissions.AsNoTracking()
-                                  join grp in db.Groups.AsNoTracking() on permission.GroupId equals grp.Id
-                                  join groupOrg in db.OrgUnits.AsNoTracking() on grp.OrgUnitId equals groupOrg.Id
-                                  join member in db.GroupMembers.AsNoTracking() on grp.Id equals member.GroupId
-                                  where permission.NodeId == node.Id && member.UserId == userId.Value
-                                  select permission.NodeId).Any()
-                           orderby node.Name, node.Id
-                           select new { node.Id, node.Name, node.NodeKind }).ToListAsync(cancellationToken);
+        var nodes = await authorization.VisibleNodes(principal, userId.Value)
+            .OrderBy(node => node.Name).ThenBy(node => node.Id).ToListAsync(cancellationToken);
         var nodeIds = nodes.Select(node => node.Id).ToArray();
         var statuses = await db.NodeStatuses.AsNoTracking().Where(status => status.IsEffective &&
                 status.EffectiveTo == null && nodeIds.Contains(status.NodeId))
@@ -76,7 +64,7 @@ public class InventoryNodeService(
         var details = await (from node in db.Nodes.AsNoTracking()
                              join org in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals org.Id
                              where readableIds.Contains(node.Id)
-                             select new { node.Id, OrgUnitName = org.Name, node.Environment, node.LifecycleStage, node.LifecycleOptionId })
+                             select new { node.Id, OrgUnitName = org.Name, node.Environment, node.LifecycleStage, node.LifecycleOptionId, node.NeedsApproval })
             .ToDictionaryAsync(node => node.Id, cancellationToken);
         var ownerRows = await (from owner in db.NodeOwners.AsNoTracking()
                                join user in db.Users.AsNoTracking() on owner.UserId equals user.Id
@@ -91,7 +79,7 @@ public class InventoryNodeService(
             return new InventoryListItemResponse(node.Id, node.Name, node.NodeKind.ToString(),
                 statuses.GetValueOrDefault(node.Id, HealthStatus.Healthy).ToString(),
                 detail?.OrgUnitName, detail?.Environment.ToString(), detail?.LifecycleStage.ToString(),
-                detail is null ? null : owners.GetValueOrDefault(node.Id, []), detail?.LifecycleOptionId);
+                detail is null ? null : owners.GetValueOrDefault(node.Id, []), detail?.LifecycleOptionId, detail?.NeedsApproval);
         }).ToArray();
         await transaction.CommitAsync(cancellationToken);
         return result;
@@ -203,7 +191,7 @@ public class InventoryNodeService(
     private async Task<HashSet<Guid>> ReadableNodeIdsAsync(
         ClaimsPrincipal principal, Guid userId, Guid[] nodeIds, CancellationToken cancellationToken)
     {
-        var privileged = principal.IsInRole("SystemAdmin") || principal.IsInRole("IncidentAdmin") ||
+        var privileged = NodeAuthorizationService.IsInventoryManager(principal) || principal.IsInRole("IncidentAdmin") ||
                          principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
         return privileged
             ? nodeIds.ToHashSet()
@@ -240,7 +228,7 @@ public class InventoryNodeService(
                 .Select(item => new { item.Id, item.Name, item.NodeKind, item.OrgUnitId, item.Environment,
                     item.LifecycleStage, item.CriticalityTier, item.VisibilityTier, item.PublicDisplayName,
                     item.Description, item.ServiceUrl, item.DocumentationUrl, item.KnowledgebaseUrl, item.CodeRepoUrl,
-                    item.RowVersion, item.CustomAttributes, item.ComponentTypeId, item.ManagementId,
+                    item.RowVersion, item.CustomAttributes, item.ComponentTypeId, item.ManagementId, item.NeedsApproval,
                     item.SolutionTypeId, item.LifecycleOptionId, item.FitId, item.EnvironmentName, item.TechnicalContact })
                 .SingleAsync(cancellationToken);
             var owners = await (from owner in db.NodeOwners.AsNoTracking()
@@ -259,7 +247,7 @@ public class InventoryNodeService(
                 await profiles.ReadAsync(id, node.NodeKind, cancellationToken),
                 await taxonomy.ReadTagsAsync(id, cancellationToken), node.CustomAttributes.RootElement.Clone(),
                 new ComponentMetadata(node.ComponentTypeId, node.ManagementId, node.SolutionTypeId,
-                    node.LifecycleOptionId, node.FitId, node.EnvironmentName, node.TechnicalContact)));
+                    node.LifecycleOptionId, node.FitId, node.EnvironmentName, node.TechnicalContact), node.NeedsApproval));
         }
         await transaction.CommitAsync(cancellationToken);
         return result;
@@ -417,7 +405,7 @@ public class InventoryNodeService(
         db.Nodes.Add(node);
         if (request.OwnerGroupId is Guid ownerGroupId)
             db.NodeGroupPermissions.Add(new NodeGroupPermission { NodeId = node.Id, GroupId = ownerGroupId, AccessLevel = NodeAccessLevel.Owner });
-        await audit.RecordAsync(principal, node.Id, "node.create", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.create", cancellationToken);
         return node;
     }
 
@@ -426,7 +414,7 @@ public class InventoryNodeService(
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         var userId = await authorization.ResolveUserIdAsync(principal, cancellationToken);
         if (userId is null) return null;
-        var isAdmin = principal.IsInRole("SystemAdmin");
+        var isAdmin = NodeAuthorizationService.IsInventoryManager(principal);
         var groups = await (from grp in db.Groups.AsNoTracking()
                             join org in db.OrgUnits.AsNoTracking() on grp.OrgUnitId equals org.Id
                             where isAdmin || (grp.CanCreateNodes && db.GroupMembers.Any(m => m.GroupId == grp.Id && m.UserId == userId.Value))
@@ -533,13 +521,58 @@ public class InventoryNodeService(
             db.NodeOwners.Remove(owner);
         foreach (var owner in request.Owners.Where(owner => !existing.Any(item => item.UserId == owner.UserId && (short)item.OwnerType == owner.OwnerType)))
             db.NodeOwners.Add(new NodeOwner { NodeId = id, UserId = owner.UserId, OwnerType = (NodeOwnerType)owner.OwnerType });
-        await audit.RecordAsync(principal, id, "node.edit", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.edit", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before saving."); }
         catch (DbUpdateException exception) when (IsNameConflict(exception))
         { return new(InventoryResultCode.Conflict, "A component with this name already exists."); }
         if ((wasPublic || willBePublic) && publicDataChanged)
             await graph.QueuePublicStatusPublicationAsync("public-inventory-changed", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
+    }
+
+    public async Task<InventoryResult> ApproveAsync(
+        ClaimsPrincipal principal, Guid id, uint? version, CancellationToken cancellationToken)
+    {
+        if (version is null) return new(InventoryResultCode.Invalid, "A version is required.");
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        if (!NodeAuthorizationService.IsInventoryManager(principal) ||
+            await authorization.GetAccessAsync(principal, id, cancellationToken) is null)
+            return new(InventoryResultCode.Forbidden, "Inventory manager access is required.");
+        var node = await db.Nodes.SingleAsync(item => item.Id == id, cancellationToken);
+        if (node.RowVersion != version || !node.NeedsApproval)
+            return new(InventoryResultCode.Conflict, "Reload the node to review its current changes.");
+        node.NeedsApproval = false;
+        await audit.RecordAsync(principal, id, "node.approve", cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(InventoryResultCode.Success);
+    }
+
+    public async Task<InventoryResult> DeleteAsync(
+        ClaimsPrincipal principal, Guid id, uint? version, CancellationToken cancellationToken)
+    {
+        if (version is null) return new(InventoryResultCode.Invalid, "A version is required.");
+        await using var transaction = await mutationLock.BeginAsync(cancellationToken);
+        var actor = await authorization.ResolveUserIdAsync(principal, cancellationToken);
+        if (actor is null || !NodeAuthorizationService.IsInventoryManager(principal))
+            return new(InventoryResultCode.Forbidden, "Inventory manager access is required.");
+        var node = await db.Nodes.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (node is null) return new(InventoryResultCode.NotFound);
+        if (node.RowVersion != version)
+            return new(InventoryResultCode.Conflict, "Reload the node before deleting it.");
+        if (await graph.HasActiveDependenciesAsync(id, cancellationToken))
+            return new(InventoryResultCode.Conflict, "Remove dependencies before deleting this node.");
+        if (await db.OutageComponents.AnyAsync(item => item.NodeId == id, cancellationToken) ||
+            await db.OutageImpactSnapshots.AnyAsync(item => item.ImpactedNodeId == id, cancellationToken))
+            return new(InventoryResultCode.Conflict, "This node has outage history. Retire it instead.");
+        var wasPublic = IsPublicProductionNode(node.VisibilityTier, node.Environment, node.LifecycleStage, node.PublicDisplayName);
+        node.DeletedAt = DateTimeOffset.UtcNow;
+        node.DeletedByUserId = actor;
+        await audit.RecordAsync(principal, id, "node.delete", cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        if (wasPublic) await graph.QueuePublicStatusPublicationAsync("public-inventory-changed", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success);
     }
@@ -561,7 +594,7 @@ public class InventoryNodeService(
         node.LifecycleStage = LifecycleStage.Retired;
         node.LifecycleOptionId = await FindLifecycleOptionAsync((short)LifecycleStage.Retired, cancellationToken);
         node.UpdatedAt = DateTimeOffset.UtcNow;
-        await audit.RecordAsync(principal, id, "node.retire", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.retire", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before retiring."); }
         if (wasPublic)
@@ -585,7 +618,7 @@ public class InventoryNodeService(
             return new(InventoryResultCode.Conflict, "A component with this name already exists.");
         node.Name = trimmed;
         node.UpdatedAt = DateTimeOffset.UtcNow;
-        await audit.RecordAsync(principal, id, "node.rename", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.rename", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateException exception) when (IsNameConflict(exception))
         { return new(InventoryResultCode.Conflict, "A component with this name already exists."); }
@@ -610,7 +643,7 @@ public class InventoryNodeService(
             node.LifecycleStage, node.PublicDisplayName);
         node.VisibilityTier = (VisibilityTier)visibility.Value;
         node.UpdatedAt = DateTimeOffset.UtcNow;
-        await audit.RecordAsync(principal, id, "node.visibility", cancellationToken);
+        await audit.RecordNodeChangeAsync(principal, node, "node.visibility", cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return new(InventoryResultCode.Conflict, "This node changed. Reload it before changing visibility."); }
         if (wasPublic != willBePublic)

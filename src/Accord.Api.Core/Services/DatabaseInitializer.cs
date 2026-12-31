@@ -52,6 +52,7 @@ public sealed class DatabaseInitializer(ILogger<DatabaseInitializer> logger)
         await db.Database.MigrateAsync(cancellationToken);
         db.OrgUnits.Add(new OrgUnit { Name = orgUnitName.Trim() });
         db.Users.AddRange(
+            new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000005"), DisplayName = "Impersonated IT analyst", ExternalSubjectId = "analyst" },
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000001"), DisplayName = "Impersonated system administrator", ExternalSubjectId = "admin" },
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000002"), DisplayName = "Impersonated incident administrator", ExternalSubjectId = "incident" },
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000003"), DisplayName = "Impersonated service desk", ExternalSubjectId = "desk" },
