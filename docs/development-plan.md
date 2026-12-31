@@ -781,7 +781,14 @@ active-outage updates for each of the direct and downstream partners.
 Restricted component names were excluded. These checks used disposable
 infrastructure, not a deployment or a shared database upgrade.
 
-**Remaining gates:** Task 8 is not complete. The ten simulated persona
+#### Inventory and map follow-up
+
+Run `ACCORD_INVENTORY_MAP_ONLY=1 sh tests/run-inventory-container-smoke.sh --personas`
+with the browser configured as for the other isolated checks. All five roles
+verified the inventory health counts, combined search and focused map link.
+Each pass below includes a solution build and the cumulative five-role check.
+
+**Remaining gates:** Task 8 is not complete. The simulated persona
 passes do not replace manual accessibility or human workflow review.
 Complete the outstanding Fluent control migration before closing this task.
 Production identity and integration testing remain deferred to tasks 9 and 10.

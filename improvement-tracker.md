@@ -31,6 +31,23 @@ apply the change and retest it before marking the cycle complete.
 - [x] 09 — `eaa3878` Focused link, refresh and unavailable target passed.
 - [x] 10 — `0debb69` Layered flow zoom, keyboard and pointer navigation passed.
 
+## Inventory and map passes
+
+The follow-up repeats the five-role browser review on the inventory list,
+record, direct diagram, directional traces and dependency explorer.
+
+- [x] Initial — `c6a6b57` Health totals, filters and keyboard map links passed.
+- [ ] 01 Inventory work queues
+- [ ] 02 Multi-term lookup
+- [ ] 03 Return to a paged list
+- [ ] 04 Direct diagram navigation
+- [ ] 05 Finding a dependency on a record
+- [ ] 06 Searching neighbors without moving the focus
+- [ ] 07 Prioritizing high-impact providers
+- [ ] 08 Switching between the neighborhood and full map
+- [ ] 09 Orienting directional traces
+- [ ] 10 Keeping connections visible while filtering
+
 ## Release checks
 
 - [x] Task 8 flow controls — `7fbc28c`. Five roles, combined filters and 360px fit passed.
