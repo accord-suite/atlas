@@ -15,7 +15,12 @@
                         @if (node.NeedsApproval == true) { <small>Pending review</small> }
                     </td>
                     <td>@LabelForKind(node.NodeKind)</td>
-                    <td><AccordStatus Status="@node.EffectiveStatus" /></td>
+                    <td>
+                        @if (node.Environment is not null)
+                        { <a href="@($"/inventory/{node.Id}/status")" aria-label="@($"{AccordStatus.LabelForStatus(node.EffectiveStatus)} status for {node.Name}")"><AccordStatus Status="@node.EffectiveStatus" /></a> }
+                        else
+                        { <AccordStatus Status="@node.EffectiveStatus" /> }
+                    </td>
                     <td>@(node.OrgUnitName ?? "Not available")</td>
                     <td>@LabelForEnvironment(node.Environment)</td>
                     <td>@LabelForLifecycle(node.LifecycleOptionId, node.LifecycleStage)</td>

@@ -117,14 +117,15 @@ public partial class Inventory
                  (node.OrgUnitName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                  (node.Owners?.Any(owner => owner.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? false)) &&
                 (_kindFilter == "" || node.NodeKind == _kindFilter) &&
-                (_statusFilter == "" || node.EffectiveStatus == _statusFilter) &&
+                (_statusFilter == "" || node.EffectiveStatus == _statusFilter ||
+                    _statusFilter == "affected" && node.EffectiveStatus is "Outage" or "Degraded") &&
                 (_environmentFilter == "" || node.Environment == _environmentFilter) &&
                 (_lifecycleFilter == "" || node.LifecycleOptionId?.ToString() == _lifecycleFilter));
             return _sort switch
             {
                 "name-desc" => filtered.OrderByDescending(node => node.Name, StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Id).ToList(),
                 "kind" => filtered.OrderBy(node => KindLabel(node.NodeKind), StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Name).ThenBy(node => node.Id).ToList(),
-                "status" => filtered.OrderBy(node => AccordStatus.LabelForStatus(node.EffectiveStatus), StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Name).ThenBy(node => node.Id).ToList(),
+                "status" => filtered.OrderBy(node => PublicStatusPresentation.Describe(node.EffectiveStatus).Order).ThenBy(node => node.Name).ThenBy(node => node.Id).ToList(),
                 _ => filtered.OrderBy(node => node.Name, StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Id).ToList()
             };
         }

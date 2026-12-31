@@ -121,8 +121,7 @@
 
     private static string Health(NodeReferenceResponse node) => node.EffectiveStatus is "Healthy" or "Outage" or "Degraded"
         ? node.EffectiveStatus : "Unknown";
-    private static int Rank(NodeReferenceResponse node) => Health(node) switch
-    { "Outage" => 0, "Degraded" => 1, "Unknown" => 2, _ => 3 };
+    private static int Rank(NodeReferenceResponse node) => PublicStatusPresentation.Describe(node.EffectiveStatus).Order;
 
     private void Find()
     {

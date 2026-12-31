@@ -101,6 +101,14 @@ async function exercise(browser, role) {
         assert.equal(await search.inputValue(), "Demo public application");
         await page.getByRole("button", { name: "Clear filters" }).click();
         assert.equal(await page.locator("#outage-type-filter").inputValue(), "");
+        await go("/inventory");
+        await page.locator("#inventory-sort").selectOption("status");
+        const inventory = page.getByRole("region", { name: "Inventory results" });
+        assert.equal(await inventory.locator("tbody tr").first().locator("td").first().innerText(), "Demo internal application");
+        await page.locator("#inventory-status").selectOption("affected");
+        assert.equal(await inventory.locator("tbody tr").count(), 2);
+        await inventory.getByRole("link", { name: "Outage status for Demo public application" }).click();
+        await page.locator("#component-history-heading").waitFor();
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {

@@ -52,7 +52,8 @@
                         { <option value="@kind">@KindLabel(kind)</option> }
                     </select></div>
                     <div><label for="inventory-status">Status</label><select id="inventory-status" @bind="_statusFilter" @bind:after="ResetPage">
-                        <option value="">All statuses</option><option value="Healthy">Operational</option>
+                        <option value="">All statuses</option><option value="affected">Outage or degraded</option>
+                        <option value="Healthy">Operational</option>
                         <option value="Degraded">Degraded</option><option value="Outage">Outage</option>
                     </select></div>
                     <div><label for="inventory-environment">Environment</label><select id="inventory-environment" @bind="_environmentFilter" @bind:after="ResetPage">
@@ -67,7 +68,7 @@
                     </select></div>
                     <div><label for="inventory-sort">Sort by</label><select id="inventory-sort" @bind="_sort" @bind:after="ResetPage">
                         <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>
-                        <option value="kind">Kind</option><option value="status">Status</option>
+                        <option value="kind">Kind</option><option value="status">Status: worst first</option>
                     </select></div>
                 </div>
                 <FluentButton Appearance="Appearance.Neutral" OnClick="ClearFilters">Clear filters</FluentButton>

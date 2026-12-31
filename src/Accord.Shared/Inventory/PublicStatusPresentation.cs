@@ -2,7 +2,7 @@ namespace Accord.Shared.Inventory;
 
 public static class PublicStatusPresentation
 {
-    public static (int Order, string ClassName, string Label) Describe(string status) => status switch
+    public static (int Order, string ClassName, string Label) Describe(string? status) => status switch
     {
         "Outage" => (0, "outage", "Outage"),
         "Degraded" => (1, "degraded", "Degraded"),

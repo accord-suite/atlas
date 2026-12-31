@@ -58,3 +58,11 @@ the public service with a contact and retained the internal service without one.
   Analyst needs downstream scope, and Desk and Partner need a fast name check.
   Verified one direct and one propagated service, including no matches for a
   conflicting name, in all five sessions. Filtering never mutates impact.
+
+### 05 — Put disrupted components first
+
+- [x] All roles sorted inventory by Status and saw an operational service
+  above two outages. Admin and Analyst need a combined worklist; Desk,
+  Incident Admin and Partner should reach the history without opening the
+  editor. All five now saw the outage first, filtered to the two affected
+  services and followed the readable badge to recorded history.
