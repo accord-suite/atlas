@@ -16,6 +16,21 @@ public class InventoryApiService(HttpClient http)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    public Task<InventoryApiResponse<PartnerDashboard>> GetPartnerDashboardAsync() =>
+        SendAsync<PartnerDashboard>(HttpMethod.Get, "api/v1/governance/partners", null);
+
+    public Task<InventoryApiResponse<List<CampaignSummary>>> GetCampaignsAsync() =>
+        SendAsync<List<CampaignSummary>>(HttpMethod.Get, "api/v1/governance/campaigns", null);
+
+    public Task<InventoryApiResponse<CampaignDetails>> GetCampaignAsync(Guid id) =>
+        SendAsync<CampaignDetails>(HttpMethod.Get, $"api/v1/governance/campaigns/{id}", null);
+
+    public Task<InventoryApiResponse<bool>> LaunchCampaignAsync(StartCampaignRequest request) =>
+        SendWithoutContentAsync("api/v1/governance/campaigns", request);
+
+    public Task<InventoryApiResponse<bool>> AttestAsync(Guid campaignId, Guid nodeId, AttestNodeRequest request) =>
+        SendWithoutContentAsync($"api/v1/governance/campaigns/{campaignId}/nodes/{nodeId}", request);
+
     public virtual Task<InventoryApiResponse<List<NodeReferenceResponse>>> ListAsync() =>
         SendAsync<List<NodeReferenceResponse>>(HttpMethod.Get, "api/v1/nodes", null);
 

@@ -51,7 +51,7 @@ current access for each user, record, and action.
   community. External static-site publishing and its host, security, cache,
   recovery and ownership require the deferred analysis in the development
   plan. The local artifact and preview do **not** satisfy that target yet.
-* Governance campaigns, executive reporting, import, Teams, some APIs and
+* Executive reporting, Teams, some APIs and
   other functionality below are target or scope-dependent features. Vendor
   vetting and inbound webhooks remain explicitly deferred Phase 2 items.
   Do not advertise unavailable features as working.
@@ -157,7 +157,7 @@ persona switcher to development.
 | Outages / calendar | `/outages`, `/outages/calendar` | Outage view and initial dedicated monthly calendar and chronological list exist; academic-calendar integration remains unavailable. |
 | Health checks | `/outages/health-checks`, `/outages/{outageId}/health-check/{requestId}` | Aggregate and authorized pending-request views exist. Development sign-in requires returning to the link; production Entra sign-in is task 9. |
 | Status preview | `/public-status-preview` | Authenticated internal re-render, not a public static page. |
-| Governance / attestations | `/governance`, `/attestations/{campaignId}` | Planned; do not create dead navigation or invented counts. |
+| Governance / attestations | `/governance`, `/attestations`, `/attestations/{campaignId}` | Partner activity, campaign launch, scoped reviews and responses. |
 | Administration | `/admin` | Planned and subject to scope, API and authorization. |
 
 The inventory API returns `orgUnitName` for readable records; reference-only
@@ -651,6 +651,15 @@ or controls become available.
   establish them.
 
 ### 6.9 Governance, attestations, administration and import
+
+System administrators and IT analysts launch in-app campaigns for all
+non-retired nodes or one org unit. Membership is captured at launch; access
+is checked again at review time. Named owners with Read and group editors
+can submit one response per node. Only confirmation stamps `last_verified_at`.
+Due dates are UTC reminders, not cutoffs. Managers see progress and responses,
+all pending approvals and the 100 latest role-attributed partner changes to
+current records. Older audit entries without role attribution are not inferred.
+Email dispatch and scheduled launches are not included.
 
 **Primary users:** Elena, Nadia and Catherine. These are planned or
 scope-dependent.

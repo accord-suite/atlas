@@ -36,6 +36,7 @@ builder.Services.AddScoped<DemoSessionService>();
 builder.Services.AddScoped<DatabaseInitializer>();
 builder.Services.AddScoped<NodeAuthorizationService>();
 builder.Services.AddScoped<InventoryAuditService>();
+builder.Services.AddScoped<GovernanceService>();
 builder.Services.AddScoped<InventoryProfileService>();
 builder.Services.AddScoped<InventoryTaxonomyService>();
 builder.Services.AddScoped<InventoryMutationLock>();

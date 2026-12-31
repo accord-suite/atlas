@@ -564,6 +564,8 @@ public class InventoryNodeService(
             return new(InventoryResultCode.Conflict, "Reload the node before deleting it.");
         if (await graph.HasActiveDependenciesAsync(id, cancellationToken))
             return new(InventoryResultCode.Conflict, "Remove dependencies before deleting this node.");
+        if (await db.AttestationReviews.AnyAsync(item => item.NodeId == id, cancellationToken))
+            return new(InventoryResultCode.Conflict, "This node has a governance record. Retire it instead.");
         if (await db.OutageComponents.AnyAsync(item => item.NodeId == id, cancellationToken) ||
             await db.OutageImpactSnapshots.AnyAsync(item => item.ImpactedNodeId == id, cancellationToken))
             return new(InventoryResultCode.Conflict, "This node has outage history. Retire it instead.");

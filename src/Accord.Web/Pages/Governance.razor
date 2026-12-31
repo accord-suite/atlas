@@ -1,0 +1,236 @@
+@page "/governance"
+@page "/attestations"
+@page "/attestations/{CampaignId:guid}"
+@using Accord.Shared.Inventory
+@using Accord.Web.Core.Services
+@using System.Text.Json
+@inject InventoryApiService Api
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@Title - Accord</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@_dirty" OnBeforeInternalNavigation="ConfirmLeaveAsync" />
+<div class="inventory-heading">
+    <h1>@Title</h1>
+    <button class="secondary" disabled="@(_busy || _dirty)" @onclick="ReloadAsync">Refresh</button>
+</div>
+@if (_error is not null) { <p class="error" role="alert">@_error</p> }
+@if (_message is not null) { <p class="notice" role="status">@_message</p> }
+@if (_busy) { <p role="status">Loading reviews...</p> }
+@if (_dashboard is { } dashboard)
+{
+    <div class="dashboard-metrics">
+        <div><span>Awaiting approval</span><strong>@dashboard.Pending.Count</strong></div>
+        <div><span>Open campaigns</span><strong>@_campaigns.Count(c => c.Outstanding > 0)</strong></div>
+        <div><span>Outstanding reviews</span><strong>@_campaigns.Sum(c => c.Outstanding)</strong></div>
+    </div>
+    <details class="inventory-detail-section" open="@(_campaigns.Count == 0)">
+        <summary>Start governance campaign</summary>
+        <form class="inventory-filters" @onsubmit="LaunchAsync" @onsubmit:preventDefault @oninput="() => _dirty = true" @onchange="() => _dirty = true">
+            <div><label for="campaign-name">Campaign name</label><input id="campaign-name" @bind="_name" maxlength="160" required /></div>
+            <div><label for="campaign-unit">Scope</label><select id="campaign-unit" @bind="_org">
+                <option value="">All org units</option>
+                @foreach (var unit in dashboard.OrgUnits) { <option value="@unit.Id">@unit.Name</option> }
+            </select></div>
+            <div><label for="campaign-due">Due date (UTC)</label><input type="date" id="campaign-due" @bind="_due" min="@Today.ToString("yyyy-MM-dd")" required /></div>
+            <button disabled="@_busy">Launch campaign</button>
+        </form>
+        <small>Non-retired nodes only. Owners and group editors receive an in-app review.</small>
+    </details>
+    <section aria-labelledby="pending-review">
+        <h2 id="pending-review">Partner changes to review</h2>
+        @if (dashboard.Pending.Count == 0) { <p>No approvals pending.</p> }
+        else
+        {
+            <ul class="component-status-list">
+                @foreach (var node in dashboard.Pending)
+                { <li><a href="@($"/inventory/{node.Id}")">@node.Name</a><span>Pending review</span></li> }
+            </ul>
+        }
+    </section>
+}
+@if (_loaded && CampaignId is null)
+{
+    <section aria-labelledby="reviews-heading">
+        <h2 id="reviews-heading">Governance campaigns</h2>
+        @if (_campaigns.Count == 0) { <p>No campaigns yet.</p> }
+        else
+        {
+            <ul class="component-status-list">
+                @foreach (var c in _campaigns)
+                {
+                    <li><a href="@($"/attestations/{c.Id}")">@c.Title</a><span>@c.Scope</span>
+                        <span>@(c.DueDate < Today && c.Outstanding > 0 ? "Overdue" : "Due") @c.DueDate.ToString("d")</span>
+                        <strong>@Progress(c)</strong></li>
+                }
+            </ul>
+        }
+    </section>
+}
+@if (_dashboard is { } activity)
+{
+    <section aria-labelledby="activity-heading">
+        <h2 id="activity-heading">Partner activity</h2>
+        @if (activity.Changes.Count == 0) { <p>No partner changes recorded.</p> }
+        else
+        {
+            <label for="partner-filter">Filter recent activity by partner or node</label>
+            <input type="search" id="partner-filter" @bind="_filter" @bind:event="oninput" />
+            <div class="table-container" role="region" aria-label="Latest 100 partner changes" tabindex="0">
+                <table><caption>Latest 100 changes</caption>
+                    <thead><tr><th>Node</th><th>Change</th><th>Partner</th><th>When</th></tr></thead>
+                    <tbody>
+                    @foreach (var change in activity.Changes.Where(item => Matches(item.Name) || Matches(item.Actor)))
+                    {
+                        <tr><td><a href="@($"/inventory/{change.NodeId}")">@change.Name</a></td>
+                            <td>@ActionLabel(change.Action)</td><td>@change.Actor</td><td>@change.At.ToLocalTime().ToString("g")</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+@if (_details is { } details)
+{
+    <a href="/attestations">All campaigns</a>
+    <p>@details.Campaign.Scope · Due @details.Campaign.DueDate.ToString("d") · @Progress(details.Campaign)</p>
+    <ul class="component-status-list">
+        @foreach (var item in details.Items)
+        {
+            <li @key="item.NodeId">
+                <div><a href="@($"/inventory/{item.NodeId}")">@item.Name</a><br />
+                    <small>Last verified: @(item.LastVerifiedAt?.ToLocalTime().ToString("g") ?? "Never")</small></div>
+                @if (item.Decision is not null)
+                {
+                    <div><strong>@DecisionLabel(item.Decision)</strong> @item.Reviewer @item.ReviewedAt?.ToLocalTime().ToString("g")
+                        @if (!string.IsNullOrEmpty(item.Comments)) { <p>@item.Comments</p> }</div>
+                }
+                else if (item.CanRespond && item.NodeId == _reviewing)
+                {
+                    <form class="inventory-form" @onsubmit="() => SubmitAsync(details.Campaign.Id, item)" @onsubmit:preventDefault @oninput="() => _dirty = true">
+                        <label for="decision">Decision</label>
+                        <select id="decision" @bind="_decision" required>
+                            <option value="">Choose a response</option>
+                            @foreach (var value in new[] { "ConfirmedAccurate", "NeedsUpdate", "RecommendRetire" })
+                            { <option value="@value">@DecisionLabel(value)</option> }
+                        </select>
+                        <label for="review-comment">Comments (optional)</label>
+                        <textarea id="review-comment" maxlength="1000" @bind="_comments"></textarea>
+                        <div><button disabled="@_busy">Submit review</button>
+                            <button type="button" class="secondary" disabled="@_busy" @onclick="ResetReview">Cancel</button></div>
+                    </form>
+                }
+                else if (item.CanRespond)
+                { <button aria-label="@($"Review {item.Name}")" disabled="@(_busy || _reviewing != null)" @onclick="() => _reviewing = item.NodeId">Review</button> }
+                else { <span>@(item.Withdrawn ? "Withdrawn (retired)" : "Pending")</span> }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter] public Guid? CampaignId { get; set; }
+    private bool IsDashboard => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/') == "governance";
+    private string Title => IsDashboard ? "Federated partner dashboard" : _details?.Campaign.Title ?? "My reviews";
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private string _name = "", _filter = "", _decision = "", _comments = "";
+    private DateOnly _due = Today.AddDays(14);
+    private Guid? _org, _reviewing;
+    private PartnerDashboard? _dashboard;
+    private CampaignDetails? _details;
+    private List<CampaignSummary> _campaigns = [];
+    private string? _message, _error;
+    private bool _busy, _loaded, _dirty;
+    private int _version;
+
+    private bool Matches(string text) => text.Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase);
+    private static string Progress(CampaignSummary campaign) =>
+        $"{campaign.Answered} / {campaign.Total - campaign.Withdrawn} reviewed" +
+        (campaign.Withdrawn == 0 ? "" : $" · {campaign.Withdrawn} withdrawn");
+    private static string ActionLabel(string action) => action switch
+    {
+        "node.create" => "Added", "node.edit" => "Edited", "node.rename" => "Renamed",
+        "node.profile" => "Profile updated", "node.tags" => "Tags updated", "node.custom-fields.edit" => "Fields updated",
+        "node.visibility" => "Visibility changed", "node.retire" => "Retired",
+        _ => action.Replace('.', ' ')
+    };
+    private static string DecisionLabel(string decision) => decision switch
+    {
+        "ConfirmedAccurate" => "Still accurate & healthy", "NeedsUpdate" => "Needs update",
+        "RecommendRetire" => "Recommend retire", _ => decision
+    };
+    private void ResetReview() { _reviewing = null; _comments = _decision = ""; _dirty = false; }
+    private async Task ConfirmLeaveAsync(LocationChangingContext context)
+    {
+        if (_busy && _dirty) { context.PreventNavigation(); return; }
+        if (_dirty && !await JS.InvokeAsync<bool>("confirm", "Discard your unsaved changes?")) context.PreventNavigation();
+    }
+    protected override Task OnParametersSetAsync()
+    {
+        ResetReview();
+        _name = _filter = "";
+        _org = null;
+        return ReloadAsync();
+    }
+    private Task ReloadAsync() => RunAsync(null, null);
+    private Task LaunchAsync() => RunAsync(() => Api.LaunchCampaignAsync(new(_name, _org, _due)), "Campaign launched.");
+    private Task SubmitAsync(Guid campaign, CampaignItem item) =>
+        RunAsync(() => Api.AttestAsync(campaign, item.NodeId, new(_decision, _comments, item.RowVersion)), "Review submitted.");
+
+    private async Task RunAsync(Func<Task<InventoryApiResponse<bool>>>? save, string? message)
+    {
+        var version = ++_version;
+        _busy = true;
+        _error = _message = null;
+        try
+        {
+            if (save is not null)
+            {
+                var result = await save();
+                if (version != _version) return;
+                if (!result.IsSuccess)
+                {
+                    _error = result.Detail ?? $"Unable to save (HTTP {(int)result.StatusCode}).";
+                    if ((int)result.StatusCode is 401 or 403 or 404) { ClearData(); ResetReview(); }
+                    return;
+                }
+                ResetReview();
+                _name = "";
+                _message = message;
+            }
+            ClearData();
+            if (CampaignId is Guid id)
+            {
+                var result = await Api.GetCampaignAsync(id);
+                if (version == _version) _details = Require(result);
+            }
+            else
+            {
+                if (IsDashboard)
+                {
+                    var result = await Api.GetPartnerDashboardAsync();
+                    if (version != _version) return;
+                    _dashboard = Require(result);
+                    if (_dashboard is null) return;
+                }
+                var list = await Api.GetCampaignsAsync();
+                if (version != _version) return;
+                if (Require(list) is not { } campaigns) { ClearData(); return; }
+                _campaigns = campaigns;
+                _loaded = true;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        { if (version == _version) _error = "Could not load the governance response. Refresh to check the current state."; }
+        finally { if (version == _version) _busy = false; }
+    }
+    private void ClearData() { _dashboard = null; _details = null; _campaigns = []; _loaded = false; }
+    private T? Require<T>(InventoryApiResponse<T> response) where T : class
+    {
+        if (response.IsSuccess && response.Value is not null) return response.Value;
+        _error = (int)response.StatusCode is 401 or 403 or 404
+            ? "This view is not available to your account." : $"Could not load reviews (HTTP {(int)response.StatusCode}).";
+        return null;
+    }
+}

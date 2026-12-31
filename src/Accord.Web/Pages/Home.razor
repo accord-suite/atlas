@@ -45,6 +45,10 @@ else
         <FluentButton Appearance="Appearance.Neutral" OnClick="SignOutAsync" Disabled="@_busy">Sign out</FluentButton>
     </section>
     <div class="home-quick-links">
+        @if (_session.Role is "SystemAdmin" or "ITAnalyst")
+        { <a href="/governance"><strong>Federated partner dashboard</strong><small>Review changes and launch campaigns</small></a> }
+        else
+        { <a href="/attestations"><strong>My reviews</strong><small>Governance campaigns</small></a> }
         <a href="/operations" aria-label="Open operational dashboard"><span>01 / OPERATIONS</span><strong>Operational dashboard</strong><small>Explore service health, dependencies, and support context.</small><b aria-hidden="true">→</b></a>
         <a href="/inventory" aria-label="Open inventory"><span>02 / INVENTORY</span><strong>Service inventory</strong><small>Find and manage the components you have access to.</small><b aria-hidden="true">→</b></a>
         <a href="/dependencies"><span>03 / RELATIONSHIPS</span><strong>Dependency map</strong><small>Understand how your services connect.</small><b aria-hidden="true">→</b></a>

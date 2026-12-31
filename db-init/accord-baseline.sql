@@ -1243,3 +1243,80 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231184253_GovernanceCampaigns') THEN
+    CREATE TABLE attestation_campaigns (
+        id uuid NOT NULL,
+        title character varying(160) NOT NULL,
+        org_unit_id uuid,
+        due_date date NOT NULL,
+        created_by_user_id uuid NOT NULL,
+        created_at timestamp with time zone NOT NULL,
+        CONSTRAINT "PK_attestation_campaigns" PRIMARY KEY (id),
+        CONSTRAINT "FK_attestation_campaigns_org_units_org_unit_id" FOREIGN KEY (org_unit_id) REFERENCES org_units (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_attestation_campaigns_users_created_by_user_id" FOREIGN KEY (created_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231184253_GovernanceCampaigns') THEN
+    CREATE TABLE attestation_reviews (
+        campaign_id uuid NOT NULL,
+        node_id uuid NOT NULL,
+        decision character varying(32),
+        comments character varying(1000),
+        reviewed_by_user_id uuid,
+        reviewed_at timestamp with time zone,
+        CONSTRAINT "PK_attestation_reviews" PRIMARY KEY (campaign_id, node_id),
+        CONSTRAINT ck_attestation_response CHECK ((decision IS NULL AND reviewed_at IS NULL AND reviewed_by_user_id IS NULL AND comments IS NULL)
+    OR (decision IS NOT NULL AND decision IN ('ConfirmedAccurate', 'NeedsUpdate', 'RecommendRetire')
+        AND reviewed_at IS NOT NULL AND reviewed_by_user_id IS NOT NULL)),
+        CONSTRAINT "FK_attestation_reviews_attestation_campaigns_campaign_id" FOREIGN KEY (campaign_id) REFERENCES attestation_campaigns (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_attestation_reviews_nodes_node_id" FOREIGN KEY (node_id) REFERENCES nodes (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_attestation_reviews_users_reviewed_by_user_id" FOREIGN KEY (reviewed_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231184253_GovernanceCampaigns') THEN
+    CREATE INDEX "IX_attestation_campaigns_created_by_user_id" ON attestation_campaigns (created_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231184253_GovernanceCampaigns') THEN
+    CREATE INDEX "IX_attestation_campaigns_org_unit_id" ON attestation_campaigns (org_unit_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231184253_GovernanceCampaigns') THEN
+    CREATE INDEX "IX_attestation_reviews_node_id" ON attestation_reviews (node_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231184253_GovernanceCampaigns') THEN
+    CREATE INDEX "IX_attestation_reviews_reviewed_by_user_id" ON attestation_reviews (reviewed_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231184253_GovernanceCampaigns') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261231184253_GovernanceCampaigns', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

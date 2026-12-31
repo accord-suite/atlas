@@ -101,6 +101,83 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.ToTable("application_profiles", (string)null);
                 });
 
+            modelBuilder.Entity("Accord.Domain.Inventory.AttestationCampaign", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
+                    b.Property<Guid?>("OrgUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("org_unit_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("OrgUnitId");
+
+                    b.ToTable("attestation_campaigns", (string)null);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.AttestationReview", b =>
+                {
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("node_id");
+
+                    b.Property<string>("Comments")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("comments");
+
+                    b.Property<string>("Decision")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("decision");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.HasKey("CampaignId", "NodeId");
+
+                    b.HasIndex("NodeId");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.ToTable("attestation_reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_attestation_response", "(decision IS NULL AND reviewed_at IS NULL AND reviewed_by_user_id IS NULL AND comments IS NULL)\nOR (decision IS NOT NULL AND decision IN ('ConfirmedAccurate', 'NeedsUpdate', 'RecommendRetire')\n    AND reviewed_at IS NOT NULL AND reviewed_by_user_id IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Accord.Domain.Inventory.ComponentOption", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1601,6 +1678,40 @@ namespace Accord.Infrastructure.Inventory.Migrations
                     b.HasOne("Accord.Domain.Inventory.Vendor", null)
                         .WithMany()
                         .HasForeignKey("VendorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.AttestationCampaign", b =>
+                {
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.OrgUnit", null)
+                        .WithMany()
+                        .HasForeignKey("OrgUnitId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Accord.Domain.Inventory.AttestationReview", b =>
+                {
+                    b.HasOne("Accord.Domain.Inventory.AttestationCampaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Inventory.Node", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Accord.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

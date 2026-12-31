@@ -21,6 +21,8 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
     public DbSet<NodeOwner> NodeOwners => Set<NodeOwner>();
     public DbSet<NodeGroupPermission> NodeGroupPermissions => Set<NodeGroupPermission>();
     public DbSet<InventoryAuditRecord> InventoryAuditRecords => Set<InventoryAuditRecord>();
+    public DbSet<AttestationCampaign> AttestationCampaigns => Set<AttestationCampaign>();
+    public DbSet<AttestationReview> AttestationReviews => Set<AttestationReview>();
     public DbSet<Vendor> Vendors => Set<Vendor>();
     public DbSet<ApplicationProfile> ApplicationProfiles => Set<ApplicationProfile>();
     public DbSet<IntegrationProfile> IntegrationProfiles => Set<IntegrationProfile>();

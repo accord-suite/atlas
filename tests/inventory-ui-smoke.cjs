@@ -2182,6 +2182,84 @@ async function verifyGroupAccessEditor(page) {
     } finally { await partnerContext.close(); }
 }
 
+async function verifyGovernance(page) {
+    const origin = "http://127.0.0.1:5187";
+    const request = page.context().request;
+    const post = (path, data) => request.post(`${origin}/api/${path}`, { headers: { Origin: origin }, data });
+    const signIn = async personaId => assert.equal((await post("demo/session", { personaId })).status(), 200);
+    const root = "v1/governance/campaigns";
+    const list = () => request.get(`${origin}/api/${root}`);
+    const orgUnitId = "10000000-0000-0000-0000-000000000001";
+    const title = `Service review ${Date.now()}`;
+    const launch = { title, orgUnitId, dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10) };
+    const name = `Partner app ${Date.now()}`;
+    await signIn("partner");
+    const created = await post("v1/nodes", { name, nodeKind: 2, environment: 1, lifecycleStage: 1, criticalityTier: 2,
+        orgUnitId, ownerGroupId: "30000000-0000-0000-0000-000000000001" });
+    assert.equal(created.status(), 201, await created.text());
+    const nodeId = (await created.json()).id;
+    assert.equal((await post(`v1/nodes/${nodeId}/name`, { name: `${name} edited` })).status(), 204);
+    assert.equal((await post(root, launch)).status(), 403);
+    assert.equal((await request.get(`${origin}/api/v1/governance/partners`)).status(), 403);
+    await signIn("analyst");
+    await page.goto(`${origin}/governance`);
+    const activity = page.getByRole("region", { name: "Partner activity" });
+    await activity.getByText("Added", { exact: true }).waitFor();
+    await activity.getByText("Renamed", { exact: true }).waitFor();
+    await page.locator("#campaign-name").fill(title);
+    await page.locator("#campaign-unit").selectOption(orgUnitId);
+    await page.getByRole("button", { name: "Launch campaign" }).click();
+    await page.getByText("Campaign launched.", { exact: true }).waitFor();
+    await page.getByRole("link", { name: title }).waitFor();
+    const [campaign] = await (await list()).json();
+    assert.equal(campaign.total, 4);
+    const url = `${origin}/api/${root}/${campaign.id}`;
+    await signIn("desk");
+    assert.equal((await request.get(url)).status(), 404);
+    assert.equal((await post(root, launch)).status(), 403);
+    await signIn("partner");
+    const reviews = await (await request.get(url)).json();
+    assert.equal(reviews.items.length, 2);
+    const node = reviews.items.find(item => item.nodeId === nodeId);
+    assert.ok(node.canRespond);
+    const path = `${root}/${campaign.id}/nodes/${nodeId}`;
+    const data = { decision: "ConfirmedAccurate", rowVersion: node.rowVersion };
+    assert.equal((await post(path, { ...data, rowVersion: 0 })).status(), 409);
+    await page.goto(`${origin}/attestations`);
+    await page.getByRole("link", { name: title }).click();
+    await page.getByRole("button", { name: `Review ${name} edited` }).click();
+    await page.locator("#decision").selectOption("ConfirmedAccurate");
+    await page.locator("#review-comment").fill("Checked routing");
+    await page.getByRole("button", { name: "Submit review" }).click();
+    await page.getByText("Review submitted.").waitFor();
+    await page.getByText("Checked routing").waitFor();
+    assert.equal((await post(path, data)).status(), 409);
+    await signIn("admin");
+    const results = await (await request.get(url)).json();
+    assert.equal(results.campaign.answered, 1);
+    const reviewed = results.items.find(item => item.nodeId === nodeId);
+    assert.equal(reviewed.reviewer, "Demo partner");
+    assert.equal(reviewed.lastVerifiedAt, reviewed.reviewedAt);
+    assert.equal((await post(root, { ...launch, dueDate: "2000-01-01" })).status(), 400);
+    assert.equal((await post(root, { ...launch, title: `Next ${title}` })).status(), 201);
+    assert.equal((await post(`v1/nodes/${nodeId}/delete`, { rowVersion: reviewed.rowVersion })).status(), 409);
+    const other = reviews.items.find(item => item.nodeId !== nodeId);
+    await signIn("incident");
+    assert.equal((await request.get(`${origin}/api/v1/governance/partners`)).status(), 403);
+    assert.equal((await post(root, launch)).status(), 403);
+    await signIn("admin");
+    assert.equal((await post("v1/groups/30000000-0000-0000-0000-000000000002/members/20000000-0000-0000-0000-000000000004/remove")).status(), 204);
+    await signIn("partner");
+    assert.equal((await request.get(url).then(r => r.json())).items.length, 1);
+    assert.equal((await post(`${root}/${campaign.id}/nodes/${other.nodeId}`, { ...data, rowVersion: other.rowVersion })).status(), 404);
+    const [next] = await (await list()).json();
+    assert.equal((await post(`${root}/${next.id}/nodes/${nodeId}`,
+        { decision: "RecommendRetire", rowVersion: reviewed.rowVersion })).status(), 204);
+    const recommendation = (await (await request.get(`${origin}/api/${root}/${next.id}`)).json()).items[0];
+    assert.equal(recommendation.lastVerifiedAt, reviewed.lastVerifiedAt);
+    assert.equal(recommendation.decision, "RecommendRetire");
+}
+
 async function verifyAnalyst(page) {
     const origin = "http://127.0.0.1:5187";
     const post = (path, data) => page.context().request.post(`${origin}/api/${path}`, { headers: { Origin: origin }, data });
@@ -2241,6 +2319,11 @@ async function main() {
         await page.getByRole("button", { name: "Sign out" }).waitFor();
         await page.getByRole("link", { name: "Inventory", exact: true }).click();
         await page.getByRole("heading", { name: "Inventory items" }).waitFor();
+        if (process.env.ACCORD_GOVERNANCE_ONLY === "1") {
+            await verifyGovernance(page);
+            console.log("Governance campaign browser checks passed.");
+            return;
+        }
         if (process.env.ACCORD_ANALYST_ONLY === "1") {
             await verifyAnalyst(page);
             console.log("IT analyst browser checks passed.");
