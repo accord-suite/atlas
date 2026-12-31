@@ -59,7 +59,18 @@ else if (_map is not null)
     }
     @if (Exploring)
     {
-        <DependencyExplorer Map="_map" />
+        @if (Focus is null)
+        {
+            <DependencyExplorer Map="_map" />
+        }
+        else if (Guid.TryParse(Focus, out var id) && _map.Nodes.Any(node => node.Id == id))
+        {
+            <DependencyExplorer Map="_map" InitialId="id" />
+        }
+        else
+        {
+            <p role="alert">This component is unavailable. <a href="/dependencies">Explore visible components</a></p>
+        }
     }
     else
     {

@@ -436,6 +436,7 @@
                 <InventoryStatusHistory Node="detail" />
                 <InventoryDependencyGraph @key="detail.Id" Node="detail" Dependencies="_dependencies" />
                 <div class="map-controls">
+                    <a href="@($"/dependencies?focus={detail.Id}")">Explore neighborhood</a>
                     <button type="button" class="secondary" @onclick='() => Navigation.NavigateTo($"/inventory/{detail.Id}/dependency-map/upstream")'>Show all upstream components</button>
                     <button type="button" class="secondary" @onclick='() => Navigation.NavigateTo($"/inventory/{detail.Id}/dependency-map/downstream")'>Show all downstream components</button>
                 </div>

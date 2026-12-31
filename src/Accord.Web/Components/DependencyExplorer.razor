@@ -91,6 +91,7 @@
 
 @code {
     [Parameter, EditorRequired] public DependencyMapResponse Map { get; set; } = default!;
+    [Parameter] public Guid? InitialId { get; set; }
     private DependencyMapResponse? _loaded;
     private Dictionary<Guid, NodeReferenceResponse> _byId = [];
     private List<NodeReferenceResponse> _nodes = [], _matches = [];
@@ -114,6 +115,7 @@
     protected override void OnParametersSet()
     {
         if (ReferenceEquals(Map, _loaded)) return;
+        var previous = _loaded is null ? InitialId : _focus?.Id;
         _loaded = Map;
         _byId = Map.Nodes.ToDictionary(n => n.Id);
         var edges = Map.Edges.Where(e => e.ApprovalStatus == 1 &&
@@ -123,7 +125,6 @@
         _nodes = Map.Nodes.OrderBy(Rank).ThenByDescending(n => _downstream[n.Id].Count()).ThenBy(n => n.Name).ToList();
         _trail.RemoveAll(id => !_byId.ContainsKey(id));
         if (!_nodes.Any(n => n.NodeKind == _kind)) _kind = "";
-        var previous = _focus?.Id;
         var page = _page;
         Find();
         _page = Math.Min(page, Math.Max(0, (_matches.Count - 1) / PageSize));

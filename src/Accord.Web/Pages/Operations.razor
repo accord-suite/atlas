@@ -156,7 +156,10 @@ else
         {
             <section id="service-details" aria-labelledby="service-details-heading">
                 <h2 id="service-details-heading" tabindex="-1" @ref="_serviceDetailsHeading">@_selectedService.Name</h2>
-                <a href="@($"/inventory/{_selectedService.Id}")">Open inventory record</a>
+                <div class="inventory-actions">
+                    <a href="@($"/inventory/{_selectedService.Id}")">Open inventory record</a>
+                    <a href="@($"/dependencies?focus={_selectedService.Id}")">Explore neighborhood</a>
+                </div>
                 @if (_detailLoading)
                 {
                     <p>Loading support and dependency details...</p>

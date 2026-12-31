@@ -7,7 +7,10 @@
 <PageTitle>Component status</PageTitle>
 
 <div class="component-status-page">
-    <p><a href="@($"/inventory/{NodeId}")">Back to inventory record</a></p>
+    <div class="workspace-bar">
+        <a href="@($"/inventory/{NodeId}")">Back to inventory record</a>
+        @if (_status is not null) { <a href="@($"/dependencies?focus={NodeId}")">Explore neighborhood</a> }
+    </div>
     @if (_error is not null) { <div class="error" role="alert">@_error</div> }
     @if (_loading && _status is null)
     {

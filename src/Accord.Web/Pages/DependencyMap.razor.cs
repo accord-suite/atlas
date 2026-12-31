@@ -15,6 +15,7 @@ public partial class DependencyMap
     [Inject] private NavigationManager Navigation { get; set; } = default!;
     [Parameter] public Guid? RootId { get; set; }
     [Parameter] public string? Direction { get; set; }
+    [SupplyParameterFromQuery(Name = "focus")] public string? Focus { get; set; }
 
     private DependencyMapResponse? _map;
     private HashSet<Guid>? _scopedIds;
@@ -59,7 +60,7 @@ public partial class DependencyMap
 
     protected override async Task OnParametersSetAsync()
     {
-        var key = $"{RootId}/{Direction}";
+        var key = $"{RootId}/{Direction}/{Focus}";
         if (_routeKey == key) return;
         _routeKey = key;
         _scope = IsScoped ? "overview" : "explore";

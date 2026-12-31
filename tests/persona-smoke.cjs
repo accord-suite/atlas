@@ -160,6 +160,19 @@ async function exercise(browser, role) {
         assert.equal(await page.locator(".environment-focus h2").innerText(), "Demo public application");
         await page.getByRole("link", { name: "Open inventory record" }).click();
         await page.locator("#details-heading").waitFor();
+        await page.getByRole("link", { name: "Explore neighborhood" }).click();
+        await page.waitForURL(`**/dependencies?focus=${consumer}`);
+        const focused = page.locator(".environment-focus h2");
+        assert.equal(await focused.innerText(), "Demo public application");
+        await page.locator(".upstream .neighbor").click();
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await page.locator("#map-scope:enabled").waitFor();
+        assert.equal(await focused.innerText(), "Demo internal application");
+        if (role === "desk") {
+            await page.goto(`${origin}/dependencies?focus=00000000-0000-0000-0000-000000000000`);
+            await page.getByRole("link", { name: "Explore visible components" }).waitFor();
+            assert.equal(await focused.count(), 0);
+        }
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {

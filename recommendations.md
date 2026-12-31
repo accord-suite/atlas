@@ -93,3 +93,12 @@ the public service with a contact and retained the internal service without one.
   a hard connection. All five traversed a hard connection with the affected
   filter enabled. Map tests covered soft links, restricted details, healthy
   neighbors, clear and the full directional trace.
+
+### 09 — Preserve the investigation across views
+
+- [x] All five opened the downstream record and found no link back to its
+  neighborhood. Admin and Analyst could trace a direction but not resume at
+  that node. Desk, Incident Admin and Partner need a precise handoff from
+  status or triage. All five reopened the exact downstream service, moved
+  upstream and kept that focus after refresh. An unavailable ID showed no
+  substitute service and offered a way back.
