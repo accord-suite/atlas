@@ -1717,6 +1717,9 @@ async function verifyInventoryRedesign(page) {
     await grid.getByText("Not available").first().waitFor();
     await grid.getByRole("columnheader", { name: "Org unit" }).waitFor();
     await grid.getByText("Example faculty").first().waitFor();
+    await page.locator("#inventory-attention").selectOption("unassigned");
+    await page.getByText("No visible items match the current filters.").waitFor();
+    await page.locator("#inventory-attention").selectOption("");
     await page.locator("#inventory-search").fill("Example faculty");
     await page.getByText("Showing 1–20 of 25 visible items.").waitFor();
     await page.getByRole("button", { name: "Clear filters" }).click();

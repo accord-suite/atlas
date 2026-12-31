@@ -68,6 +68,11 @@
                         @foreach (var choice in ComponentOptions("lifecycle", true))
                         { <option value="@choice.Id">@choice.Name</option> }
                     </select></div>
+                    <div><label for="inventory-attention">Work queue</label><select id="inventory-attention" @bind="_attention" @bind:after="ResetPage">
+                        <option value="">All items</option>
+                        <option value="review">Pending review</option>
+                        <option value="unassigned">No assigned owner</option>
+                    </select></div>
                     <div><label for="inventory-sort">Sort by</label><select id="inventory-sort" @bind="_sort" @bind:after="ResetPage">
                         <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>
                         <option value="kind">Kind</option><option value="status">Status: worst first</option>

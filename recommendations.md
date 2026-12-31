@@ -127,3 +127,9 @@ the public service with a contact and retained the internal service without one.
 All five sessions initially had zero health shortcuts and zero map links in
 results. Retest: Outage showed two, kept the search narrowed to one, and
 keyboard activation opened the exact downstream neighborhood.
+
+- [x] **01 — Work queues.** The five roles could only scan rows for review
+  labels or missing owners. Admin and Analyst can now isolate pending changes,
+  Partner can check submissions, and Desk and Incident Admin can find gaps
+  in escalation coverage. The two disrupted services separated correctly
+  into one pending and one unassigned result. Hidden owners are not gaps.

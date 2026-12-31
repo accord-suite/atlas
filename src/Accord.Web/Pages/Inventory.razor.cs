@@ -100,6 +100,7 @@ public partial class Inventory
     private bool _upstreamContextUnavailable, _showHiddenCreate, _showHiddenEdit;
     private bool _addingUpstream, _addingDownstream;
     private int _page;
+    private string _attention = "";
     private const int PageSize = 20;
     private long _loadVersion;
     private bool ReturnToHealthChecks => ReturnTo == "health-checks";
@@ -121,6 +122,8 @@ public partial class Inventory
                 (_statusFilter == "" || HealthSummary.Health(node.EffectiveStatus) == _statusFilter ||
                     _statusFilter == "affected" && node.EffectiveStatus is "Outage" or "Degraded") &&
                 (_environmentFilter == "" || node.Environment == _environmentFilter) &&
+                (_attention == "" || _attention == "review" && node.NeedsApproval == true ||
+                    _attention == "unassigned" && node.Owners is { Count: 0 }) &&
                 (_lifecycleFilter == "" || node.LifecycleOptionId?.ToString() == _lifecycleFilter));
             return _sort switch
             {
@@ -134,7 +137,7 @@ public partial class Inventory
     private void ResetPage() => _page = 0;
     private void ClearFilters()
     {
-        _search = _kindFilter = _statusFilter = _environmentFilter = _lifecycleFilter = "";
+        _search = _kindFilter = _statusFilter = _environmentFilter = _lifecycleFilter = _attention = "";
         _sort = "name";
         ResetPage();
     }

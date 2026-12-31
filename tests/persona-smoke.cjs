@@ -40,6 +40,13 @@ async function inventoryJourney(page, role) {
     assert.equal(await rows.count(), 1);
     await search.clear();
     assert.equal(await rows.count(), 2);
+    const queue = page.getByLabel("Work queue");
+    await queue.selectOption("unassigned");
+    assert.match(await rows.innerText(), /Demo internal application/);
+    await queue.selectOption("review");
+    assert.match(await rows.innerText(), /Demo public application.*Pending review/s);
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    assert.equal(await queue.inputValue(), "");
     await grid.getByRole("link", { name: "Map for Demo public application" }).press("Enter");
     await page.waitForURL(`**/dependencies?focus=${consumer}`);
     assert.equal(await page.locator(".environment-focus h2").innerText(), "Demo public application");

@@ -166,6 +166,11 @@ if [ "$test_script" = tests/persona-smoke.cjs ]; then
 INSERT INTO node_owners (node_id, user_id, owner_type) VALUES
 ('40000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000004', 1);
 SQL
+    if [ "${ACCORD_INVENTORY_MAP_ONLY:-}" = 1 ]; then
+        docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 <<'SQL'
+UPDATE nodes SET needs_approval = true WHERE id = '40000000-0000-0000-0000-000000000003';
+SQL
+    fi
 fi
 if [ "$test_script" = tests/mailpit-smoke.cjs ]; then
     mailpit=$(docker create --network none --pull never axllent/mailpit:latest)
