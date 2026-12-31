@@ -41,3 +41,12 @@ the public service with a contact and retained the internal service without one.
   and Admin and Analyst need a reliable way back into a collapsed editor.
   Section links now retain the page. Five roles reached Outages and expanded
   Dependencies; both managers reopened Edit after manually closing it.
+
+### 03 — Find an outage by the service a caller names
+
+- [x] Searching by the downstream application's full name returned zero
+  incidents in all five sessions. Desk and Partner know the symptom, Analyst
+  needs propagated impact, and Admin and Incident Admin need to separate
+  maintenance from interruptions. Match visible affected names as well as
+  titles. All roles found both names, excluded planned work, returned to
+  their search and cleared the filters.

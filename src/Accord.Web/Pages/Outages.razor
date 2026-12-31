@@ -87,8 +87,13 @@ else
     <section aria-labelledby="incident-list">
         <h2 id="incident-list">Outages</h2>
         <div class="inventory-filters">
-            <div><label for="outage-search">Search by title</label>
+            <div><label for="outage-search">Search by title or affected component</label>
                 <input id="outage-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="ResetPage" /></div>
+            <div><label for="outage-type-filter">Incident type</label>
+                <select id="outage-type-filter" @bind="_typeFilter" @bind:after="ResetPage">
+                    <option value="">All types</option><option value="Planned">Planned</option><option value="Unplanned">Unplanned</option>
+                </select>
+            </div>
             <div><label for="outage-status">Status</label>
                 <select id="outage-status" @bind="_statusFilter" @bind:after="ResetPage">
                     <option value="">All statuses</option>
@@ -283,7 +288,7 @@ else
     private List<OutageHealthCheckRequestResponse>? _healthChecks;
     private readonly HashSet<Guid> _selectedNodes = [];
     private string _title = "";
-    private string _search = "", _statusFilter = "", _nodeSearch = "";
+    private string _search = "", _statusFilter = "", _typeFilter = "", _nodeSearch = "";
     private string? _description;
     private string _updateMessage = "";
     private short _type = 2;
@@ -305,12 +310,14 @@ else
     private const int PageSize = 20;
     private bool HasDrafts => _createDirty || _severityDirty || _updateDirty || _previewDirty;
     private List<OutageResponse> FilteredOutages => _outages
-        .Where(outage => outage.Title.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) &&
-            (_statusFilter == "" || outage.Status == _statusFilter))
+        .Where(outage => (_statusFilter == "" || outage.Status == _statusFilter) &&
+            (_typeFilter == "" || outage.Type == _typeFilter) &&
+            (outage.Title.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                outage.AffectedNodes.Any(node => node.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))))
         .OrderBy(outage => outage.Status switch { "Active" => 0, "Scheduled" => 1, _ => 2 })
         .ToList();
     private void ResetPage() => _page = 0;
-    private void ClearFilters() { _search = _statusFilter = ""; ResetPage(); }
+    private void ClearFilters() { _search = _statusFilter = _typeFilter = ""; ResetPage(); }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

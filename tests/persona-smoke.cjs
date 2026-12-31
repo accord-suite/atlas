@@ -77,6 +77,22 @@ async function exercise(browser, role) {
             await edit.click();
             await page.locator("#inventory-edit[open]").waitFor();
         }
+        await go("/outages");
+        const search = page.locator("#outage-search");
+        await search.fill("demo internal");
+        const view = page.getByRole("button", { name: `View details for ${incidentTitle}` });
+        await view.waitFor();
+        await search.fill("Demo public application");
+        await page.locator("#outage-status").selectOption("Active");
+        await page.locator("#outage-type-filter").selectOption("Planned");
+        await page.getByText("No visible outages match the current filters.").waitFor();
+        await page.locator("#outage-type-filter").selectOption("Unplanned");
+        await view.click();
+        await page.locator("#outage-details").waitFor();
+        await page.getByRole("button", { name: "Back to outages" }).click();
+        assert.equal(await search.inputValue(), "Demo public application");
+        await page.getByRole("button", { name: "Clear filters" }).click();
+        assert.equal(await page.locator("#outage-type-filter").inputValue(), "");
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {
