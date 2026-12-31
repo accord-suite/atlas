@@ -732,6 +732,9 @@ The build and isolated `--personas` workflow passed for all five sign-ins:
 active incident handoff, latest note, role-gated updates and filtering for
 missing owner email. The following checks use that same workflow unless noted.
 
+1. Triage now opens the matching outage. All five sessions verified incident
+   details, update permissions and the owned-services shortcut.
+
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
 metadata is not modeled. Complete Fluent control migration and

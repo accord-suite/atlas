@@ -20,8 +20,8 @@ Each cycle signs in as System Admin, IT Analyst, Incident Admin, Service Desk
 and Federated Partner. Record observations and changes in recommendations.md,
 apply the change and retest it before marking the cycle complete.
 
-- [ ] 01 — In progress: triage to incident navigation.
-- [ ] 02
+- [x] 01 — `d8fe4e4` Triage to incident navigation, five roles passed.
+- [ ] 02 — In progress: record section navigation.
 - [ ] 03
 - [ ] 04
 - [ ] 05
