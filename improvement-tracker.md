@@ -26,8 +26,8 @@ apply the change and retest it before marking the cycle complete.
 - [x] 04 — `c3c500e` Impact counts and search passed.
 - [x] 05 — `0836d3e` Severity sort, combined filter and history links passed.
 - [x] 06 — `e7924b5` Assignment queues and partner submission passed.
-- [ ] 07 — In progress: surface campaign recommendations.
-- [ ] 08
+- [x] 07 — `2356926` Scoped recommendation counts and links passed.
+- [ ] 08 — In progress: dependency impact cues.
 - [ ] 09
 - [ ] 10
 

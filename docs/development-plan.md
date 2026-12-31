@@ -746,6 +746,9 @@ missing owner email. The following checks use that same workflow unless noted.
 6. Review queues distinguish assignments from pending and reviewed work.
    The partner submitted Needs Update, the analyst saw progress, and
    unassigned roles had no campaign names or actions.
+7. Scoped recommendation counts link to the matching decisions. The five
+   sessions and focused governance checks passed, including confirmation,
+   update and retirement responses, revocation and conflicts.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
