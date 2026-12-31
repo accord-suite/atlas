@@ -38,6 +38,8 @@ public partial class DependencyMap
     private TaskCompletionSource? _graphCompletion;
 
     private bool IsScoped => RootId is not null;
+    private bool Exploring => _scope == "explore";
+    private bool _completeMap;
     private List<NodeReferenceResponse> VisibleNodes => _map?.Nodes.Where(node =>
         (_scopedIds is null || _scopedIds.Contains(node.Id)) &&
         (_kind.Length == 0 || node.NodeKind == _kind) &&
@@ -60,7 +62,7 @@ public partial class DependencyMap
         var key = $"{RootId}/{Direction}";
         if (_routeKey == key) return;
         _routeKey = key;
-        _scope = "overview";
+        _scope = IsScoped ? "overview" : "explore";
         _pageCursors.Clear();
         _pageCursors.Add(null);
         _scopedIds = null;
@@ -90,7 +92,7 @@ public partial class DependencyMap
         }
 
         if (_disposed || _graphUpdating) return;
-        if (_map is null)
+        if (_map is null || Exploring)
         {
             await DisposeGraphAsync();
             return;
@@ -173,7 +175,7 @@ public partial class DependencyMap
         {
             InventoryApiResponse<DependencyMapResponse> response;
             Guid? nextCursor = null;
-            if (rootId is not null || _scope == "overview")
+            if (rootId is not null || Exploring || _scope == "overview")
                 response = await Api.GetDependencyMapAsync();
             else
             {
@@ -197,6 +199,7 @@ public partial class DependencyMap
             else
             {
                 _map = response.Value;
+                _completeMap = _scope is "explore" or "overview";
                 if (rootId is Guid root)
                 {
                     if (!_map.Nodes.Any(node => node.Id == root))
@@ -233,6 +236,13 @@ public partial class DependencyMap
 
     private async Task ScopeChangedAsync()
     {
+        if (_scope is "explore" or "overview" && _map is not null && _completeMap)
+        {
+            _selectedId = null;
+            _graphError = null;
+            ResetFilters();
+            return;
+        }
         _pageCursors.Clear();
         _pageCursors.Add(null);
         ResetPage();
@@ -258,6 +268,7 @@ public partial class DependencyMap
 
     private void ResetPage()
     {
+        _completeMap = false;
         _map = null;
         _selectedId = null;
         _nextCursor = null;

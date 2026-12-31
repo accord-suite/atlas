@@ -84,6 +84,24 @@ async function main() {
         await page.goto("http://127.0.0.1:5187/dependencies");
         await page.getByRole("heading", { name: "Dependency map", exact: true }).waitFor();
         await page.getByText("This is not a complete view of your authorized inventory.", { exact: false }).waitFor();
+        const focus = page.locator(".environment-focus h2");
+        assert.equal(await focus.innerText(), "Readable provider");
+        assert.equal(await page.locator(".dependency-map-canvas").count(), 0);
+        await page.getByRole("group", { name: "Downstream consumers" }).getByRole("button", { name: /Readable consumer/ }).click();
+        assert.equal(await focus.innerText(), "Readable consumer");
+        assert.equal(await focus.evaluate(el => el === document.activeElement), true);
+        assert.equal(await page.locator(".upstream .neighbor").count(), 1, "unapproved edge must not enter the neighborhood");
+        await page.getByRole("button", { name: "Back one component" }).click();
+        assert.equal(await focus.innerText(), "Readable provider");
+        await page.getByRole("button", { name: "Degraded 1" }).click();
+        assert.equal(await page.locator(".component-picker button").count(), 1);
+        assert.equal(await page.locator(".downstream .neighbor").count(), 2);
+        await page.setViewportSize({ width: 320, height: 800 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        const explorerAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        assert.deepEqual(explorerAxe.violations.map(v => v.id), []);
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.getByLabel("Map scope").selectOption("overview");
         await page.getByRole("status").filter({ hasText: "3 visible nodes and 2 visible relationships" }).waitFor();
         await page.locator(".dependency-map-canvas canvas").first().waitFor();
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
@@ -229,6 +247,13 @@ async function main() {
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 150);
         await page.getByLabel("Search visible node names").fill("");
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 151);
+        await page.getByLabel("Map scope").selectOption("explore");
+        await page.getByRole("heading", { name: "Components (151)" }).waitFor();
+        assert.equal(await page.locator(".component-picker button").count(), 12);
+        await page.getByLabel("Find a component").fill("Excluded service");
+        assert.equal(await focus.innerText(), "Excluded service");
+        await page.getByLabel("Map scope").selectOption("overview");
+        await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 151);
         await page.unroute("**/api/v1/nodes/dependency-map");
         const boundaryNodes = Array.from({ length: 41 }, (_, index) => ({
             id: `40000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
@@ -279,11 +304,13 @@ async function main() {
         await page.route("**/graphInterop*.js", route => route.fulfill({ status: 503 }));
         await page.reload();
         await page.getByRole("heading", { name: "Dependency map", exact: true }).waitFor();
+        await page.getByLabel("Map scope").selectOption("overview");
         await page.getByText("The diagram could not be displayed.", { exact: false }).waitFor({ timeout: 8000 });
         await page.getByRole("region", { name: "Dependency map nodes" })
             .getByRole("cell", { name: "Readable provider", exact: true }).waitFor();
         await page.unroute("**/graphInterop*.js");
         await page.reload();
+        await page.getByLabel("Map scope").selectOption("overview");
         await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 3);
         await page.evaluate(() => { window.testMapGraph = document.querySelector(".dependency-map-canvas")._cyreg.cy; });
         await page.unroute("**/api/v1/nodes/dependency-map");

@@ -1,0 +1,161 @@
+@using Accord.Shared.Inventory
+
+<div class="environment-summary" role="group" aria-label="Environment health">
+    @foreach (var key in new[] { "", "Outage", "Degraded", "Healthy", "Unknown" })
+    {
+        var count = key == "" ? _nodes.Count : _nodes.Count(n => Health(n) == key);
+        if (key == "Unknown" && count == 0 && _health != key) continue;
+        <button class="secondary" data-health="@key" aria-pressed="@((_health == key).ToString().ToLowerInvariant())"
+                @onclick="() => { _health = key; Find(); }">
+            @(key == "" ? "All components" : AccordStatus.LabelForStatus(key)) <strong>@count</strong>
+        </button>
+    }
+</div>
+<div class="inventory-filters">
+    <div><label for="explorer-search">Find a component</label>
+        <input id="explorer-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="Find" /></div>
+    <div><label for="explorer-kind">Kind</label>
+        <select id="explorer-kind" @bind="_kind" @bind:after="Find">
+            <option value="">All kinds</option>
+            @foreach (var kind in _nodes.Select(n => n.NodeKind).Distinct().Order())
+            { <option value="@kind">@kind</option> }
+        </select>
+    </div>
+    <div class="inventory-actions">
+        <button class="secondary" @onclick="Clear">Clear filters</button>
+        <button class="secondary" disabled="@(_trail.Count == 0)" @onclick="Back">Back one component</button>
+    </div>
+</div>
+@if (_focus is { } focus)
+{
+    <section class="environment-map" aria-label="Component neighborhood">
+        <div class="environment-focus" data-health="@Health(focus)">
+            <small>@focus.NodeKind</small>
+            <h2 tabindex="-1" @ref="_heading">@focus.Name</h2>
+            <AccordStatus Status="@focus.EffectiveStatus" />
+            <a href="@($"/inventory/{focus.Id}")">Open inventory record</a>
+        </div>
+        @foreach (var upstream in new[] { true, false })
+        {
+            var title = upstream ? "Upstream providers" : "Downstream consumers";
+            var direction = upstream ? "upstream" : "downstream";
+            var nearby = (upstream ? _upstream : _downstream)[focus.Id]
+                .Select(edge => (Edge: edge, Node: _byId[upstream ? edge.ProviderNodeId : edge.ConsumerNodeId]))
+                .OrderBy(pair => Rank(pair.Node)).ThenBy(pair => pair.Node.Name).ToList();
+            <div class="environment-lane @direction" role="group" aria-label="@title">
+                <h3>@title (@nearby.Count)</h3>
+                @if (nearby.Count == 0) { <small>None visible</small> }
+                else
+                {
+                    <div class="neighbor-list">
+                        @foreach (var pair in nearby)
+                        {
+                            <button class="secondary neighbor" data-health="@Health(pair.Node)"
+                                    @onclick="() => Explore(pair.Node)">
+                                <span>@pair.Node.Name</span>
+                                <small>@(pair.Edge.RelationshipType == 2 ? "Hosting · " : "")@AccordStatus.LabelForStatus(pair.Node.EffectiveStatus)</small>
+                            </button>
+                        }
+                    </div>
+                    <a href="@($"/inventory/{focus.Id}/dependency-map/{direction}")">Trace all @direction</a>
+                }
+            </div>
+        }
+    </section>
+}
+<div class="workspace-bar">
+    <h2>Components (@_matches.Count)</h2>
+    @if (_matches.Count > PageSize)
+    {
+        <nav class="inventory-actions" aria-label="Explorer pages">
+            <button class="secondary" disabled="@(_page == 0)" @onclick="() => _page--">Previous</button>
+            <span>@(_page + 1) / @((_matches.Count + PageSize - 1) / PageSize)</span>
+            <button class="secondary" disabled="@((_page + 1) * PageSize >= _matches.Count)" @onclick="() => _page++">Next</button>
+        </nav>
+    }
+</div>
+@if (_matches.Count == 0) { <p role="status">No matching components.</p> }
+<div class="component-picker">
+    @foreach (var node in _matches.Skip(_page * PageSize).Take(PageSize))
+    {
+        <button class="secondary neighbor" data-health="@Health(node)" aria-pressed="@((_focus?.Id == node.Id).ToString().ToLowerInvariant())"
+                @onclick="() => Explore(node)">
+            <span>@node.Name</span>
+            <small>@AccordStatus.LabelForStatus(node.EffectiveStatus) · @_downstream[node.Id].Count() downstream</small>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public DependencyMapResponse Map { get; set; } = default!;
+    private DependencyMapResponse? _loaded;
+    private Dictionary<Guid, NodeReferenceResponse> _byId = [];
+    private List<NodeReferenceResponse> _nodes = [], _matches = [];
+    private ILookup<Guid, DependencyResponse> _upstream = default!, _downstream = default!;
+    private NodeReferenceResponse? _focus;
+    private readonly List<Guid> _trail = [];
+    private const int PageSize = 12;
+    private int _page;
+    private string _kind = "", _health = "", _search = "";
+    private ElementReference _heading;
+    private bool _moveFocus;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(Map, _loaded)) return;
+        _loaded = Map;
+        _byId = Map.Nodes.ToDictionary(n => n.Id);
+        var edges = Map.Edges.Where(e => e.ApprovalStatus == 1 &&
+            _byId.ContainsKey(e.ProviderNodeId) && _byId.ContainsKey(e.ConsumerNodeId)).ToList();
+        _upstream = edges.ToLookup(e => e.ConsumerNodeId);
+        _downstream = edges.ToLookup(e => e.ProviderNodeId);
+        _nodes = Map.Nodes.OrderBy(Rank).ThenByDescending(n => _downstream[n.Id].Count()).ThenBy(n => n.Name).ToList();
+        _trail.RemoveAll(id => !_byId.ContainsKey(id));
+        if (!_nodes.Any(n => n.NodeKind == _kind)) _kind = "";
+        var previous = _focus?.Id;
+        var page = _page;
+        Find();
+        _page = Math.Min(page, Math.Max(0, (_matches.Count - 1) / PageSize));
+        if (previous is Guid id && _byId.TryGetValue(id, out var current)) _focus = current;
+    }
+
+    private static string Health(NodeReferenceResponse node) => node.EffectiveStatus is "Healthy" or "Outage" or "Degraded"
+        ? node.EffectiveStatus : "Unknown";
+    private static int Rank(NodeReferenceResponse node) => Health(node) switch
+    { "Outage" => 0, "Degraded" => 1, "Unknown" => 2, _ => 3 };
+
+    private void Find()
+    {
+        _page = 0;
+        _matches = _nodes.Where(n => (_kind == "" || n.NodeKind == _kind) && (_health == "" || Health(n) == _health) &&
+            n.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        _focus = _matches.FirstOrDefault();
+    }
+
+    private void Clear()
+    {
+        _kind = _health = _search = "";
+        Find();
+    }
+
+    private void Explore(NodeReferenceResponse node)
+    {
+        if (_focus is not null && _focus.Id != node.Id) _trail.Add(_focus.Id);
+        _focus = node;
+        _moveFocus = true;
+    }
+
+    private void Back()
+    {
+        _focus = _byId[_trail[^1]];
+        _trail.RemoveAt(_trail.Count - 1);
+        _moveFocus = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_moveFocus || _focus is null) return;
+        _moveFocus = false;
+        await _heading.FocusAsync();
+    }
+}

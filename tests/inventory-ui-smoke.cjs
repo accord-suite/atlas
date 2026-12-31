@@ -905,6 +905,8 @@ async function verifyDependencyTerminology(page) {
 
     page.once("dialog", dialog => dialog.accept());
     await page.goto("http://127.0.0.1:5187/dependencies");
+    await page.getByLabel("Map scope").selectOption("overview");
+    await page.getByText("Map legend").click();
     await page.getByRole("columnheader", { name: "Upstream provider" }).waitFor();
     await page.getByRole("columnheader", { name: "Downstream consumer" }).waitFor();
     await page.getByText("A downstream consumer relies on an upstream provider.").waitFor();
@@ -1519,6 +1521,7 @@ async function verifyImportWizard(page) {
             depth === 0 || !seen.has(id) && (children.get(id) ?? []).some(next => hasChain(next, depth - 1, new Set([...seen, id])));
         assert.ok([...children.keys()].some(id => hasChain(id, 3)), "import should create a four-level hosting chain");
         await page.goto(`${origin}/dependencies`);
+        await page.getByLabel("Map scope").selectOption("overview");
         await page.waitForFunction(() => {
             const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
             return graph && graph.nodes().some(node => node.parents().length >= 3);
