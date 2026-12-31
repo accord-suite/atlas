@@ -20,7 +20,8 @@ public partial class DependencyMap
     private DependencyMapResponse? _map;
     private DependencyExplorer? _explorer;
     private readonly Dictionary<Guid, int> _distance = [];
-    private bool _directOnly;
+    private bool _directOnly, _includeNeighbors;
+    private readonly HashSet<Guid> _contextIds = [];
     private string _search = "", _kind = "", _status = "", _lens = "dependency", _scope = "overview";
     private readonly List<Guid?> _pageCursors = [null];
     private Guid? _nextCursor;
@@ -52,22 +53,8 @@ public partial class DependencyMap
         var hops => $"{hops} hops"
     };
 
-    private List<NodeReferenceResponse> VisibleNodes => ScopeNodes.Where(node =>
-        (!_directOnly || _distance[node.Id] <= 1) &&
-        (_kind.Length == 0 || node.NodeKind == _kind) &&
-        (_status.Length == 0 || AccordStatus.LabelForStatus(node.EffectiveStatus) == _status) &&
-        node.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-
-    private List<DependencyResponse> VisibleEdges
-    {
-        get
-        {
-            var ids = VisibleNodes.Select(node => node.Id).ToHashSet();
-            return _map?.Edges.Where(edge => edge.ApprovalStatus == 1 &&
-                    ids.Contains(edge.ProviderNodeId) && ids.Contains(edge.ConsumerNodeId))
-                .ToList() ?? [];
-        }
-    }
+    private IReadOnlyList<NodeReferenceResponse> VisibleNodes { get; set; } = [];
+    private IReadOnlyList<DependencyResponse> VisibleEdges { get; set; } = [];
 
     protected override async Task OnParametersSetAsync()
     {
@@ -126,7 +113,8 @@ public partial class DependencyMap
                 var revision = _graphRevision;
                 var nodes = VisibleNodes.Select(node => new MapVisualNode(node.Id.ToString(),
                     $"{node.Name}\n{AccordStatus.LabelForStatus(node.EffectiveStatus)}" +
-                    (IsScoped ? $" · {DistanceLabel(node.Id)}" : ""), node.NodeKind)).ToArray();
+                    (IsScoped ? $" · {DistanceLabel(node.Id)}" : "") +
+                    (_contextIds.Contains(node.Id) ? " · Neighbor" : ""), node.NodeKind)).ToArray();
                 var edges = VisibleEdges.Select(VisualEdge).ToArray();
                 await _graph.InvokeVoidAsync("update", nodes, edges);
                 if (revision == _graphRevision) _graphDirty = false;
@@ -201,15 +189,7 @@ public partial class DependencyMap
             {
                 _error = response.Detail ?? $"Unable to load the dependency map (HTTP {(int)response.StatusCode}).";
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                {
-                    _explorer = null;
-                    _distance.Clear();
-                    ScopeNodes = [];
-                    _map = null;
-                    _selectedId = null;
-                    _lastUpdated = null;
-                    _nextCursor = null;
-                }
+                    ResetPage();
             }
             else
             {
@@ -222,9 +202,7 @@ public partial class DependencyMap
                     var visible = _map.Nodes.Select(node => node.Id).ToHashSet();
                     if (!visible.Contains(root))
                     {
-                        _map = null;
-                        _selectedId = null;
-                        _lastUpdated = null;
+                        ResetPage();
                         _error = "This component is unavailable or you do not have permission to view its dependency map.";
                         return;
                     }
@@ -335,15 +313,45 @@ public partial class DependencyMap
 
     private void FiltersChanged()
     {
-        if (_selectedId is Guid id && VisibleNodes.All(node => node.Id != id)) _selectedId = null;
         _graphRevision++;
         _graphDirty = true;
+        _contextIds.Clear();
+        if (_map is null || Exploring)
+        {
+            VisibleNodes = [];
+            VisibleEdges = [];
+            return;
+        }
+
+        var candidates = _directOnly ? ScopeNodes.Where(node => _distance[node.Id] <= 1).ToList() : ScopeNodes;
+        var search = _search.Trim();
+        var matches = candidates.Where(node =>
+            (_kind.Length == 0 || node.NodeKind == _kind) &&
+            (_status.Length == 0 || AccordStatus.LabelForStatus(node.EffectiveStatus) == _status) &&
+            node.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).Select(node => node.Id).ToHashSet();
+        var approved = _map.Edges.Where(edge => edge.ApprovalStatus == 1);
+        if (_includeNeighbors && matches.Count > 0 && matches.Count < candidates.Count)
+        {
+            // Expand only from original matches, never from neighbors added by an earlier edge.
+            var allowed = candidates.Select(node => node.Id).ToHashSet();
+            foreach (var edge in approved)
+            {
+                if (matches.Contains(edge.ProviderNodeId)) _contextIds.Add(edge.ConsumerNodeId);
+                if (matches.Contains(edge.ConsumerNodeId)) _contextIds.Add(edge.ProviderNodeId);
+            }
+            _contextIds.IntersectWith(allowed);
+            _contextIds.ExceptWith(matches);
+        }
+        bool Visible(Guid id) => matches.Contains(id) || _contextIds.Contains(id);
+        VisibleNodes = candidates.Where(node => Visible(node.Id)).ToList();
+        VisibleEdges = approved.Where(edge => Visible(edge.ProviderNodeId) && Visible(edge.ConsumerNodeId)).ToList();
+        if (_selectedId is Guid id && !Visible(id)) _selectedId = null;
     }
 
     private void ResetFilters()
     {
         _search = _kind = _status = "";
-        _directOnly = false;
+        _directOnly = _includeNeighbors = false;
         FiltersChanged();
     }
 

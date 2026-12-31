@@ -161,7 +161,13 @@ persona switcher to development.
 | Administration | `/admin` | Planned and subject to scope, API and authorization. |
 
 The inventory API returns `orgUnitName` for readable records; reference-only
-records omit it.
+records omit it. Inventory search requires every word to match a visible
+name, kind label, org unit or owner on the same row. Health shortcuts count
+all visible items and set the status filter without clearing other filters.
+The work queue distinguishes pending reviews and explicitly empty owner
+lists, never treating a missing owner field as unassigned. Opening an item
+and returning to the list within Inventory retains the page when available.
+Each row links directly to its focused map.
 
 Registration and overview editing group fields into mandatory, technical
 environment, and business sections. Technology components, applications, and
@@ -550,6 +556,17 @@ or controls become available.
 * Provide a focused layered explorer and a selectable campus map, limited to
   authorized nodes **and** edges. Controls include search, filters, fit,
   reset, zoom, selection and a visible legend.
+* Inventory diagrams share map zoom and fit controls. Searching the record's
+  connection list does not change the diagram. In the explorer, filter
+  neighbors without changing the center, and order the component picker by
+  health, direct consumer count or name. Switching between explorer and full
+  map carries the selected component, not a persisted copy of its data.
+* Directional traces use shortest visible approved paths from the starting
+  component. Direct-only retains the starting component and one-hop nodes
+  before applying name, kind and health filters. Direction can be reversed.
+  **Include immediate neighbors** adds one hop around original matches only,
+  within the current page, direction and depth. Added nodes are labeled as
+  neighbors on both the diagram and table and counted separately.
 * Six flow lanes, top to bottom: `BusinessCapability`, `BusinessService`,
   `UserApplication`, `AutomatedProcess`/`ManualProcess`, hosted services,
   compute/OS hosts. The component profile has an explicit, optional technology

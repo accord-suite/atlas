@@ -143,6 +143,23 @@ async function inventoryJourney(page, role) {
     await page.getByRole("link", { name: "Trace upstream instead" }).click();
     await trace.waitFor();
     assert.equal(await traceRows.count(), 5);
+    const mapSearch = page.locator("#map-search");
+    await mapSearch.fill("service 01");
+    assert.equal(await traceRows.count(), 1);
+    await page.getByLabel("Include immediate neighbors").check();
+    assert.equal(await traceRows.count(), 2);
+    assert.match(await traceRows.filter({ hasText: "Neighbor" }).innerText(), /Campus service 02/);
+    await page.waitForFunction(() => {
+        const graph = document.querySelector(".dependency-map-canvas")?._cyreg?.cy;
+        return graph?.nodes().length === 2 && graph.edges().length === 1;
+    });
+    await page.getByLabel("Direct connections only").check();
+    await page.getByText("No visible nodes match the current filters.").waitFor();
+    await page.getByRole("button", { name: "Reset filters" }).click();
+    assert.equal(await traceRows.count(), 5);
+    assert.equal(await page.getByLabel("Include immediate neighbors").isChecked(), false);
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
 async function exercise(browser, role) {

@@ -186,3 +186,11 @@ keyboard activation opened the exact downstream neighborhood.
   All five traced three direct and one two-hop provider, hid the indirect
   provider, reversed direction and returned to all five rows. Distances use
   the shortest visible approved path, not latency or outage severity.
+
+- [x] **10 — Keep search context.** All five saw zero relationships when
+  searching for one provider. Desk and Incident Admin can now include its
+  immediate neighbors; Partner gets a distinct label for nonmatches. Admin
+  and Analyst can check the same link on the diagram and in the table.
+  The five-role test retained exactly one adjacent service, excluding a
+  second hop and a sibling outside the trace. Direct-only, reset and 320px
+  reflow passed. Proposed links do not add neighbors.

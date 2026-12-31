@@ -173,6 +173,11 @@ async function main() {
         assert.equal(await nodeTable.getByRole("row").count(), 2);
         await page.waitForFunction(() => window.testMapGraph.nodes().length === 1 && window.testMapGraph.edges().length === 0);
         await page.getByText("No visible relationships match the current filters.").waitFor();
+        const contextToggle = page.getByLabel("Include immediate neighbors");
+        await contextToggle.check();
+        await page.waitForFunction(() => window.testMapGraph.nodes().length === 2 && window.testMapGraph.edges().length === 1);
+        assert.equal(await nodeTable.getByText("Reference node").count(), 0, "proposed links cannot add context");
+        await contextToggle.uncheck();
         await page.getByLabel("Search visible node names").fill("provider");
         assert.equal(await page.getByRole("heading", { name: "Selected node: Readable consumer" }).count(), 0);
         await page.getByRole("button", { name: "Reset filters" }).click();

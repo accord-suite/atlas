@@ -114,12 +114,21 @@ else if (_map is not null)
         {
             <label><input type="checkbox" @bind="_directOnly" @bind:after="FiltersChanged" /> Direct connections only</label>
         }
+        @if (_scope != "nodes")
+        {
+            <label><input type="checkbox" @bind="_includeNeighbors" @bind:after="FiltersChanged" /> Include immediate neighbors</label>
+        }
         </div>
         <FluentButton Appearance="Appearance.Neutral" OnClick="ResetFilters">Reset filters</FluentButton>
     </section>
     <section aria-labelledby="map-heading">
         <h2 id="map-heading">Visible dependency map</h2>
-        <p role="status">@VisibleNodes.Count visible nodes and @VisibleEdges.Count visible relationships match the current filters.</p>
+        <p role="status">
+            @if (_contextIds.Count > 0)
+            { <text>Matches: @(VisibleNodes.Count - _contextIds.Count) · Additional neighbors: @_contextIds.Count · Relationships: @VisibleEdges.Count</text> }
+            else
+            { <text>@VisibleNodes.Count visible nodes and @VisibleEdges.Count visible relationships match the current filters.</text> }
+        </p>
         <details><summary>Map legend</summary>
         <p>A downstream consumer relies on an upstream provider.</p>
         <p>Hosting appears as boundaries when both endpoints are readable. Additional hosts remain links.</p>
@@ -152,7 +161,8 @@ else if (_map is not null)
                         @foreach (var node in VisibleNodes)
                         {
                             <tr>
-                                <td>@node.Name</td><td>@node.NodeKind</td><td><AccordStatus Status="@node.EffectiveStatus" /></td>
+                                <td>@node.Name @if (_contextIds.Contains(node.Id)) { <small>Neighbor</small> }</td>
+                                <td>@node.NodeKind</td><td><AccordStatus Status="@node.EffectiveStatus" /></td>
                                 @if (IsScoped) { <td>@DistanceLabel(node.Id)</td> }
                                 <td><button class="link-button map-node-select" @onclick="() => SelectNodeFromTableAsync(node.Id)">@(IsScoped ? "Open" : "Select")<span class="visually-hidden"> @node.Name</span></button></td>
                             </tr>
