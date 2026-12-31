@@ -725,6 +725,13 @@ build and isolated map, terminology and component-status checks passed,
 including 151 components, keyboard focus, 320px reflow and automated
 accessibility. Full maps and paged tables remain available on demand.
 
+#### Task 8 persona passes
+
+The [recommendations](../recommendations.md) use simulated development roles.
+The build and isolated `--personas` workflow passed for all five sign-ins:
+active incident handoff, latest note, role-gated updates and filtering for
+missing owner email. The following checks use that same workflow unless noted.
+
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption
 metadata is not modeled. Complete Fluent control migration and

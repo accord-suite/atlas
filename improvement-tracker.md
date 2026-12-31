@@ -12,7 +12,7 @@ not live user data. No production identity work or shared database upgrades.
 - [x] Mailpit — `d3a763f`. Six actual messages: create + two updates to a direct and a downstream partner. Seven worker/SMTP checks and migration checks passed.
 - [x] Public status — `cab149c`. Six publication checks plus mobile preview and automated accessibility passed.
 - [x] Dependency explorer — `1d6c707`. Neighborhoods, 151 components, full map, mobile, accessibility and directional links passed.
-- [ ] **In progress:** Initial feature recommendations, persona critiques and implementation.
+- [x] Initial [recommendations](recommendations.md) — `4df7c3a`. Five roles verified incident handoffs and contact coverage.
 
 ## Persona improvement cycles
 
@@ -20,7 +20,7 @@ Each cycle signs in as System Admin, IT Analyst, Incident Admin, Service Desk
 and Federated Partner. Record observations and changes in recommendations.md,
 apply the change and retest it before marking the cycle complete.
 
-- [ ] 01
+- [ ] 01 — In progress: triage to incident navigation.
 - [ ] 02
 - [ ] 03
 - [ ] 04
