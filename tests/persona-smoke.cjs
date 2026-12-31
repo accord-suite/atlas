@@ -34,7 +34,11 @@ async function inventoryJourney(page, role) {
     await grid.waitFor();
     const search = page.locator("#inventory-search");
     const rows = grid.locator("tbody tr");
-    await search.fill("public");
+    await search.fill(" public   FACULTY ");
+    assert.match(await rows.innerText(), /Demo public application/);
+    await search.fill("internal partner");
+    await page.getByText("No visible items match the current filters.").waitFor();
+    await search.fill("partner public");
     await page.getByRole("button", { name: "Outage 2" }).click();
     assert.equal(await page.locator("#inventory-status").inputValue(), "Outage");
     assert.equal(await rows.count(), 1);

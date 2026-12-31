@@ -133,3 +133,9 @@ keyboard activation opened the exact downstream neighborhood.
   Partner can check submissions, and Desk and Incident Admin can find gaps
   in escalation coverage. The two disrupted services separated correctly
   into one pending and one unassigned result. Hidden owners are not gaps.
+
+- [x] **02 — Combined lookup.** All five got zero matches for `public faculty`.
+  Desk and Incident Admin can combine service and unit, Partner can search
+  by owner, and Admin and Analyst can narrow repeated names. All terms must
+  match visible fields of one row. Mixed case, spacing, reversed owner/name
+  order and a conflicting owner passed.

@@ -112,19 +112,19 @@ public partial class Inventory
     {
         get
         {
-            var search = _search.Trim();
+            var terms = _search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             var filtered = _inventory.Where(node =>
-                (node.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                 KindLabel(node.NodeKind).Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                 (node.OrgUnitName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                 (node.Owners?.Any(owner => owner.Contains(search, StringComparison.OrdinalIgnoreCase)) ?? false)) &&
                 (_kindFilter == "" || node.NodeKind == _kindFilter) &&
                 (_statusFilter == "" || HealthSummary.Health(node.EffectiveStatus) == _statusFilter ||
                     _statusFilter == "affected" && node.EffectiveStatus is "Outage" or "Degraded") &&
                 (_environmentFilter == "" || node.Environment == _environmentFilter) &&
                 (_attention == "" || _attention == "review" && node.NeedsApproval == true ||
                     _attention == "unassigned" && node.Owners is { Count: 0 }) &&
-                (_lifecycleFilter == "" || node.LifecycleOptionId?.ToString() == _lifecycleFilter));
+                (_lifecycleFilter == "" || node.LifecycleOptionId?.ToString() == _lifecycleFilter) &&
+                terms.All(term => node.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    KindLabel(node.NodeKind).Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    node.OrgUnitName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true ||
+                    node.Owners?.Any(owner => owner.Contains(term, StringComparison.OrdinalIgnoreCase)) == true));
             return _sort switch
             {
                 "name-desc" => filtered.OrderByDescending(node => node.Name, StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Id).ToList(),
