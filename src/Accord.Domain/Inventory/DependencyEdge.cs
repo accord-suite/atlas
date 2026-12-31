@@ -19,6 +19,7 @@ public class DependencyEdge
     public DependencyRequestDirection RequestDirection { get; set; }
     public string? NetworkProtocol { get; set; }
     public int? NetworkPort { get; set; }
+    public string? EncryptionRequirement { get; set; }
     public DateTimeOffset? EndedAt { get; set; }
     public Guid? EndedByUserId { get; set; }
     public uint RowVersion { get; set; }

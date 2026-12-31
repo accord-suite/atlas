@@ -215,7 +215,7 @@ public class InventoryGraphService(
                                (short)edge.ApprovalStatus, (short)edge.RelationshipType, (short)edge.RequestDirection,
                                edge.Notes, edge.NetworkProtocol, edge.NetworkPort, edge.RowVersion,
                                provider.LifecycleStage == LifecycleStage.Retired,
-                               consumer.LifecycleStage == LifecycleStage.Retired))
+                               consumer.LifecycleStage == LifecycleStage.Retired, edge.EncryptionRequirement))
             .ToListAsync(cancellationToken);
         var visible = new List<DependencyResponse>(edges.Count);
         foreach (var edge in edges)
@@ -225,15 +225,17 @@ public class InventoryGraphService(
             var consumerAccess = edge.ConsumerNodeId == nodeId ? access :
                 await authorization.GetAccessAsync(principal, edge.ConsumerNodeId, cancellationToken);
             if (providerAccess is null || consumerAccess is null) continue;
+            var canReadDetails = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read;
             visible.Add(edge with
             {
                 ProviderRetired = providerAccess >= NodeAccessLevel.Read ? edge.ProviderRetired : null,
                 ConsumerRetired = consumerAccess >= NodeAccessLevel.Read ? edge.ConsumerRetired : null,
-                RelationshipType = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.RelationshipType : null,
-                RequestDirection = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.RequestDirection : null,
-                Notes = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.Notes : null,
-                NetworkProtocol = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.NetworkProtocol : null,
-                NetworkPort = providerAccess >= NodeAccessLevel.Read && consumerAccess >= NodeAccessLevel.Read ? edge.NetworkPort : null
+                RelationshipType = canReadDetails ? edge.RelationshipType : null,
+                RequestDirection = canReadDetails ? edge.RequestDirection : null,
+                Notes = canReadDetails ? edge.Notes : null,
+                NetworkProtocol = canReadDetails ? edge.NetworkProtocol : null,
+                NetworkPort = canReadDetails ? edge.NetworkPort : null,
+                EncryptionRequirement = canReadDetails ? edge.EncryptionRequirement : null
             });
         }
         return visible;
@@ -290,7 +292,8 @@ public class InventoryGraphService(
             consumer.Id, consumer.Name, consumer.NodeKind.ToString(), (short)edge.Severity,
             (short)edge.ApprovalStatus, canReadDetails ? (short)edge.RelationshipType : null,
             canReadDetails ? (short)edge.RequestDirection : null, canReadDetails ? edge.Notes : null,
-            canReadDetails ? edge.NetworkProtocol : null, canReadDetails ? edge.NetworkPort : null, edge.RowVersion);
+            canReadDetails ? edge.NetworkProtocol : null, canReadDetails ? edge.NetworkPort : null, edge.RowVersion,
+            EncryptionRequirement: canReadDetails ? edge.EncryptionRequirement : null);
     }
 
     public virtual async Task<IReadOnlyList<NodeStatusHistoryEntry>?> GetStatusHistoryAsync(
@@ -364,6 +367,9 @@ public class InventoryGraphService(
             consumerAccess < NodeAccessLevel.Write)
             return new(InventoryResultCode.Forbidden,
                 "Reference access to both upstream providers and Write access to the downstream consumer are required.");
+        if (request.EncryptionRequirement is not null &&
+            (oldProviderAccess < NodeAccessLevel.Read || newProviderAccess < NodeAccessLevel.Read))
+            return new(InventoryResultCode.Forbidden, "Read access to both providers is required to edit encryption requirements.");
 
         var nodes = await db.Nodes.Where(node =>
             node.Id == providerId || node.Id == consumerId).ToListAsync(cancellationToken);
@@ -399,11 +405,14 @@ public class InventoryGraphService(
 
         var notes = NormalizeOptional(request.Notes);
         var networkProtocol = NormalizeOptional(request.NetworkProtocol);
+        var encryption = request.EncryptionRequirement is null && edge.SourceNodeId == providerId
+            ? edge.EncryptionRequirement : NormalizeOptional(request.EncryptionRequirement);
         var changed = edge.SourceNodeId != providerId ||
             edge.Severity != (DependencySeverity)severity ||
             edge.RelationshipType != relationshipType ||
             edge.RequestDirection != (DependencyRequestDirection)requestDirection ||
-            edge.Notes != notes || edge.NetworkProtocol != networkProtocol || edge.NetworkPort != request.NetworkPort;
+            edge.Notes != notes || edge.NetworkProtocol != networkProtocol || edge.NetworkPort != request.NetworkPort ||
+            edge.EncryptionRequirement != encryption;
         if (!changed)
         {
             await transaction.CommitAsync(cancellationToken);
@@ -417,6 +426,7 @@ public class InventoryGraphService(
         edge.Notes = notes;
         edge.NetworkProtocol = networkProtocol;
         edge.NetworkPort = request.NetworkPort;
+        edge.EncryptionRequirement = encryption;
         edge.ApprovalStatus = DependencyApprovalStatus.ProposedByDept;
         await audit.RecordAsync(principal, consumerId, "dependency.edit", cancellationToken, edge.Id);
         try
@@ -441,6 +451,8 @@ public class InventoryGraphService(
         if (providerAccess is null || consumerAccess is null) return new(InventoryResultCode.NotFound);
         if (providerAccess < NodeAccessLevel.Reference || consumerAccess < NodeAccessLevel.Write)
             return new(InventoryResultCode.Forbidden, "Reference access to the upstream provider and Write access to the downstream consumer are required.");
+        if (!string.IsNullOrWhiteSpace(request.EncryptionRequirement) && providerAccess < NodeAccessLevel.Read)
+            return new(InventoryResultCode.Forbidden, "Read access to the provider is required to record encryption requirements.");
         var nodes = await db.Nodes.Where(node => node.Id == request.ProviderNodeId || node.Id == consumerId)
             .ToListAsync(cancellationToken);
         var provider = nodes.SingleOrDefault(node => node.Id == request.ProviderNodeId);
@@ -483,6 +495,7 @@ public class InventoryGraphService(
             Notes = NormalizeOptional(request.Notes),
             NetworkProtocol = NormalizeOptional(request.NetworkProtocol),
             NetworkPort = request.NetworkPort,
+            EncryptionRequirement = NormalizeOptional(request.EncryptionRequirement),
             CreatedByUserId = actorId.Value,
             CreatedAt = DateTimeOffset.UtcNow
         };
@@ -708,24 +721,25 @@ public class InventoryGraphService(
 
     private static bool Valid(CreateDependencyRequest request) =>
         ValidDependencyAttributes(request.ProviderNodeId, request.Severity, request.RelationshipType,
-            request.RequestDirection, request.Notes, request.NetworkProtocol, request.NetworkPort);
+            request.RequestDirection, request.Notes, request.NetworkProtocol, request.NetworkPort, request.EncryptionRequirement);
 
     private static bool Valid(UpdateDependencyRequest request) =>
         request.RowVersion is not null && request.ProviderNodeId is Guid providerId &&
         request.Severity is short severity && request.RelationshipType is short relationshipType &&
         request.RequestDirection is short requestDirection &&
         ValidDependencyAttributes(providerId, severity, relationshipType, requestDirection,
-            request.Notes, request.NetworkProtocol, request.NetworkPort);
+            request.Notes, request.NetworkProtocol, request.NetworkPort, request.EncryptionRequirement);
 
     private static bool ValidDependencyAttributes(
         Guid providerId, short severity, short relationshipType, short requestDirection,
-        string? notes, string? networkProtocol, int? networkPort) =>
+        string? notes, string? networkProtocol, int? networkPort, string? encryptionRequirement) =>
         providerId != Guid.Empty &&
         Enum.IsDefined(typeof(DependencySeverity), severity) &&
         Enum.IsDefined(typeof(DependencyRelationshipType), relationshipType) &&
         Enum.IsDefined(typeof(DependencyRequestDirection), requestDirection) &&
         (notes is null || notes.Length <= 4000) &&
         (networkProtocol is null || networkProtocol.Length <= 30) &&
+        (encryptionRequirement is null || encryptionRequirement.Length <= 80 && !encryptionRequirement.Any(char.IsControl)) &&
         networkPort is null or >= 1 and <= 65535;
 
     private static string? NormalizeOptional(string? value) =>

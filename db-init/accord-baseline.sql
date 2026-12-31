@@ -1348,3 +1348,21 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231201546_ConnectionEncryptionRequirement') THEN
+    ALTER TABLE dependency_edges ADD encryption_requirement character varying(80);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231201546_ConnectionEncryptionRequirement') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261231201546_ConnectionEncryptionRequirement', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

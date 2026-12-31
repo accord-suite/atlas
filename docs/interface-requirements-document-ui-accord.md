@@ -93,8 +93,9 @@ approval and status propagation; proposed and flagged lines have distinct
 patterns. Hovering a diagram node dims unrelated visible nodes and edges;
 the text alternative remains available without hover. Dependency-list requests require Read access to
 the selected node and exclude endpoints the caller cannot see. A Network /
-Request table shows recorded direction, protocol and port only when both
-endpoints are readable; encryption is not currently recorded. Relationship
+Request table shows recorded direction, protocol, port and optional encryption
+requirement only when both endpoints are readable. This is an inventory
+declaration, not a measurement of traffic or proof of compliance. Relationship
 editing is unavailable when either endpoint is Reference-only, so hidden
 metadata cannot be overwritten from an incomplete form.
 Operational refresh runs every 30 seconds while visible and resynchronizes

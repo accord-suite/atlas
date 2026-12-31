@@ -56,6 +56,7 @@ public partial class Inventory
     private string _vendorName = "", _vendorContactName = "", _vendorContactEmail = "", _vendorNotes = "";
     private string _editVendorName = "", _editVendorContactName = "", _editVendorContactEmail = "", _editVendorNotes = "";
     private string _editDependencyNotes = "", _editDependencyProtocol = "";
+    private string _upstreamEncryption = "", _downstreamEncryption = "", _editEncryption = "";
     private string _presetCode = "", _presetName = "", _presetVersion = "", _optionCode = "", _optionName = "";
     private string _componentOptionGroup = "component_type", _componentOptionName = "";
     private string _newEnvironmentName = "", _newContact = "", _newDescription = "", _newServiceUrl = "", _newDocumentationUrl = "", _newCodeRepoUrl = "";
@@ -386,6 +387,7 @@ public partial class Inventory
     {
         _editingDependency = null;
         _addingUpstream = _addingDownstream = false;
+        _upstreamEncryption = _downstreamEncryption = _editEncryption = "";
         var result = await Api.GetAsync(id);
         if (version != _loadVersion || !Check(result)) return;
         _node = result.Value;
@@ -798,7 +800,7 @@ public partial class Inventory
         if (_node?.Details is not { } detail || _selectedProvider is not Guid providerId)
         { _error = "Select an upstream provider."; return; }
         if (!Check(await Api.CreateDependencyAsync(detail.Id,
-            new(providerId, _dependencySeverity, _dependencyRelationship)))) return;
+            new(providerId, _dependencySeverity, _dependencyRelationship, EncryptionRequirement: _upstreamEncryption)))) return;
         await RefreshAsync(detail.Id, "Dependency proposed for approval.");
     }, "dependency-create", true);
 
@@ -806,7 +808,8 @@ public partial class Inventory
     {
         if (_node?.Details is not { } detail || _selectedConsumer is not Guid consumerId)
         { _error = "Select a downstream consumer."; return; }
-        if (!Check(await Api.CreateDependencyAsync(consumerId, new(detail.Id, _downstreamSeverity, _downstreamRelationship)))) return;
+        if (!Check(await Api.CreateDependencyAsync(consumerId,
+            new(detail.Id, _downstreamSeverity, _downstreamRelationship, EncryptionRequirement: _downstreamEncryption)))) return;
         await RefreshAsync(detail.Id, "Dependency proposed for approval.");
     }, "downstream-create", true);
 
@@ -815,8 +818,8 @@ public partial class Inventory
         var section = upstream ? "dependency-create" : "downstream-create";
         if (_dirtySections.Contains(section) && !await ConfirmAsync("Discard the unsaved dependency changes?")) return;
         _dirtySections.Remove(section);
-        if (upstream) { CancelUpstreamSuggestion(); _addingUpstream = false; _selectedProvider = null; _dependencyRelationship = 1; }
-        else { CancelDownstreamSuggestion(); _addingDownstream = false; _selectedConsumer = null; _downstreamRelationship = 1; }
+        if (upstream) { CancelUpstreamSuggestion(); _addingUpstream = false; _selectedProvider = null; _dependencyRelationship = 1; _upstreamEncryption = ""; }
+        else { CancelDownstreamSuggestion(); _addingDownstream = false; _selectedConsumer = null; _downstreamRelationship = 1; _downstreamEncryption = ""; }
     }
 
     private async Task BeginEditDependency(DependencyResponse dependency)
@@ -839,6 +842,7 @@ public partial class Inventory
         _editDependencyNotes = dependency.Notes ?? "";
         _editDependencyProtocol = dependency.NetworkProtocol ?? "";
         _editDependencyPort = dependency.NetworkPort;
+        _editEncryption = dependency.EncryptionRequirement ?? "";
     }
 
     private async Task CancelEditDependency()
@@ -863,10 +867,11 @@ public partial class Inventory
             dependency.RelationshipType != _editDependencyRelationship ||
             dependency.RequestDirection != _editDependencyDirection ||
             dependency.Notes != notes || dependency.NetworkProtocol != networkProtocol ||
-            dependency.NetworkPort != _editDependencyPort;
+            dependency.NetworkPort != _editDependencyPort || (dependency.EncryptionRequirement ?? "") != _editEncryption.Trim();
         var request = new UpdateDependencyRequest(dependency.RowVersion, providerId, _editDependencySeverity,
             _editDependencyRelationship, _editDependencyDirection, _editDependencyNotes, _editDependencyProtocol,
-            _editDependencyPort);
+            _editDependencyPort, providerId != dependency.ProviderNodeId && string.IsNullOrWhiteSpace(_editEncryption)
+                ? null : _editEncryption);
         if (!Check(await Api.UpdateDependencyAsync(detail.Id, dependency.Id, request))) return;
         _editingDependency = null;
         await RefreshAsync(detail.Id, changed

@@ -390,6 +390,8 @@ public partial class DependencyMap
         var label = _lens == "network"
             ? $"{NetworkField(edge, edge.NetworkProtocol)}; {PortText(edge)}"
             : edge.RelationshipType is null ? "Relationship" : edge.RelationshipType == 2 ? "Hosting" : "";
+        if (_lens == "network" && edge.RequestDirection is not null && edge.EncryptionRequirement is { } requirement)
+            label += $"; {requirement}";
         return new(edge.Id.ToString(), source.ToString(), target.ToString(), label,
             _lens != "dependency" ? "solid" : edge.RelationshipType is null ? "dotted" :
                 edge.Severity == 2 ? "dashed" : "solid", sourceArrow, targetArrow,

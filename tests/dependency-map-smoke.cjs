@@ -64,7 +64,7 @@ async function main() {
             providerNodeId: nodes[0].id, providerName: nodes[0].name, providerKind: nodes[0].nodeKind,
             consumerNodeId: nodes[1].id, consumerName: nodes[1].name, consumerKind: nodes[1].nodeKind,
             severity: 2, approvalStatus: 1, relationshipType: 1, requestDirection: 2,
-            notes: null, networkProtocol: "HTTPS", networkPort: 443, rowVersion: 1
+            notes: null, networkProtocol: "HTTPS", networkPort: 443, encryptionRequirement: "Transport encryption", rowVersion: 1
         }, {
             id: "20000000-0000-0000-0000-000000000002",
             providerNodeId: nodes[2].id, providerName: nodes[2].name, providerKind: nodes[2].nodeKind,
@@ -158,8 +158,13 @@ async function main() {
         await edgeTable.getByText("Readable consumer → Readable provider", { exact: true }).waitFor();
         await edgeTable.getByText("HTTPS", { exact: true }).waitFor();
         await edgeTable.getByText("443", { exact: true }).waitFor();
+        await edgeTable.getByText("Transport encryption", { exact: true }).waitFor();
+        assert.match(await page.evaluate(id => window.testMapGraph.getElementById(id).data("label"), edges[0].id), /Transport encryption/);
         assert.ok(await edgeTable.getByText("Not available at your access level", { exact: true }).count() > 0);
-        assert.ok(await edgeTable.getByText("Not recorded", { exact: true }).count() > 0);
+        edges[0].encryptionRequirement = null;
+        await page.getByRole("button", { name: "Refresh dependency map" }).click();
+        await edgeTable.getByText("Not recorded", { exact: true }).waitFor();
+        assert.equal(await edgeTable.getByText("Transport encryption").count(), 0);
         const accessibility = await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         assert.deepEqual(accessibility.violations.map(item => item.id), []);

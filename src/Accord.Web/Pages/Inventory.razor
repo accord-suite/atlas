@@ -464,6 +464,8 @@
                             <li>
                                 <a href="@($"/inventory/{(upstream ? dependency.ProviderNodeId : dependency.ConsumerNodeId)}")">@(upstream ? dependency.ProviderName : dependency.ConsumerName)</a>
                                 (@DependencyExplorer.RelationshipLabel(dependency)@if (pending) { <text>, @ApprovalLabel(dependency.ApprovalStatus)</text> })
+                                @if (dependency.EncryptionRequirement is { } requirement)
+                                { <small>Encryption: @requirement</small> }
                                 @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
                                 { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
                                 @if (CanWrite(detail) && dependency.ConsumerNodeId == detail.Id)
@@ -507,6 +509,8 @@
                                         <input id="edit-dependency-protocol" @bind="_editDependencyProtocol" maxlength="30" />
                                         <label for="edit-dependency-port">Network port</label>
                                         <input id="edit-dependency-port" type="number" min="1" max="65535" @bind="_editDependencyPort" />
+                                        <label for="edit-encryption">Encryption requirement</label>
+                                        <input id="edit-encryption" @bind="_editEncryption" maxlength="80" />
                                         <p>Changes to a relationship return it to Proposed for reapproval.</p>
                                         <button type="submit" disabled="@_busy">Save dependency</button>
                                         <button type="button" class="secondary" @onclick="CancelEditDependency" disabled="@_busy">Cancel</button>
@@ -534,6 +538,8 @@
                                 <select id="dependency-relationship" @bind="_dependencyRelationship" @bind:after="CancelUpstreamSuggestion"><option value="1">Dependency</option><option value="2">Hosting</option></select>
                                 <label for="dependency-severity">Dependency strength</label>
                                 <select id="dependency-severity" @bind="_dependencySeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
+                                <label for="upstream-encryption">Encryption requirement (optional)</label>
+                                <input id="upstream-encryption" @bind="_upstreamEncryption" maxlength="80" />
                                 <button type="submit" disabled="@_busy">Add dependency</button>
                                 <button type="button" class="secondary" @onclick="() => CancelDependencyCreateAsync(true)" disabled="@_busy">Cancel</button>
                             </form>
@@ -558,6 +564,8 @@
                                 <select id="downstream-relationship" @bind="_downstreamRelationship" @bind:after="CancelDownstreamSuggestion"><option value="1">Dependency</option><option value="2">Hosting</option></select>
                                 <label for="downstream-severity">Dependency strength</label>
                                 <select id="downstream-severity" @bind="_downstreamSeverity"><option value="1">Hard</option><option value="2">Soft</option></select>
+                                <label for="downstream-encryption">Encryption requirement (optional)</label>
+                                <input id="downstream-encryption" @bind="_downstreamEncryption" maxlength="80" />
                                 <button type="submit" disabled="@_busy">Add dependency</button>
                                 <button type="button" class="secondary" @onclick="() => CancelDependencyCreateAsync(false)" disabled="@_busy">Cancel</button>
                             </form>

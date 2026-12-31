@@ -74,7 +74,7 @@ public sealed record DependencyResponse(
     Guid Id, Guid ProviderNodeId, string ProviderName, string ProviderKind, Guid ConsumerNodeId,
     string ConsumerName, string ConsumerKind, short Severity, short ApprovalStatus, short? RelationshipType,
     short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort, uint RowVersion,
-    bool? ProviderRetired = null, bool? ConsumerRetired = null);
+    bool? ProviderRetired = null, bool? ConsumerRetired = null, string? EncryptionRequirement = null);
 public sealed record DependencyMapResponse(
     IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, bool IsPartial);
 public sealed record RecordedStatusInterval(DateTimeOffset StartsAt, DateTimeOffset? EndsAt);
@@ -85,10 +85,10 @@ public sealed record DependencyMapPageResponse(
 public sealed record CreateDependencyResponse(Guid Id);
 public sealed record CreateDependencyRequest(
     Guid ProviderNodeId, short Severity = 1, short RelationshipType = 1, short RequestDirection = 0,
-    string? Notes = null, string? NetworkProtocol = null, int? NetworkPort = null);
+    string? Notes = null, string? NetworkProtocol = null, int? NetworkPort = null, string? EncryptionRequirement = null);
 public sealed record UpdateDependencyRequest(
     uint? RowVersion, Guid? ProviderNodeId, short? Severity, short? RelationshipType,
-    short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort);
+    short? RequestDirection, string? Notes, string? NetworkProtocol, int? NetworkPort, string? EncryptionRequirement = null);
 public sealed record UpdateDependencyApprovalRequest(short ApprovalStatus);
 public sealed record SetNodeStatusRequest(short? Status);
 public sealed record NodeStatusHistoryEntry(

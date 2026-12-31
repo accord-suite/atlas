@@ -229,6 +229,7 @@ internal sealed class DependencyEdgeConfiguration : IEntityTypeConfiguration<Dep
             entity.Property(edge => edge.RequestDirection).HasColumnName("request_direction");
             entity.Property(edge => edge.NetworkProtocol).HasColumnName("network_protocol").HasMaxLength(30);
             entity.Property(edge => edge.NetworkPort).HasColumnName("network_port");
+            entity.Property(edge => edge.EncryptionRequirement).HasColumnName("encryption_requirement").HasMaxLength(80);
             entity.Property(edge => edge.EndedAt).HasColumnName("ended_at");
             entity.Property(edge => edge.EndedByUserId).HasColumnName("ended_by_user_id");
             entity.Property(edge => edge.RowVersion).HasColumnName("xmin").IsRowVersion();

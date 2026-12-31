@@ -139,7 +139,8 @@ public sealed class InventoryAuthorizationTests
             {
                 SourceNodeId = reference.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id,
                 RequestDirection = DependencyRequestDirection.TargetToSource,
-                Notes = "Private relationship notes", NetworkProtocol = "HTTPS", NetworkPort = 443
+                Notes = "Private relationship notes", NetworkProtocol = "HTTPS", NetworkPort = 443,
+                EncryptionRequirement = "Transport encryption"
             },
             new DependencyEdge { SourceNodeId = hidden.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id });
         await db.SaveChangesAsync();
@@ -157,6 +158,7 @@ public sealed class InventoryAuthorizationTests
         Assert.Null(sanitized.Notes);
         Assert.Null(sanitized.NetworkProtocol);
         Assert.Null(sanitized.NetworkPort);
+        Assert.Null(sanitized.EncryptionRequirement);
         var permission = await db.NodeGroupPermissions.SingleAsync(item => item.NodeId == reference.Id);
         permission.AccessLevel = NodeAccessLevel.Read;
         await db.SaveChangesAsync();
@@ -167,6 +169,7 @@ public sealed class InventoryAuthorizationTests
         Assert.Equal("Private relationship notes", full.Notes);
         Assert.Equal("HTTPS", full.NetworkProtocol);
         Assert.Equal(443, full.NetworkPort);
+        Assert.Equal("Transport encryption", full.EncryptionRequirement);
     }
 
     [Fact]
@@ -186,7 +189,8 @@ public sealed class InventoryAuthorizationTests
         {
             SourceNodeId = firstReference.Id, TargetNodeId = readable.Id, CreatedByUserId = user.Id,
             ApprovalStatus = DependencyApprovalStatus.Approved,
-            RequestDirection = DependencyRequestDirection.TargetToSource, NetworkProtocol = "HTTPS", NetworkPort = 443
+            RequestDirection = DependencyRequestDirection.TargetToSource, NetworkProtocol = "HTTPS", NetworkPort = 443,
+            EncryptionRequirement = "Transport encryption"
         };
         db.AddRange(org, user, group, readable, firstReference, secondReference, hidden, permittedEdge,
             new GroupMember { GroupId = group.Id, UserId = user.Id },
@@ -208,6 +212,7 @@ public sealed class InventoryAuthorizationTests
         Assert.Null(edge.RequestDirection);
         Assert.Null(edge.NetworkProtocol);
         Assert.Null(edge.NetworkPort);
+        Assert.Null(edge.EncryptionRequirement);
         Assert.DoesNotContain(map.Edges, item => item.ProviderNodeId == hidden.Id || item.ConsumerNodeId == hidden.Id);
         Assert.DoesNotContain(map.Edges, item => item.ProviderNodeId == firstReference.Id && item.ConsumerNodeId == secondReference.Id);
         using var json = JsonSerializer.SerializeToDocument(
@@ -224,6 +229,7 @@ public sealed class InventoryAuthorizationTests
         Assert.Equal((short)DependencyRequestDirection.TargetToSource, readableEdge.RequestDirection);
         Assert.Equal("HTTPS", readableEdge.NetworkProtocol);
         Assert.Equal(443, readableEdge.NetworkPort);
+        Assert.Equal("Transport encryption", readableEdge.EncryptionRequirement);
 
         var member = await db.GroupMembers.SingleAsync(item => item.GroupId == group.Id && item.UserId == user.Id);
         db.GroupMembers.Remove(member);
@@ -338,7 +344,7 @@ public sealed class InventoryAuthorizationTests
                 SourceNodeId = readable.Id, TargetNodeId = node.Id, CreatedByUserId = user.Id,
                 ApprovalStatus = DependencyApprovalStatus.Approved,
                 RequestDirection = DependencyRequestDirection.SourceToTarget,
-                Notes = "Private notes", NetworkProtocol = "HTTPS", NetworkPort = 443
+                Notes = "Private notes", NetworkProtocol = "HTTPS", NetworkPort = 443, EncryptionRequirement = "Transport encryption"
             }).ToArray();
         db.AddRange(org, user, group, readable, hidden);
         db.AddRange(references);
@@ -435,6 +441,7 @@ public sealed class InventoryAuthorizationTests
             Assert.Null(edge.Notes);
             Assert.Null(edge.NetworkProtocol);
             Assert.Null(edge.NetworkPort);
+            Assert.Null(edge.EncryptionRequirement);
         });
         var serialized = JsonSerializer.SerializeToElement(firstEdges.Nodes[0], new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.Equal(["effectiveStatus", "id", "name", "nodeKind"],
@@ -446,6 +453,7 @@ public sealed class InventoryAuthorizationTests
             edge => ownIds.Contains(edge.Id) && edge.ConsumerNodeId == references[0].Id);
         Assert.Equal((short)DependencyRequestDirection.SourceToTarget, upgraded.RequestDirection);
         Assert.Equal("HTTPS", upgraded.NetworkProtocol);
+        Assert.Equal("Transport encryption", upgraded.EncryptionRequirement);
         db.GroupMembers.Remove(await db.GroupMembers.SingleAsync(member => member.UserId == user.Id));
         await db.SaveChangesAsync();
         Assert.DoesNotContain(await ReadEdgesAsync(), edge => ownIds.Contains(edge.Id));
@@ -1180,7 +1188,7 @@ public sealed class InventoryAuthorizationTests
         var principal = Principal(subject, "SystemAdmin");
         var graph = Graph(db);
         var edge = await graph.CreateAsync(principal, consumer.Id,
-            new(provider.Id, (short)DependencySeverity.Soft), default);
+            new(provider.Id, (short)DependencySeverity.Soft, EncryptionRequirement: "  Required  "), default);
         Assert.Equal(InventoryResultCode.Success, edge.Code);
         Assert.Equal(InventoryResultCode.Success,
             (await graph.SetApprovalAsync(principal, consumer.Id, edge.Id!.Value,
@@ -1198,6 +1206,9 @@ public sealed class InventoryAuthorizationTests
         var unchangedEdge = Assert.Single((await graph.ListForNodeAsync(principal, consumer.Id, default))!);
         Assert.Equal((short)DependencyApprovalStatus.Approved, unchangedEdge.ApprovalStatus);
         Assert.Equal(approvedEdge.RowVersion, unchangedEdge.RowVersion);
+        Assert.Equal("Required", unchangedEdge.EncryptionRequirement);
+        Assert.Equal(InventoryResultCode.Invalid, (await graph.UpdateAsync(principal, consumer.Id, edge.Id.Value,
+            unchanged with { EncryptionRequirement = new string('a', 81) }, default)).Code);
 
         var update = new UpdateDependencyRequest(approvedEdge.RowVersion, replacementProvider.Id,
             (short)DependencySeverity.Hard, (short)DependencyRelationshipType.DependsOn,
@@ -1208,6 +1219,7 @@ public sealed class InventoryAuthorizationTests
         Assert.Equal(replacementProvider.Id, editedEdge.ProviderNodeId);
         Assert.Equal((short)DependencyApprovalStatus.ProposedByDept, editedEdge.ApprovalStatus);
         Assert.Equal("Updated provider", editedEdge.Notes);
+        Assert.Null(editedEdge.EncryptionRequirement);
         Assert.Equal("Healthy", (await Nodes(db).GetAsync(principal, consumer.Id, default))!.Details!.EffectiveStatus);
 
         Assert.Equal(InventoryResultCode.Conflict,

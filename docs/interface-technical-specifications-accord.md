@@ -570,7 +570,12 @@ or controls become available.
 * Network / Request lens presents caller → callee, protocol, destination port
   and encryption data only when authorized and recorded. Missing data is
   “Not recorded,” not “unencrypted.” Request direction metadata does not
-  create reciprocal operational dependencies.
+  create reciprocal operational dependencies. The optional `encryptionRequirement`
+  is a single-line description (80 characters maximum), not a credential.
+  Read access to both endpoints is required to see it. Edits require Write
+  on the consumer and Read on the old and new providers and return changed
+  relationships to Proposed. Blank clears the field; omitted or null preserves
+  it only when the provider is unchanged.
 * Cytoscape/Dagre is not the only representation. A synchronized searchable
   list/table must expose visible nodes, statuses, relationship type,
   direction and approval and support selection/detail with keyboard alone.

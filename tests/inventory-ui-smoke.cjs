@@ -407,6 +407,7 @@ async function verifyInventoryDependencySections(page) {
     await page.getByRole("button", { name: "Add upstream dependency" }).click();
     await page.locator("#upstream-provider").selectOption(provider);
     await page.locator("#dependency-severity").selectOption("2");
+    await page.locator("#upstream-encryption").fill("Transport encryption");
     await page.getByRole("button", { name: "Add dependency", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "Dependency proposed for approval." }).waitFor();
     const upstream = page.getByRole("region", { name: "Upstream providers" });
@@ -418,6 +419,7 @@ async function verifyInventoryDependencySections(page) {
     let edges = await (await page.context().request.get(`${origin}/api/v1/nodes/${consumer}/dependencies`)).json();
     assert.equal(edges[0].approvalStatus, 0);
     assert.equal(edges[0].severity, 2);
+    assert.equal(edges[0].encryptionRequirement, "Transport encryption");
     const pendingId = edges[0].id;
     const mapBefore = await (await page.context().request.get(`${origin}/api/v1/nodes/dependency-map`)).json();
     assert.equal(mapBefore.edges.some(edge => edge.id === pendingId), false);
@@ -427,6 +429,16 @@ async function verifyInventoryDependencySections(page) {
     await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 1);
     await pendingUpstream.getByRole("button", { name: "Approve dependency" }).click();
     await page.getByRole("status").filter({ hasText: "Dependency approved." }).waitFor();
+    await upstream.getByRole("link", { name: providerName }).waitFor();
+    await upstream.getByRole("button", { name: "Edit dependency" }).click();
+    assert.equal(await page.locator("#edit-encryption").inputValue(), "Transport encryption");
+    await page.locator("#edit-encryption").fill("");
+    await page.getByRole("button", { name: "Save dependency" }).click();
+    await pendingUpstream.getByRole("button", { name: "Approve dependency" }).waitFor();
+    const cleared = await (await page.context().request.get(`${origin}/api/v1/nodes/${consumer}/dependencies`)).json();
+    assert.equal(cleared[0].encryptionRequirement, null);
+    assert.equal(cleared[0].approvalStatus, 0);
+    await pendingUpstream.getByRole("button", { name: "Approve dependency" }).click();
     await upstream.getByRole("link", { name: providerName }).waitFor();
     await page.waitForFunction(() => document.querySelector(".dependency-map-canvas")?._cyreg?.cy?.nodes().length === 2);
     assert.deepEqual(await page.evaluate(id => {
@@ -2703,13 +2715,14 @@ async function main() {
             notes: null,
             networkProtocol: index === 0 ? "HTTPS" : index === 3 ? "Hidden protocol" : null,
             networkPort: index === 0 ? 443 : index === 3 ? 1234 : null,
+            encryptionRequirement: index === 0 ? "Transport encryption" : index === 3 ? "Hidden requirement" : null,
             rowVersion: 1
         }));
         for (const [id, name] of [[hostedId, "Hosted component"], [hostId, "Compute component"],
             [referenceId, "Reference component"]]) {
             graphEdges.push({ ...graphEdges[0], id, providerNodeId: id, providerName: name,
                 providerKind: "TechComponent", approvalStatus: 1,
-                requestDirection: 0, networkProtocol: null, networkPort: null });
+                requestDirection: 0, networkProtocol: null, networkPort: null, encryptionRequirement: null });
         }
         await page.route(`**/api/v1/nodes/${selectedGraphNode}/dependencies`, route => route.fulfill({
             status: 200, contentType: "application/json", body: JSON.stringify(graphEdges)
@@ -2764,6 +2777,8 @@ async function main() {
         await network.getByText("Visible service 3 ↔ Demo restricted application", { exact: true }).waitFor();
         await network.getByText("HTTPS", { exact: true }).waitFor();
         await network.getByText("443", { exact: true }).waitFor();
+        await network.getByText("Transport encryption", { exact: true }).waitFor();
+        assert.equal(await network.getByText("Hidden requirement").count(), 0);
         assert.ok(await network.getByText("Not recorded", { exact: true }).count() > 0);
         assert.ok(await network.getByText("Not available at your access level", { exact: true }).count() > 0);
         assert.equal(await network.getByText("Hidden protocol", { exact: true }).count(), 0);
