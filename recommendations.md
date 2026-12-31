@@ -22,3 +22,14 @@ The [tracker](improvement-tracker.md) links the work to local commits.
 **Verified:** All five roles saw the second note rather than the first, opened
 the linked incident and saw the correct update permissions. Filtering removed
 the public service with a contact and retained the internal service without one.
+
+## Persona passes
+
+### 01 — Follow an incident from triage
+
+- [x] The related incident sent all five sessions to `/`, with no incident
+  details. Service Desk lost the caller's context; Incident Admin and System
+  Admin lost the update form; IT Analyst and Partner lost the impact list.
+  Opened the authorized detail route instead. All five reached the right
+  title and only the two managers of incidents saw the update form. The
+  owned-services shortcut also stayed on the dashboard.

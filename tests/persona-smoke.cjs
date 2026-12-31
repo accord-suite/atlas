@@ -42,6 +42,8 @@ async function exercise(browser, role) {
         if (role === "admin") await seed(context.request);
         assert.equal(await page.locator('#app-navigation a[href="/governance"]').count(), manager ? 1 : 0);
         await go("/operations");
+        await page.getByRole("link", { name: "Owned services", exact: true }).click();
+        await page.waitForURL("**/operations#dashboard");
         const handoff = page.locator(".handoff");
         await handoff.getByText(latest, { exact: false }).waitFor();
         assert.doesNotMatch(await handoff.innerText(), /Investigating/);
@@ -58,7 +60,12 @@ async function exercise(browser, role) {
         await rows.getByRole("button").click();
         await page.locator("#service-details-heading").waitFor();
         await page.locator(".impact-details > summary").click();
-        await page.locator(".impact-details").getByRole("link", { name: incidentTitle }).waitFor();
+        await page.locator(".impact-details").getByRole("link", { name: incidentTitle }).click();
+        assert.equal(await page.locator("#outage-details").innerText(), incidentTitle);
+        assert.equal(await page.locator("#outage-update").count(), responder ? 1 : 0);
+        await page.locator(`main a[href="/inventory/${consumer}"]`).first().click();
+        const sections = page.getByRole("navigation", { name: "Inventory record sections" });
+        await sections.waitFor();
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {

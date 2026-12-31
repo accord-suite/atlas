@@ -37,7 +37,7 @@ else
         {
             <div class="dashboard-metrics" aria-label="Workspace overview">
                 <div><a href="/inventory">Visible services</a><strong>@_services.Count</strong></div>
-                <div><a href="#dashboard">Owned services</a><strong>@_ownedServices.Count</strong></div>
+                <div><a href="/operations#dashboard">Owned services</a><strong>@_ownedServices.Count</strong></div>
                 <div><a href="/outages/health-checks">Health checks</a><strong>@_healthChecks.Count</strong></div>
                 <div><a href="/outages/calendar">Maintenance</a><strong>@CurrentMaintenance.Count</strong></div>
             </div>
@@ -240,7 +240,7 @@ else
                                 var impact = outage.AffectedNodes.First(node => node.Id == _selectedService.Id);
                                 var directNodes = outage.AffectedNodes.Where(node => node.IsDirectlyAffected).ToList();
                                 <li>
-                                    <a href="#outage-@outage.Id">@outage.Title</a> (@outage.Status)
+                                    <a href="@($"/outages?outageId={outage.Id}")">@outage.Title</a> (@outage.Status)
                                     <p>Incident impact snapshot: @StatusText(impact.ImpactStatus)
                                         — @(impact.IsDirectlyAffected ? "directly affected" : "propagated impact").
                                         Current service status may differ.</p>
