@@ -93,7 +93,21 @@ async function inventoryJourney(page, role) {
     assert.match(await pages.innerText(), /Page 1 of 1/);
     await grid.getByRole("link", { name: "Map for Demo public application" }).press("Enter");
     await page.waitForURL(`**/dependencies?focus=${consumer}`);
-    assert.equal(await page.locator(".environment-focus h2").innerText(), "Demo public application");
+    const focus = page.locator(".environment-focus h2");
+    assert.equal(await focus.innerText(), "Demo public application");
+    const neighbors = page.getByLabel("Filter neighbors");
+    const upstream = page.locator(".upstream .neighbor");
+    assert.equal(await upstream.count(), 3);
+    await neighbors.fill("service 02");
+    assert.match(await upstream.innerText(), /Campus service 02/);
+    const affected = page.getByLabel("Affected neighbors only");
+    await affected.check();
+    await page.getByText("No matching neighbors").waitFor();
+    assert.equal(await focus.innerText(), "Demo public application");
+    await affected.uncheck();
+    await upstream.click();
+    assert.equal(await neighbors.inputValue(), "");
+    assert.equal(await focus.innerText(), "Campus service 02");
 }
 
 async function exercise(browser, role) {

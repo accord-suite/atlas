@@ -159,3 +159,10 @@ keyboard activation opened the exact downstream neighborhood.
   protected. Filtering is disabled during relationship edits. All five
   narrowed three providers to one, excluded the current name, cleared the
   filter and retained the reduced diagram scale.
+
+- [x] **06 — Search within a neighborhood.** Three providers, but no local
+  search: the global picker changes the central component. Desk and Partner
+  can now locate a neighbor without losing context, Incident Admin can
+  combine it with affected-only, and both managers can follow the match.
+  All five verified an empty intersection, stable center and cleared local
+  search after moving to the provider.

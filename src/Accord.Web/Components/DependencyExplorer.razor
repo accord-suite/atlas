@@ -24,6 +24,8 @@
             <h2 tabindex="-1" @ref="_heading">@focus.Name</h2>
             <AccordStatus Status="@focus.EffectiveStatus" />
             <a href="@($"/inventory/{focus.Id}")">Open inventory record</a>
+            <label for="neighbor-search">Filter neighbors</label>
+            <input id="neighbor-search" type="search" @bind="_neighborSearch" @bind:event="oninput" />
             <label><input type="checkbox" @bind="_affectedOnly" /> Affected neighbors only</label>
         </div>
         @foreach (var upstream in new[] { true, false })
@@ -34,10 +36,15 @@
             var nearby = connections
                 .Select(edge => (Edge: edge, Node: _byId[upstream ? edge.ProviderNodeId : edge.ConsumerNodeId]))
                 .Where(pair => !_affectedOnly || Health(pair.Node) is "Outage" or "Degraded")
+                .Where(pair => pair.Node.Name.Contains(_neighborSearch.Trim(), StringComparison.OrdinalIgnoreCase))
                 .OrderBy(pair => Rank(pair.Node)).ThenBy(pair => pair.Node.Name).ToList();
             <div class="environment-lane @direction" role="group" aria-label="@title">
                 <h3>@title (@nearby.Count)</h3>
-                @if (nearby.Count == 0) { <small>@(connections.Any() ? "No affected neighbors" : "None visible")</small> }
+                @if (nearby.Count == 0)
+                {
+                    <small>@(!connections.Any() ? "None visible" : string.IsNullOrWhiteSpace(_neighborSearch)
+                        ? "No affected neighbors" : "No matching neighbors")</small>
+                }
                 else
                 {
                     <div class="neighbor-list">
@@ -90,7 +97,7 @@
     private readonly List<Guid> _trail = [];
     private const int PageSize = 12;
     private int _page;
-    private string _kind = "", _health = "", _search = "";
+    private string _kind = "", _health = "", _search = "", _neighborSearch = "";
     private ElementReference _heading;
     private bool _moveFocus, _affectedOnly;
 
@@ -116,15 +123,22 @@
         _trail.RemoveAll(id => !_byId.ContainsKey(id));
         if (!_nodes.Any(n => n.NodeKind == _kind)) _kind = "";
         var page = _page;
-        Find();
+        FilterComponents();
         _page = Math.Min(page, Math.Max(0, (_matches.Count - 1) / PageSize));
         if (previous is Guid id && _byId.TryGetValue(id, out var current)) _focus = current;
+        else _neighborSearch = "";
     }
 
     private static string Health(NodeReferenceResponse node) => HealthSummary.Health(node.EffectiveStatus);
     private static int Rank(NodeReferenceResponse node) => PublicStatusPresentation.Describe(node.EffectiveStatus).Order;
 
     private void Find()
+    {
+        _neighborSearch = "";
+        FilterComponents();
+    }
+
+    private void FilterComponents()
     {
         _page = 0;
         _matches = _nodes.Where(n => (_kind == "" || n.NodeKind == _kind) && (_health == "" || Health(n) == _health) &&
@@ -141,6 +155,7 @@
 
     private void Explore(NodeReferenceResponse node)
     {
+        _neighborSearch = "";
         if (_focus is not null && _focus.Id != node.Id) _trail.Add(_focus.Id);
         _focus = node;
         _moveFocus = true;
@@ -148,6 +163,7 @@
 
     private void Back()
     {
+        _neighborSearch = "";
         _focus = _byId[_trail[^1]];
         _trail.RemoveAt(_trail.Count - 1);
         _moveFocus = true;
