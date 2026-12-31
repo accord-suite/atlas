@@ -139,3 +139,10 @@ keyboard activation opened the exact downstream neighborhood.
   by owner, and Admin and Analyst can narrow repeated names. All terms must
   match visible fields of one row. Mixed case, spacing, reversed owner/name
   order and a conflicting owner passed.
+
+- [x] **03 — Resume a queue.** All five retained the faculty filter but
+  returned from page two to page one. Admin, Analyst and Partner lost their
+  review position; Desk and Incident Admin had to find the next service
+  again. Record-to-list navigation now retains the page within Inventory,
+  clamped to fresh results. All returned to page two and a new query reset
+  to page one. No search or owner data is stored in the URL.

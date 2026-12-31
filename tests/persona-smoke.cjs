@@ -51,6 +51,16 @@ async function inventoryJourney(page, role) {
     assert.match(await rows.innerText(), /Demo public application.*Pending review/s);
     await page.getByRole("button", { name: "Clear filters" }).click();
     assert.equal(await queue.inputValue(), "");
+    const pages = page.getByRole("navigation", { name: "Inventory pages" });
+    await search.fill("faculty");
+    await pages.getByRole("button", { name: "Next" }).click();
+    await grid.getByRole("link", { name: "Demo public application", exact: true }).click();
+    await page.locator("#details-heading").waitFor();
+    await page.getByRole("link", { name: "Back to inventory" }).click();
+    assert.equal(await search.inputValue(), "faculty");
+    assert.match(await pages.innerText(), /Page 2 of 2/);
+    await search.fill("public");
+    assert.match(await pages.innerText(), /Page 1 of 1/);
     await grid.getByRole("link", { name: "Map for Demo public application" }).press("Enter");
     await page.waitForURL(`**/dependencies?focus=${consumer}`);
     assert.equal(await page.locator(".environment-focus h2").innerText(), "Demo public application");

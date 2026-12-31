@@ -169,6 +169,11 @@ SQL
     if [ "${ACCORD_INVENTORY_MAP_ONLY:-}" = 1 ]; then
         docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 <<'SQL'
 UPDATE nodes SET needs_approval = true WHERE id = '40000000-0000-0000-0000-000000000003';
+INSERT INTO nodes (id, architecture_layer, node_kind, environment, lifecycle_stage, org_unit_id, name,
+                   criticality_tier, visibility_tier, custom_attributes, created_at, updated_at)
+SELECT ('41000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 2, 2, 1, 1,
+       '10000000-0000-0000-0000-000000000001', 'Campus service ' || lpad(i::text, 2, '0'),
+       1, 1, '{}', now(), now() FROM generate_series(1, 21) AS i;
 SQL
     fi
 fi

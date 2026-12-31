@@ -333,7 +333,6 @@ public partial class Inventory
                 if (version != _loadVersion || !Check(inventory)) return;
                 _inventory = inventory.Value!;
                 _nodes = _inventory.Select(node => new NodeReferenceResponse(node.Id, node.Name, node.NodeKind, node.EffectiveStatus)).ToList();
-                ResetPage();
             }
             else
             {
@@ -361,6 +360,8 @@ public partial class Inventory
             var taxonomy = await Api.GetTaxonomyAsync();
             if (version != _loadVersion || !Check(taxonomy)) return;
             _taxonomy = taxonomy.Value;
+            if (IsList && _page > 0)
+                _page = Math.Min(_page, Math.Max(0, FilteredNodes.Count - 1) / PageSize);
             if (IsCreate)
             {
                 var kinds = ComponentOptions("kind").Where(option => _inventoryManager || option.Behavior <= 4).ToArray();
