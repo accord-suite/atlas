@@ -37,7 +37,7 @@ The follow-up repeats the five-role browser review on the inventory list,
 record, direct diagram, directional traces and dependency explorer.
 
 - [x] Initial — `c6a6b57` Health totals, filters and keyboard map links passed.
-- [ ] 01 Inventory work queues
+- [x] 01 `0a0f6cc` Inventory work queues and restricted ownership checks passed.
 - [ ] 02 Multi-term lookup
 - [ ] 03 Return to a paged list
 - [ ] 04 Direct diagram navigation

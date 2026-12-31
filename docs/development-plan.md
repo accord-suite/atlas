@@ -788,6 +788,9 @@ with the browser configured as for the other isolated checks. All five roles
 verified the inventory health counts, combined search and focused map link.
 Each pass below includes a solution build and the cumulative five-role check.
 
+1. Review and owner queues passed in combination with health. The inventory
+   redesign test also confirmed that hidden ownership is not unassigned.
+
 **Remaining gates:** Task 8 is not complete. The simulated persona
 passes do not replace manual accessibility or human workflow review.
 Complete the outstanding Fluent control migration before closing this task.
