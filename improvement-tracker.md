@@ -46,7 +46,10 @@ record, direct diagram, directional traces and dependency explorer.
 - [x] 07 `655e03c` Health, consumer count and name order passed.
 - [x] 08 `4958a54` Map selection round trips and large-map regression passed.
 - [x] 09 `eca3aaa` Distance, direct-only scope and direction switches passed.
-- [ ] 10 Keeping connections visible while filtering
+- [x] 10 `c82beeb` One-hop context, proposed-edge exclusion and 320px reflow passed.
+- [x] Follow-up regression: integrated inventory and Operations, both five-role
+  workflows, map, inventory redesign, dependencies, terminology and component
+  status passed. Dependency fixture setup timed out once and passed on retry.
 
 ## Release checks
 

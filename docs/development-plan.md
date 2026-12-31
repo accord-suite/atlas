@@ -800,6 +800,17 @@ Each pass below includes a solution build and the cumulative five-role check.
    large graphs, paged scopes, access expiry, mobile and accessibility checks.
 9. Scoped traces passed shortest visible distance, direct-only filtering,
    reversal and reset checks with a two-hop dependency and a separate branch.
+10. Optional immediate neighbors preserved the matching connection on the
+    diagram and table without crossing trace depth, scope or approval rules.
+    Reset and 320px reflow passed.
+
+The final build had zero warnings or errors. Integrated inventory and
+Operations, both five-role workflows, dependency map, inventory redesign,
+component status and terminology checks passed. The inventory dependency
+suite timed out creating a fixture through the API on its first run and
+passed unchanged on a fresh isolated retry. No migration is required for
+this follow-up. [Recommendations](../recommendations.md) record the role
+findings; the [tracker](../improvement-tracker.md) lists each implementation.
 
 **Remaining gates:** Task 8 is not complete. The simulated persona
 passes do not replace manual accessibility or human workflow review.
