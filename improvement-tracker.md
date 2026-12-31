@@ -35,5 +35,12 @@ apply the change and retest it before marking the cycle complete.
 
 - [x] Task 8 flow controls — `7fbc28c`. Five roles, combined filters and 360px fit passed.
 - [x] Task 8 network metadata — `e3bfd37`. Authorization, reapproval, map, update and integrated browser checks passed. Apply `ConnectionEncryptionRequirement` before using this build.
-- [ ] Final build and integration checks in progress.
+- [x] Final local checks — `bc7da55` corrected the active outage fixture. Build: zero warnings or errors. PostgreSQL and Mailpit: 58 passed, zero failed or skipped.
+- [x] Latest baseline: session, five-role workflows, governance, public preview and component status passed. Mailpit captured all six expected partner emails.
 - Local commits only. Remote push deferred by request.
+
+## Remaining gates
+
+- [ ] Task 5: product owner confirmation of the severity/frequency mapping.
+- [ ] Task 8: Fluent control migration, manual accessibility and human workflow review.
+- Tasks 9 and 10 are deferred pending the Entra environment. No shared installation was upgraded.

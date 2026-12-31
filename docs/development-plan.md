@@ -74,9 +74,12 @@ isolates it.
 
 The fresh baseline passed standalone Compose startup, rollback and
 data-preservation checks, the administrator update-page browser check, and the
-inventory browser workflow. The PostgreSQL suite passed 47 tests, skipped one
-Mailpit test, and failed the scheduled-outage transition count test; that test
-passes when run separately.
+inventory browser workflow. The earlier scheduled-outage count failure was
+caused by an active mute-test fixture with no activation timestamp. Recording
+the activation keeps that outage out of the worker's due queue without
+changing production scheduling or its transition-count assertions. All 58
+tests passed serially on a fresh PostgreSQL 16 database with Mailpit enabled
+(zero failures or skips).
 
 ## Development order
 
@@ -770,11 +773,18 @@ checks, EF model comparison, database-update failure/retry, creation and
 clearing, reapproval, network map and full isolated inventory browser checks
 passed. Both endpoints must be readable to see the requirement.
 
+**Local verification:** The solution built with zero warnings or errors.
+The isolated session and five-role workflows passed on the latest baseline,
+as did the governance, public preview and component status browser checks.
+Mailpit captured six messages from the worker: creation and two distinct
+active-outage updates for each of the direct and downstream partners.
+Restricted component names were excluded. These checks used disposable
+infrastructure, not a deployment or a shared database upgrade.
+
 **Remaining gates:** Task 8 is not complete. The ten simulated persona
 passes do not replace manual accessibility or human workflow review.
-Complete the outstanding Fluent control
-migration before closing this task. Production identity and integration
-testing remain deferred to tasks 9 and 10.
+Complete the outstanding Fluent control migration before closing this task.
+Production identity and integration testing remain deferred to tasks 9 and 10.
 
 ### 9. Production identity and integration boundary
 
