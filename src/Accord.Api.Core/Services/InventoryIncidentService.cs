@@ -101,6 +101,8 @@ public class InventoryIncidentService(
                 return new(InventoryResultCode.Forbidden, "Read access to every affected inventory record is required.");
         }
 
+        var now = DateTimeOffset.UtcNow;
+        var historical = request.EndsAt is DateTimeOffset end && end <= now;
         var outage = new Outage
         {
             Title = request.Title!.Trim(),
@@ -110,15 +112,17 @@ public class InventoryIncidentService(
             Frequency = (IncidentFrequency)request.Frequency,
             StartsAt = request.StartsAt,
             EndsAt = request.EndsAt,
-            ActivatedAt = request.StartsAt <= DateTimeOffset.UtcNow ? DateTimeOffset.UtcNow : null,
+            ActivatedAt = historical ? request.StartsAt : request.StartsAt <= now ? now : null,
+            ResolvedAt = historical ? request.EndsAt : null,
+            ResolvedByUserId = historical ? actorId : null,
             CreatedByUserId = actorId!.Value,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = now
         };
         db.Outages.Add(outage);
         foreach (var node in nodes)
             db.OutageComponents.Add(new OutageComponent { OutageId = outage.Id, NodeId = node.Id });
         await db.SaveChangesAsync(cancellationToken);
-        if (outage.StartsAt <= DateTimeOffset.UtcNow)
+        if (!historical && outage.StartsAt <= now)
             await SetOutageSourcesAsync(outage, nodes.Select(node => node.Id), cancellationToken);
         await CaptureImpactSnapshotAsync(outage, cancellationToken);
         await graph.RecomputeStatusesAsync(cancellationToken);
@@ -129,6 +133,11 @@ public class InventoryIncidentService(
             outage.StartsAt,
             outage.Type
         });
+        if (historical)
+        {
+            await audit.RecordAsync(principal, outage.Id, "outage.resolve", cancellationToken);
+            AddControlRecord("outage.resolved", outage.Id, new { outage.ResolvedAt });
+        }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(InventoryResultCode.Success, Id: outage.Id);
@@ -694,8 +703,7 @@ public class InventoryIncidentService(
         Enum.IsDefined(typeof(OutageType), request.Type) &&
         Enum.IsDefined(typeof(IncidentSeverity), request.Severity) &&
         Enum.IsDefined(typeof(IncidentFrequency), request.Frequency) &&
-        request.StartsAt != default && (request.EndsAt is null ||
-            request.EndsAt > request.StartsAt && request.EndsAt > DateTimeOffset.UtcNow) &&
+        request.StartsAt != default && (request.EndsAt is null || request.EndsAt > request.StartsAt) &&
         request.AffectedNodeIds is { Count: > 0 and <= 200 } &&
         request.AffectedNodeIds.Distinct().Count() == request.AffectedNodeIds.Count;
 

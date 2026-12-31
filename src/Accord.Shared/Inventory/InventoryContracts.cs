@@ -75,8 +75,9 @@ public sealed record DependencyResponse(
     bool? ProviderRetired = null, bool? ConsumerRetired = null);
 public sealed record DependencyMapResponse(
     IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, bool IsPartial);
+public sealed record RecordedStatusInterval(DateTimeOffset StartsAt, DateTimeOffset? EndsAt);
 public sealed record ComponentStatusResponse(NodeReferenceResponse Component, IReadOnlyList<NodeReferenceResponse> Upstream,
-    IReadOnlyList<Guid> ReadableNodeIds);
+    IReadOnlyList<Guid> ReadableNodeIds, IReadOnlyList<RecordedStatusInterval> ManualIntervals);
 public sealed record DependencyMapPageResponse(
     IReadOnlyList<NodeReferenceResponse> Nodes, IReadOnlyList<DependencyResponse> Edges, Guid? NextCursor);
 public sealed record CreateDependencyResponse(Guid Id);

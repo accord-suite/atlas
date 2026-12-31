@@ -61,8 +61,8 @@ public class InventoryApiService(HttpClient http)
     public virtual Task<InventoryApiResponse<bool>> RemoveDependencyAsync(Guid consumerId, Guid edgeId) =>
         SendWithoutContentAsync($"api/v1/nodes/{consumerId}/dependencies/{edgeId}/remove", new { });
 
-    public virtual Task<InventoryApiResponse<bool>> SetStatusAsync(Guid nodeId, short? status) =>
-        SendWithoutContentAsync($"api/v1/nodes/{nodeId}/status", new SetNodeStatusRequest(status));
+    public virtual Task<InventoryApiResponse<bool>> ClearLegacyStatusAsync(Guid nodeId) =>
+        SendWithoutContentAsync($"api/v1/nodes/{nodeId}/status", new SetNodeStatusRequest(null));
 
     public virtual Task<InventoryApiResponse<InventoryOptionsResponse>> GetOptionsAsync() =>
         SendAsync<InventoryOptionsResponse>(HttpMethod.Get, "api/v1/nodes/options", null);

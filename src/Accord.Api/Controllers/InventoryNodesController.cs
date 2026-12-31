@@ -114,8 +114,12 @@ public class InventoryNodesController(InventoryNodeService nodes, InventoryGraph
 
     [HttpPost("{id:guid}/status")]
     public async Task<IActionResult> SetStatus(
-        Guid id, [FromBody] SetNodeStatusRequest request, CancellationToken cancellationToken) =>
-        Map(await graph.SetStatusSourceAsync(User, id, "Manual", Guid.Empty, request.Status, cancellationToken));
+        Guid id, [FromBody] SetNodeStatusRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Status is not null)
+            return Conflict(new { detail = "Record an outage or maintenance instead of setting status manually." });
+        return Map(await graph.SetStatusSourceAsync(User, id, "Manual", Guid.Empty, null, cancellationToken));
+    }
 
     [HttpGet("{id:guid}/status-history")]
     public async Task<IActionResult> StatusHistory(Guid id, CancellationToken cancellationToken)

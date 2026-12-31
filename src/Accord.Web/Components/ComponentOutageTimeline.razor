@@ -14,12 +14,13 @@
             else
             {
                 var key = $"{Node.Id}-{day.Date:yyyyMMdd}";
-                <div class="component-timeline-item @(_open == key ? "is-open" : "") @(_dismissed == key ? "dismissed" : "")"
-                     @onfocusin="() => Open(key)" @onmouseenter="() => AllowHover(key)"
+                <div class="component-timeline-item @(_open == key ? "is-open" : "")"
+                     @onfocusin="() => Open(key)"
                      @onkeydown="args => CloseOnEscape(args, key)">
                     <button type="button" class="component-timeline-bar @DayClass(day.Events)"
                             aria-label="@($"{day.Date:MMM d, yyyy}: {day.Events.Count} recorded outage(s) for {Node.Name}")"
-                            aria-expanded="@(_open == key ? "true" : "false")" @onclick="() => Open(key)"></button>
+                            aria-expanded="@(_open == key ? "true" : "false")" @onmouseenter="() => Open(key)"
+                            @onclick="() => Open(key)"></button>
                     <div class="component-timeline-popover">
                         <strong>@day.Date.ToString("MMMM d, yyyy") (UTC)</strong>
                         <button type="button" class="secondary component-timeline-close" @onclick="() => Close(key)">Close</button>
@@ -48,7 +49,7 @@
 @code {
     [Parameter, EditorRequired] public NodeReferenceResponse Node { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyList<OutageResponse> Outages { get; set; } = [];
-    private string? _open, _dismissed;
+    private string? _open;
 
     private sealed record TimelineEvent(OutageResponse Outage, OutageNodeResponse Impact);
     private sealed record TimelineDay(DateOnly Date, IReadOnlyList<TimelineEvent> Events);
@@ -85,8 +86,7 @@
         events.Any(item => item.Outage.Type != "Planned" && item.Impact.ImpactStatus == "Outage") ? "outage" :
         events.Any(item => item.Outage.Type != "Planned") ? "degraded" : "planned";
 
-    private void Open(string key) { _open = key; _dismissed = null; }
-    private void AllowHover(string key) { if (_dismissed == key) _dismissed = null; }
-    private void Close(string key) { _open = null; _dismissed = key; }
+    private void Open(string key) => _open = key;
+    private void Close(string key) { if (_open == key) _open = null; }
     private void CloseOnEscape(KeyboardEventArgs args, string key) { if (args.Key == "Escape") Close(key); }
 }

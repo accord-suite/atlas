@@ -525,6 +525,30 @@ async function verifyComponentStatus(page) {
     assert.equal(initial.component.effectiveStatus, "Healthy");
     assert.deepEqual(initial.upstream.map(node => node.name).sort(), [middleName, sourceName].sort());
     await page.goto(`${origin}/inventory/${root}`);
+    await page.getByText("100.00% recorded uptime over 90 days", { exact: false }).waitFor();
+    const changedAt = new Date(Date.now() - 60 * 60 * 60 * 1000);
+    changedAt.setSeconds(0, 0);
+    const localInput = new Date(changedAt.getTime() - changedAt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const endedAt = new Date(changedAt.getTime() + 12 * 60 * 60 * 1000);
+    const localEnd = new Date(endedAt.getTime() - endedAt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    assert.equal((await post(`/api/v1/nodes/${root}/status`, { status: 2 })).status(), 409);
+    await page.getByRole("link", { name: "Record outage or maintenance" }).click();
+    await page.locator("#outage-title").fill(`Past outage ${stamp}`);
+    await page.locator("#outage-severity").selectOption("3");
+    await page.locator("#outage-frequency").selectOption("3");
+    await page.locator("#outage-start").fill(localInput);
+    await page.locator("#outage-end").fill(localEnd);
+    assert.equal(await page.getByRole("checkbox", { name: `${rootName} (UserApplication)` }).isChecked(), true);
+    await page.getByRole("button", { name: "Record outage", exact: true }).click();
+    await page.getByRole("heading", { name: `Past outage ${stamp}` }).waitFor();
+    const past = (await (await page.context().request.get(`${origin}/api/v1/outages`)).json())
+        .find(item => item.title === `Past outage ${stamp}`);
+    assert.equal(past.status, "Resolved");
+    assert.equal(new Date(past.startsAt).toISOString(), changedAt.toISOString());
+    assert.equal(new Date(past.resolvedAt).toISOString(), endedAt.toISOString());
+    await page.goto(`${origin}/inventory/${root}`);
+    await page.getByText("99.44% recorded uptime over 90 days", { exact: false }).waitFor();
+    await page.getByText("99.86% over 365 days", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Show all upstream components" }).click();
     await page.getByRole("heading", { name: "Upstream dependency map" }).waitFor();
     let mapNodes = page.getByRole("region", { name: "Dependency map nodes" });
@@ -580,6 +604,9 @@ async function verifyComponentStatus(page) {
     const planned = await status();
     assert.equal(planned.component.effectiveStatus, "Planned");
     assert.ok(planned.upstream.every(node => node.effectiveStatus === "Planned"));
+    const plannedDirectory = await (await page.context().request.get(`${origin}/api/v1/nodes/directory`)).json();
+    assert.equal(plannedDirectory.find(node => node.id === root).effectiveStatus, "Planned");
+    assert.equal((await status()).manualIntervals.length, 0);
     const group = "30000000-0000-0000-0000-000000000002";
     for (const [id, accessLevel] of [[root, 2], [middle, 1]]) {
         const grant = await post(`/api/v1/nodes/${id}/groups/${group}/checked`, { accessLevel, expectedAccessLevel: null });
@@ -592,6 +619,7 @@ async function verifyComponentStatus(page) {
         assert.equal(response.status(), 200, await response.text());
         const visible = await response.json();
         assert.deepEqual(visible.upstream.map(node => node.id), [middle]);
+        assert.equal(visible.manualIntervals.length, 0);
         assert.equal(visible.upstream[0].effectiveStatus, "Outage");
         assert.equal(visible.component.effectiveStatus, "Outage");
         assert.equal((await restricted.request.get(`${origin}/api/v1/nodes/${middle}/status-page`)).status(), 404);
@@ -599,6 +627,8 @@ async function verifyComponentStatus(page) {
             const grant = await post(`/api/v1/nodes/${id}/groups/${group}/checked`, { accessLevel: 2, expectedAccessLevel: null });
             assert.equal(grant.status(), 204, await grant.text());
         }
+        const accessibleStatus = await (await restricted.request.get(`${origin}/api/v1/nodes/${root}/status-page`)).json();
+        assert.equal(accessibleStatus.manualIntervals.length, 0);
         const restrictedOutage = await restricted.request.get(`${origin}/api/v1/outages/${outageId}`);
         assert.equal(restrictedOutage.status(), 200, await restrictedOutage.text());
         const redacted = await restrictedOutage.json();
@@ -615,6 +645,7 @@ async function verifyComponentStatus(page) {
     assert.equal(await inventoryTimeline.locator(".component-timeline-bar").count(), 90);
     const inventoryPopover = inventoryTimeline.locator(".component-timeline-popover:visible");
     await inventoryPopover.getByText(`Network maintenance ${stamp}`).waitFor();
+    await page.getByText("99.44% recorded uptime over 90 days", { exact: false }).waitFor();
     assert.match(await inventoryPopover.getByRole("link", { name: `Root outage — ${sourceName}` }).getAttribute("href"),
         new RegExp(`outageId=${outageId}&rootNodeId=${source}`));
     await page.route("**/api/v1/outages", route => route.fulfill({ status: 403 }));
@@ -680,8 +711,10 @@ async function verifyComponentStatus(page) {
     assert.equal(unplanned.status(), 201, await unplanned.text());
     const unplannedId = (await unplanned.json()).id;
     await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByText("98.33% recorded uptime over 90 days", { exact: false }).waitFor();
+    await page.getByText("99.59% over 365 days", { exact: false }).waitFor();
     const rootTimeline = page.getByRole("group", { name: `Recorded outage history for ${rootName}` });
-    const outageBar = rootTimeline.locator("button.component-timeline-bar.outage");
+    const outageBar = rootTimeline.locator("button.component-timeline-bar.outage").last();
     await outageBar.hover();
     const combined = rootTimeline.locator(".component-timeline-popover:visible");
     await combined.getByText(`Network outage ${stamp}`).waitFor();
@@ -692,15 +725,24 @@ async function verifyComponentStatus(page) {
     const minorDetails = await (await page.context().request.get(`${origin}/api/v1/outages/${minorId}`)).json();
     const minorResolved = await post(`/api/v1/outages/${minorId}/resolve`, { rowVersion: minorDetails.rowVersion });
     assert.equal(minorResolved.status(), 204, await minorResolved.text());
-    const manual = await post(`/api/v1/nodes/${source}/status`, { status: 2 });
-    assert.equal(manual.status(), 204, await manual.text());
+    const replacement = await post("/api/v1/outages", {
+        title: `Active network outage ${stamp}`, type: 2, severity: 3, frequency: 3,
+        startsAt: new Date().toISOString(), endsAt: null, affectedNodeIds: [source]
+    });
+    assert.equal(replacement.status(), 201, await replacement.text());
+    const replacementId = (await replacement.json()).id;
     assert.equal((await status()).component.effectiveStatus, "Outage");
     const softStatus = await (await page.context().request.get(`${origin}/api/v1/nodes/${softConsumer}/status-page`)).json();
     assert.equal(softStatus.component.effectiveStatus, "Degraded");
     await page.getByRole("button", { name: "Refresh" }).click();
     await page.locator(".component-status-banner.outage").getByText("Outage").waitFor();
-    const degraded = await post(`/api/v1/nodes/${source}/status`, { status: 1 });
-    assert.equal(degraded.status(), 204, await degraded.text());
+    const replacementDetails = await (await page.context().request.get(`${origin}/api/v1/outages/${replacementId}`)).json();
+    assert.equal((await post(`/api/v1/outages/${replacementId}/resolve`, { rowVersion: replacementDetails.rowVersion })).status(), 204);
+    const degraded = await post("/api/v1/outages", {
+        title: `Active network degradation ${stamp}`, type: 2, severity: 1, frequency: 1,
+        startsAt: new Date().toISOString(), endsAt: null, affectedNodeIds: [source]
+    });
+    assert.equal(degraded.status(), 201, await degraded.text());
     assert.equal((await status()).component.effectiveStatus, "Degraded");
     await page.getByRole("button", { name: "Refresh" }).click();
     await page.locator(".component-status-banner.degraded").getByText("Degraded performance").waitFor();
@@ -1274,13 +1316,19 @@ async function verifyImportWizard(page) {
     const reversedResult = await (await post("/api/v1/nodes/import/validate", { csv: reversed })).json();
     assert.ok(reversedResult.rows[1].errors.some(error => error.includes("higher architecture layer")));
     const existingProviderId = "40000000-0000-0000-0000-000000000001";
-    assert.equal((await post(`/api/v1/nodes/${existingProviderId}/status`, { status: 2 })).status(), 204);
+    const activeProviderOutage = await post("/api/v1/outages", {
+        title: `Import provider outage ${stamp}`, type: 2, severity: 3, frequency: 3,
+        startsAt: new Date().toISOString(), endsAt: null, affectedNodeIds: [existingProviderId]
+    });
+    assert.equal(activeProviderOutage.status(), 201, await activeProviderOutage.text());
+    const activeProviderOutageId = (await activeProviderOutage.json()).id;
     const existingDependency = header + row(`Existing provider consumer ${stamp}`, "User application", "Production", " DEMO RESTRICTED APPLICATION ");
     const existingResult = await (await post("/api/v1/nodes/import", { csv: existingDependency })).json();
     assert.equal(existingResult.imported, true, JSON.stringify(existingResult));
     const impacted = await (await page.context().request.get(`${origin}/api/v1/nodes/${existingResult.rows[0].id}`)).json();
     assert.equal(impacted.effectiveStatus, "Outage", "approved imported dependencies must propagate existing status");
-    assert.equal((await post(`/api/v1/nodes/${existingProviderId}/status`, { status: null })).status(), 204);
+    const providerOutage = await (await page.context().request.get(`${origin}/api/v1/outages/${activeProviderOutageId}`)).json();
+    assert.equal((await post(`/api/v1/outages/${activeProviderOutageId}/resolve`, { rowVersion: providerOutage.rowVersion })).status(), 204);
 
     const retiredExistingName = `Existing retired provider ${stamp}`;
     const retiredExisting = await post("/api/v1/nodes", {
@@ -1519,12 +1567,19 @@ async function verifyDirectoryRedesign(page) {
     const records = ["UserApplication", "AutomatedProcess"].flatMap((nodeKind, kind) =>
         Array.from({ length: 26 }, (_, index) => ({
             id: `90000000-0000-0000-000${kind}-0000000000${String(index).padStart(2, "0")}`,
-            name: `Example ${String(index).padStart(2, "0")}`, nodeKind, effectiveStatus: "Healthy"
+            name: `Example ${String(index).padStart(2, "0")}`, nodeKind,
+            effectiveStatus: ["Degraded", "Outage", null, "Planned"][index] ?? (index === 2 ? null : "Healthy")
         })));
     await page.route("**/api/v1/nodes/directory", route => route.fulfill({ status: 200, json: records }));
     for (const [path, title, kind] of [["catalogue", "Application catalogue", 0], ["integrations", "Integrations", 1]]) {
         await page.goto(`http://127.0.0.1:5187/${path}`);
         await page.getByText("Showing 1–20 of 26 visible records.").waitFor();
+        if (path === "catalogue") {
+            for (const [index, color] of [[0, "rgb(71, 55, 25)"], [1, "rgb(74, 37, 41)"], [2, "rgb(48, 56, 66)"], [3, "rgb(57, 65, 74)"]]) {
+                const row = page.getByRole("row").filter({ hasText: `Example 0${index}` });
+                assert.equal(await row.evaluate(element => getComputedStyle(element).backgroundColor), color);
+            }
+        }
         await page.getByRole("navigation", { name: `${title} pages` }).getByRole("button", { name: "Next" }).click();
         await page.getByText("Showing 21–26 of 26 visible records.").waitFor();
         await page.getByLabel("Search by name, status, or authorized alias").fill("Example 01");
@@ -1560,6 +1615,11 @@ async function verifyDirectoryRedesign(page) {
     await page.getByRole("heading", { name: "Integrations", exact: true }).waitFor();
     await page.unroute("**/api/v1/nodes/directory");
     const nodeId = "40000000-0000-0000-0000-000000000001";
+    await page.goto("http://127.0.0.1:5187/catalogue");
+    await page.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
+    await page.getByRole("link", { name: "Operational status for Demo restricted application" }).click();
+    await page.waitForURL(`**/inventory/${nodeId}/status`);
+    await page.getByRole("heading", { name: "Demo restricted application", exact: true }).waitFor();
     await page.goto("http://127.0.0.1:5187/catalogue");
     await page.getByLabel("Search by name, status, or authorized alias").fill("Demo restricted application");
     await page.getByRole("link", { name: "View details for Demo restricted application" }).click();
@@ -2655,12 +2715,14 @@ async function main() {
         await page.getByRole("status").filter({ hasText: "Framework option created." }).waitFor();
         const providerId = "40000000-0000-0000-0000-000000000001";
         const statusResult = await page.evaluate(async id => {
-            const response = await fetch(`/api/v1/nodes/${id}/status`, {
-                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: 2 })
+            const response = await fetch("/api/v1/outages", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: "Inventory test outage", type: 2, severity: 3, frequency: 3,
+                    startsAt: new Date().toISOString(), endsAt: null, affectedNodeIds: [id] })
             });
             return response.status;
         }, providerId);
-        assert.equal(statusResult, 204);
+        assert.equal(statusResult, 201);
         const name = `Inventory UI ${Date.now()}`;
         await page.goto("http://127.0.0.1:5187/inventory/new");
         await page.locator("#new-name").focus();

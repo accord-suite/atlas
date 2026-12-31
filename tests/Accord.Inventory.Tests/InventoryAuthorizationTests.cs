@@ -934,6 +934,40 @@ public sealed class InventoryAuthorizationTests
     }
 
     [Fact]
+    public async Task LegacyManualStatusCanBeClearedAfterMultipleChanges()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = $"Status time {Guid.NewGuid():N}" };
+        var admin = new User { DisplayName = "Status administrator", ExternalSubjectId = subject };
+        var node = NewNode(org.Id);
+        db.AddRange(org, admin, node);
+        await db.SaveChangesAsync();
+        var principal = Principal(subject, "SystemAdmin");
+        var graph = Graph(db);
+        Assert.Equal(InventoryResultCode.Success, (await graph.SetStatusSourceAsync(principal, node.Id,
+            "Manual", Guid.Empty, (short)HealthStatus.Outage, default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await graph.SetStatusSourceAsync(principal, node.Id,
+            "Manual", Guid.Empty, (short)HealthStatus.Degraded, default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await graph.SetStatusSourceAsync(principal, node.Id,
+            "Manual", Guid.Empty, null, default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await graph.SetStatusSourceAsync(principal, node.Id,
+            "Manual", Guid.Empty, (short)HealthStatus.Outage, default)).Code);
+        Assert.Equal(InventoryResultCode.Success, (await graph.SetStatusSourceAsync(principal, node.Id,
+            "Manual", Guid.Empty, null, default)).Code);
+        var manual = (await graph.GetStatusHistoryAsync(principal, node.Id, default))!
+            .Where(item => item.SourceType == "Manual").OrderBy(item => item.EffectiveFrom).ToArray();
+        Assert.Equal(3, manual.Length);
+        Assert.NotNull(manual[0].EffectiveTo);
+        Assert.NotNull(manual[1].EffectiveTo);
+        Assert.NotNull(manual[2].EffectiveTo);
+        Assert.Equal("Healthy", (await Nodes(db).GetAsync(principal, node.Id, default))!.Details!.EffectiveStatus);
+        Assert.Equal(3, (await graph.GetComponentStatusAsync(principal, node.Id, default))!.ManualIntervals.Count);
+        Assert.Equal(InventoryResultCode.NotFound, (await graph.SetStatusSourceAsync(Principal(subject), node.Id,
+            "Manual", Guid.Empty, null, default)).Code);
+    }
+
+    [Fact]
     public async Task DependencyApprovalAndOverlappingStatusSourcesPropagateAndRetainHistory()
     {
         await using var db = CreateContext();

@@ -230,6 +230,41 @@ public sealed class IncidentWorkflowTests
                 new([node.Id]), default)).Code);
     }
 
+    [Fact]
+    public async Task HistoricalOutageRecordsImpactWithoutChangingCurrentStatus()
+    {
+        await using var db = CreateContext();
+        var subject = Guid.NewGuid().ToString();
+        var org = new OrgUnit { Name = $"Historical outage {Guid.NewGuid():N}" };
+        var admin = new User { DisplayName = "Incident administrator", ExternalSubjectId = subject };
+        var root = NewNode(org.Id, "Historical root");
+        var downstream = NewNode(org.Id, "Historical downstream");
+        db.AddRange(org, admin, root, downstream);
+        await db.SaveChangesAsync();
+        var principal = Principal(subject, "SystemAdmin");
+        var graph = Graph(db);
+        var edge = await graph.CreateAsync(principal, downstream.Id, new(root.Id), default);
+        Assert.Equal(InventoryResultCode.Success, (await graph.SetApprovalAsync(
+            principal, downstream.Id, edge.Id!.Value, (short)DependencyApprovalStatus.Approved, default)).Code);
+        var start = DateTimeOffset.UtcNow.AddHours(-12);
+        var end = start.AddHours(6);
+        var incidents = Incidents(db);
+        var result = await incidents.CreateAsync(principal,
+            CreateRequest([root.Id]) with { StartsAt = start, EndsAt = end }, default);
+        Assert.Equal(InventoryResultCode.Success, result.Code);
+        db.ChangeTracker.Clear();
+        var outage = (await incidents.GetAsync(principal, result.Id!.Value, default))!;
+        Assert.Equal("Resolved", outage.Status);
+        Assert.Equal(end.ToUnixTimeMilliseconds(), outage.ResolvedAt!.Value.ToUnixTimeMilliseconds());
+        Assert.Contains(outage.AffectedNodes, item => item.Id == downstream.Id);
+        Assert.Equal(HealthStatus.Healthy, await EffectiveStatusAsync(db, root.Id));
+        Assert.False(await db.NodeStatuses.AnyAsync(item => item.SourceId == result.Id));
+        Assert.Equal(99.72m, RecordedUptime.Percentage(downstream.Id, [outage], end, 90));
+        var invalid = await incidents.CreateAsync(principal,
+            CreateRequest([root.Id]) with { StartsAt = start, EndsAt = start }, default);
+        Assert.Equal(InventoryResultCode.Invalid, invalid.Code);
+    }
+
     private static CreateOutageRequest CreateRequest(IReadOnlyList<Guid> nodes) =>
         new("Synthetic outage", "For an isolated workflow test.", (short)OutageType.Unplanned,
             (short)IncidentSeverity.Moderate, (short)IncidentFrequency.Rare,

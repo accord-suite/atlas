@@ -392,7 +392,8 @@
                     </div>
                 }
                 <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />@if (detail.DirectStatus is not null) { <text>; direct status: </text><strong>@detail.DirectStatus</strong> }.</p>
-                <p><a href="@($"/inventory/{detail.Id}/status")">View component status</a></p>
+                <p><a href="@($"/inventory/{detail.Id}/status")">View component status</a>
+                    | <a href="@($"/outages?nodeId={detail.Id}")">Record outage or maintenance</a></p>
                 @if (!string.IsNullOrWhiteSpace(detail.Description)) { <p>@detail.Description</p> }
                 <dl>
                     @if (!string.IsNullOrWhiteSpace(detail.PublicDisplayName)) { <dt>Public display name</dt><dd>@detail.PublicDisplayName</dd> }
@@ -554,13 +555,11 @@
                 {
                     <details id="inventory-history" class="inventory-detail-section">
                     <summary><h3>Status and history</h3></summary>
-                    <form class="inventory-form" @onsubmit="SetManualStatusAsync" @onsubmit:preventDefault
-                          @oninput='() => MarkDirty("status")' @onchange='() => MarkDirty("status")'>
-                        <label for="manual-status">Manual direct status</label>
-                        <select id="manual-status" @bind="_manualStatus"><option value="0">Healthy</option><option value="1">Degraded</option><option value="2">Outage</option></select>
-                        <button type="submit" disabled="@_busy">Set status</button>
-                        <button type="button" class="secondary" @onclick="ClearManualStatusAsync" disabled="@_busy">Clear manual status</button>
-                    </form>
+                    @if (_statusHistory.Any(entry => entry.SourceType == "Manual" && !entry.IsEffective && entry.EffectiveTo is null))
+                    {
+                        <p class="notice">A legacy manual status is active. Record an outage if needed, then clear the legacy status.</p>
+                        <button type="button" class="secondary" @onclick="ClearLegacyStatusAsync" disabled="@_busy">Clear legacy manual status</button>
+                    }
                     <h4>Status history</h4>
                     @if (_statusHistory.Count == 0) { <p>No status changes recorded.</p> }
                     else

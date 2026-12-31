@@ -203,6 +203,17 @@ and outage red. Hovering, focusing, or activating an affected day exposes
 incident times and links to the corresponding root outage. Multiple incidents
 and root components are listed separately. Reference-only records do not
 expose root-impact attribution or an outage timeline.
+The inventory record and status view show recorded uptime over the past 90 and
+365 days. Both begin at 100% and subtract the union of visible unplanned
+incident intervals and legacy non-healthy manual status periods affecting the
+component, including propagated and degraded impact. Planned maintenance is
+excluded. Upstream manual history follows currently approved dependencies;
+this is recorded history, not a measured availability guarantee.
+Inventory links to a preselected outage creation form. Incident administrators
+record status changes as outages or maintenance,
+including past start and end times for already resolved incidents. Legacy manual
+statuses remain visible and may be explicitly cleared by an authorized editor;
+new manual statuses cannot be set.
 
 The import template uses `Name`, `Kind`, `Component Type`, `Org unit`,
 `Owning group`, `Environment`, `Environment Name`, `Criticality`,
@@ -515,6 +526,8 @@ or controls become available.
   filters, sorting, no-match and error states.
 * Each directory's **View details** link opens the corresponding authorized
   inventory record rather than a panel below the list.
+* Catalogue status links open the component status view. Degraded, planned,
+  outage and unknown rows use their respective status colors as well as text labels.
 * Nadia's security-field filters require authorized server-side projections;
   an absent or inaccessible value is “Not recorded” or unavailable, never
   silently interpreted as false. On small screens use stacked summaries or

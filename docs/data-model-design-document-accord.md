@@ -184,7 +184,7 @@ reapproval before they propagate status.
 | `node_id` | `uuid` | FK → `nodes.id` |
 | `status` | `smallint` | `0 = Healthy`, `1 = Degraded`, `2 = Outage` |
 | `status_source` | `varchar(40)` | Source category; `Effective` identifies computed rows |
-| `source_id` | `uuid` | Stable source identity; manual status uses the zero UUID |
+| `source_id` | `uuid` | Stable source identity; legacy manual status uses the zero UUID |
 | `is_effective` | `boolean` | Distinguishes source rows from computed effective history |
 | `effective_from / effective_to` | `timestamptz` | Half-open period; null `effective_to` is current |
 

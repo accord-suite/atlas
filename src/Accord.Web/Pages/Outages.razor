@@ -35,7 +35,7 @@ else if (_loadFailed)
 }
 else
 {
-    <details class="inventory-detail-section">
+    <details class="inventory-detail-section" open="@(NodeId is not null)">
         <summary><h2 id="declare-outage">Record outage or maintenance</h2></summary>
         <div class="inventory-form" @oninput="() => _createDirty = true" @onchange="() => _createDirty = true">
         <label for="outage-title">Title</label>
@@ -61,7 +61,7 @@ else
         </select>
         <label for="outage-start">Start</label>
         <input id="outage-start" type="datetime-local" @bind="_startLocal" />
-        <label for="outage-end">End (optional)</label>
+        <label for="outage-end">End (optional; use a past time for an already resolved outage)</label>
         <input id="outage-end" type="datetime-local" @bind="_endLocal" />
         <fieldset>
             <legend>Affected inventory</legend>
@@ -247,6 +247,7 @@ else
 @code {
     [SupplyParameterFromQuery(Name = "outageId")] public string? OutageId { get; set; }
     [SupplyParameterFromQuery(Name = "rootNodeId")] public string? RootNodeId { get; set; }
+    [SupplyParameterFromQuery(Name = "nodeId")] public string? NodeId { get; set; }
     private List<NodeReferenceResponse> _nodes = [];
     private List<OutageResponse> _outages = [];
     private OutageResponse? _selected;
@@ -321,6 +322,25 @@ else
             }
             _nodes = nodes.Value;
             _outages = outages.Value;
+            if (NodeId is not null)
+            {
+                if (!Guid.TryParse(NodeId, out var selectedNode) || !_nodes.Any(node => node.Id == selectedNode))
+                    _notice = "This component is not available to your account.";
+                else
+                {
+                    var node = await Api.GetAsync(selectedNode);
+                    if (node.IsSuccess && node.Value?.Details is not null)
+                        _selectedNodes.Add(selectedNode);
+                    else if (node.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden ||
+                             node.IsSuccess)
+                        _notice = "This component is not available to your account.";
+                    else
+                    {
+                        _error = node.Detail ?? $"Unable to load the selected component (HTTP {(int)node.StatusCode}).";
+                        return;
+                    }
+                }
+            }
             if (OutageId is not null)
             {
                 _selected = Guid.TryParse(OutageId, out var id)

@@ -29,6 +29,9 @@
             <section aria-labelledby="component-history-heading">
                 <h2 id="component-history-heading">Recorded outage history</h2>
                 <p>Days are UTC. Green means no visible outage was recorded, not a guarantee of uptime. History reflects saved incident snapshots.</p>
+                <p><strong>@RecordedUptime.Percentage(NodeId, _outages, DateTimeOffset.UtcNow, 90, _status.ManualIntervals).ToString("F2")%</strong> recorded uptime over 90 days
+                    &nbsp; <strong>@RecordedUptime.Percentage(NodeId, _outages, DateTimeOffset.UtcNow, 365, _status.ManualIntervals).ToString("F2")%</strong> over 365 days</p>
+                <p>Based on visible unplanned incidents and legacy non-healthy manual status periods, including degraded impact. Planned maintenance is excluded. Upstream manual history follows currently approved dependencies. The timeline below shows incidents only.</p>
                 <ComponentOutageTimeline Node="_status.Component" Outages="_outages" />
             </section>
         }

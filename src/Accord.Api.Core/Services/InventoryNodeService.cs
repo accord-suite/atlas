@@ -165,6 +165,9 @@ public class InventoryNodeService(
         var readable = items.Where(node => node.DirectStatus is not null && visible.GetValueOrDefault(node.Id))
             .Select(node => node.Id).ToHashSet();
         var readableIds = readable.ToArray();
+        var allReadableIds = await authorization.VisibleNodes(principal, userId.Value)
+            .Where(node => node.CanRead).Select(node => node.Id).ToArrayAsync(cancellationToken);
+        var impacts = await graph.GetStatusPageImpactsAsync(readableIds, allReadableIds, cancellationToken);
         var applications = await db.ApplicationProfiles.AsNoTracking()
             .Where(profile => readableIds.Contains(profile.NodeId))
             .ToDictionaryAsync(profile => profile.NodeId, cancellationToken);
@@ -182,7 +185,8 @@ public class InventoryNodeService(
                     null, null, null, null, null);
             applications.TryGetValue(node.Id, out var application);
             integrations.TryGetValue(node.Id, out var integration);
-            return new DirectoryNodeResponse(node.Id, node.Name, node.NodeKind, node.EffectiveStatus,
+            return new DirectoryNodeResponse(node.Id, node.Name, node.NodeKind,
+                InventoryGraphService.DisplayStatus(node.EffectiveStatus, impacts.GetValueOrDefault(node.Id)),
                 true, node.Aliases, node.TicketCategoryQueue,
                 application is null ? null : new DirectoryApplicationProfile(
                     application.TargetState, application.VendorId is Guid vendorId ? vendors.GetValueOrDefault(vendorId) : null,

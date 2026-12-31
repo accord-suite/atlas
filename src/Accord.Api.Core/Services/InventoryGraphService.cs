@@ -105,7 +105,7 @@ public class InventoryGraphService(
         return new DependencyMapResponse(nodes, relationships, false);
     }
 
-    private sealed class StatusPageImpact
+    internal sealed class StatusPageImpact
     {
         public Guid NodeId { get; set; }
         public short Planned { get; set; }
@@ -135,12 +135,33 @@ public class InventoryGraphService(
         if (userId is null) return null;
         var readableIds = await authorization.VisibleNodes(principal, userId.Value).Where(node => node.CanRead)
             .Select(node => node.Id).ToArrayAsync(cancellationToken);
+        var impactByNode = await GetStatusPageImpactsAsync(visited.ToArray(), readableIds, cancellationToken);
+        var readable = readableIds.ToHashSet();
+        NodeReferenceResponse Display(NodeReferenceResponse node) =>
+            node with { EffectiveStatus = DisplayStatus(node.EffectiveStatus,
+                readable.Contains(node.Id) ? impactByNode.GetValueOrDefault(node.Id) : null) };
+        var statusNodeIds = visited.Where(readable.Contains).ToArray();
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-365);
+        var manualIntervals = await db.NodeStatuses.AsNoTracking().Where(status =>
+                statusNodeIds.Contains(status.NodeId) && !status.IsEffective && status.SourceType == "Manual" &&
+                status.Status != HealthStatus.Healthy && (status.EffectiveTo == null || status.EffectiveTo > cutoff))
+            .Select(status => new RecordedStatusInterval(status.EffectiveFrom, status.EffectiveTo))
+            .ToArrayAsync(cancellationToken);
+        var result = new ComponentStatusResponse(Display(byId[nodeId]), visited.Where(id => id != nodeId && byId.ContainsKey(id))
+            .Select(id => Display(byId[id])).OrderBy(node => node.Name).ThenBy(node => node.Id).ToArray(),
+            statusNodeIds, manualIntervals);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    internal async Task<Dictionary<Guid, StatusPageImpact>> GetStatusPageImpactsAsync(
+        Guid[] selectedIds, Guid[] readableIds, CancellationToken cancellationToken)
+    {
         var plannedIds = await db.Outages.AsNoTracking().Where(outage =>
                 outage.Type == OutageType.Planned && outage.ActivatedAt != null && outage.ResolvedAt == null &&
                 db.OutageComponents.Any(component => component.OutageId == outage.Id) &&
                 !db.OutageComponents.Any(component => component.OutageId == outage.Id && !readableIds.Contains(component.NodeId)))
             .Select(outage => outage.Id).ToArrayAsync(cancellationToken);
-        var selectedIds = visited.ToArray();
         // Keep propagation, including soft edges and corrections, aligned with RecomputeStatusesAsync.
         var impacts = await db.Database.SqlQuery<StatusPageImpact>($"""
             WITH RECURSIVE propagation(node_id, status, status_source, source_id, planned) AS (
@@ -170,22 +191,14 @@ public class InventoryGraphService(
                 COALESCE(MAX(status) FILTER (WHERE NOT planned), 0)::smallint AS "Other"
             FROM propagation WHERE node_id = ANY({selectedIds}) GROUP BY node_id
             """).ToListAsync(cancellationToken);
-        var impactByNode = impacts.ToDictionary(item => item.NodeId);
-        var readable = readableIds.ToHashSet();
-        NodeReferenceResponse Display(NodeReferenceResponse node)
-        {
-            if (node.EffectiveStatus is not ("Outage" or "Degraded") || !readable.Contains(node.Id) ||
-                !impactByNode.TryGetValue(node.Id, out var impact)) return node;
-            return impact.Other == (short)HealthStatus.Outage ? node with { EffectiveStatus = "Outage" } :
-                impact.Other == (short)HealthStatus.Degraded ? node with { EffectiveStatus = "Degraded" } :
-                impact.Planned > 0 ? node with { EffectiveStatus = "Planned" } : node;
-        }
-        var result = new ComponentStatusResponse(Display(byId[nodeId]), visited.Where(id => id != nodeId && byId.ContainsKey(id))
-            .Select(id => Display(byId[id])).OrderBy(node => node.Name).ThenBy(node => node.Id).ToArray(),
-            visited.Where(readable.Contains).ToArray());
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        return impacts.ToDictionary(item => item.NodeId);
     }
+
+    internal static string? DisplayStatus(string? status, StatusPageImpact? impact) =>
+        status is not ("Outage" or "Degraded") || impact is null ? status :
+        impact.Other == (short)HealthStatus.Outage ? "Outage" :
+        impact.Other == (short)HealthStatus.Degraded ? "Degraded" :
+        impact.Planned > 0 ? "Planned" : status;
 
     public virtual async Task<IReadOnlyList<DependencyResponse>?> ListForNodeAsync(
         ClaimsPrincipal principal, Guid nodeId, CancellationToken cancellationToken)
@@ -538,11 +551,13 @@ public class InventoryGraphService(
         if (access < NodeAccessLevel.Write) return new(InventoryResultCode.Forbidden);
         if (await db.Nodes.AnyAsync(node => node.Id == nodeId && node.LifecycleStage == LifecycleStage.Retired, cancellationToken))
             return new(InventoryResultCode.Conflict, "Retired nodes cannot have status changes.");
-        var active = await db.NodeStatuses.SingleOrDefaultAsync(item => item.NodeId == nodeId &&
-            !item.IsEffective && item.SourceType == sourceType && item.SourceId == sourceId, cancellationToken);
+        var changedAt = DateTimeOffset.UtcNow;
+        var sourceHistory = db.NodeStatuses.Where(item => item.NodeId == nodeId &&
+            !item.IsEffective && item.SourceId == sourceId && item.SourceType == sourceType);
+        var active = await sourceHistory.SingleOrDefaultAsync(item => item.EffectiveTo == null, cancellationToken);
         if (active is not null)
         {
-            active.EffectiveTo = DateTimeOffset.UtcNow;
+            active.EffectiveTo = changedAt;
             await db.SaveChangesAsync(cancellationToken);
         }
         if (status is short value)
@@ -553,7 +568,7 @@ public class InventoryGraphService(
                 Status = (HealthStatus)value,
                 SourceType = sourceType,
                 SourceId = sourceId,
-                EffectiveFrom = DateTimeOffset.UtcNow
+                EffectiveFrom = changedAt
             });
         }
         await audit.RecordAsync(principal, nodeId, status is null ? "node.status.clear" : "node.status.set",

@@ -11,6 +11,9 @@
     @if (_loading && _outages is null) { <p role="status">Loading outage history...</p> }
     @if (_outages is not null)
     {
+        <p><strong>@RecordedUptime.Percentage(Node.Id, _outages, DateTimeOffset.UtcNow, 90, _manualIntervals).ToString("F2")%</strong> recorded uptime over 90 days
+            &nbsp; <strong>@RecordedUptime.Percentage(Node.Id, _outages, DateTimeOffset.UtcNow, 365, _manualIntervals).ToString("F2")%</strong> over 365 days</p>
+        <p>Based on visible unplanned incidents and legacy non-healthy manual status periods, including degraded impact. Planned maintenance is excluded. Upstream manual history follows currently approved dependencies. The timeline below shows incidents only.</p>
         <ComponentOutageTimeline Node="Reference" Outages="_outages" />
     }
 </section>
@@ -18,16 +21,17 @@
 @code {
     [Parameter, EditorRequired] public NodeDetailsResponse Node { get; set; } = default!;
     private List<OutageResponse>? _outages;
+    private IReadOnlyList<RecordedStatusInterval> _manualIntervals = [];
     private string? _error;
     private bool _loading;
     private long _version;
-    private Guid? _loadedId;
+    private NodeDetailsResponse? _loadedNode;
     private NodeReferenceResponse Reference => new(Node.Id, Node.Name, Node.NodeKind, Node.EffectiveStatus);
 
     protected override Task OnParametersSetAsync()
     {
-        if (_loadedId == Node.Id) return Task.CompletedTask;
-        _loadedId = Node.Id;
+        if (ReferenceEquals(_loadedNode, Node)) return Task.CompletedTask;
+        _loadedNode = Node;
         return RefreshAsync();
     }
 
@@ -35,12 +39,24 @@
     {
         var version = ++_version;
         _outages = null;
+        _manualIntervals = [];
         _error = null;
         _loading = true;
         try
         {
-            var response = await Api.GetOutagesAsync();
+            var statusTask = Api.GetComponentStatusAsync(Node.Id);
+            var outagesTask = Api.GetOutagesAsync();
+            await Task.WhenAll(statusTask, outagesTask);
             if (version != _version) return;
+            var status = await statusTask;
+            if (!status.IsSuccess || status.Value is null)
+            {
+                _error = status.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+                    ? "You no longer have permission to view status history."
+                    : $"Unable to load status history (HTTP {(int)status.StatusCode}).";
+                return;
+            }
+            var response = await outagesTask;
             if (!response.IsSuccess || response.Value is null)
             {
                 _error = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
@@ -48,6 +64,7 @@
                     : $"Unable to load outage history (HTTP {(int)response.StatusCode}).";
                 return;
             }
+            _manualIntervals = status.Value.ManualIntervals;
             _outages = response.Value;
         }
         catch (HttpRequestException) { if (version == _version) _error = "Unable to connect to the inventory server."; }

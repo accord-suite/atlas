@@ -77,7 +77,7 @@ public partial class Inventory
     private short _groupAccessLevel = 2;
     private short _newKind = 2, _newEnvironment = 1, _newCriticality = 1;
     private short _newUpstreamSeverity = 1, _newUpstreamRelationship = 1;
-    private short _dependencySeverity = 1, _dependencyRelationship = 1, _manualStatus;
+    private short _dependencySeverity = 1, _dependencyRelationship = 1;
     private short _downstreamSeverity = 1, _downstreamRelationship = 1;
     private short _editDependencySeverity, _editDependencyRelationship, _editDependencyDirection;
     private int _newSuggestionVersion, _upstreamSuggestionVersion, _downstreamSuggestionVersion;
@@ -404,9 +404,6 @@ public partial class Inventory
         _editLifecycle = ValueFor(Lifecycles, details.LifecycleStage);
         _editCriticality = ValueFor(Criticalities, details.CriticalityTier);
         _editVisibility = ValueFor(Visibilities, details.VisibilityTier);
-        _manualStatus = ValueFor(
-            [new(0, "Healthy", "Healthy"), new(1, "Degraded", "Degraded"), new(2, "Outage", "Outage")],
-            details.DirectStatus ?? "Healthy");
         _technicalOwners.Clear();
         _businessOwners.Clear();
         _selectedTags.Clear();
@@ -861,17 +858,11 @@ public partial class Inventory
         }, reloadsDetails: true);
     }
 
-    private Task SetManualStatusAsync() => RunAsync(async () =>
+    private Task ClearLegacyStatusAsync() => RunAsync(async () =>
     {
-        if (_node?.Details is not { } detail || !Check(await Api.SetStatusAsync(detail.Id, _manualStatus))) return;
-        await RefreshAsync(detail.Id, "Manual status updated.");
-    }, "status", true);
-
-    private Task ClearManualStatusAsync() => RunAsync(async () =>
-    {
-        if (_node?.Details is not { } detail || !Check(await Api.SetStatusAsync(detail.Id, null))) return;
-        await RefreshAsync(detail.Id, "Manual status cleared.");
-    }, "status", true);
+        if (_node?.Details is not { } detail || !Check(await Api.ClearLegacyStatusAsync(detail.Id))) return;
+        await RefreshAsync(detail.Id, "Legacy manual status cleared.");
+    }, reloadsDetails: true);
 
     private Task SaveProfileAsync() => RunAsync(async () =>
     {

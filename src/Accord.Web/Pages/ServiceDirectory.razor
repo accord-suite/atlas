@@ -36,6 +36,7 @@ else if (_lastUpdated is not null)
             <option value="">All statuses</option>
             <option value="Operational">Operational</option>
             <option value="Degraded">Degraded</option>
+            <option value="Planned maintenance">Planned maintenance</option>
             <option value="Outage">Outage</option>
             <option value="Unknown">Unknown</option>
         </select>
@@ -118,9 +119,14 @@ else if (_lastUpdated is not null)
                     <tbody>
                         @foreach (var item in filtered.Skip(page * PageSize).Take(PageSize))
                         {
-                            <tr>
+                            <tr class="@(IsCatalogue ? CatalogueRowClass(item.EffectiveStatus) : null)">
                                 <td>@item.Name</td>
-                                <td><AccordStatus Status="@item.EffectiveStatus" /></td>
+                                <td>
+                                    @if (IsCatalogue)
+                                    { <a href="@($"/inventory/{item.Id}/status")" aria-label="@($"{AccordStatus.LabelForStatus(item.EffectiveStatus)} status for {item.Name}")"><AccordStatus Status="@item.EffectiveStatus" /></a> }
+                                    else
+                                    { <AccordStatus Status="@item.EffectiveStatus" /> }
+                                </td>
                                 @if (IsCatalogue)
                                 {
                                     <td>@FieldText(item, item.Application?.TargetState)</td>
@@ -323,6 +329,14 @@ else if (_lastUpdated is not null)
     }
 
     private static string BoolText(bool? value) => value switch { true => "Yes", false => "No", null => "Not recorded" };
+    private static string? CatalogueRowClass(string? status) => status switch
+    {
+        "Healthy" => null,
+        "Degraded" => "catalogue-row-degraded",
+        "Planned" => "catalogue-row-planned",
+        "Outage" => "catalogue-row-outage",
+        _ => "catalogue-row-unknown"
+    };
     private static string FieldText(DirectoryNodeResponse item, string? value) =>
         item.CanRead is true ? value ?? "Not recorded" : "Not available at your access level";
 
