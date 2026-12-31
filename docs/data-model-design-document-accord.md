@@ -250,7 +250,12 @@ dead-letter state. A completed record is distinct from an email delivery.
 `node_notification_subscriptions` stores per-user outage and health-check email
 preferences by node. Node owners receive email by default and can manage their
 own preferences; explicit enabled subscriptions also opt in non-owners with
-Read access. `outage_mutes` suppresses only the selected user's outage email
+Read access. `users.partner_outage_alerts` additionally enrolls federated
+contacts for outages affecting nodes with explicit group Read or higher,
+including propagated impact. This delivery flag does not assign a role.
+Each timeline event references its own update. A recipient without Read
+on every direct component gets a generic alert without incident text;
+inventory names are filtered by current access. `outage_mutes` suppresses only the selected user's outage email
 for that incident; it does not suppress health-check requests.
 `notification_logs` uniquely keys an email outcome by
 dispatch record, recipient, and channel, and records attempt count, bounded

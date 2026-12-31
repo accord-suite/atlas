@@ -56,7 +56,8 @@ public sealed class DatabaseInitializer(ILogger<DatabaseInitializer> logger)
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000001"), DisplayName = "Impersonated system administrator", ExternalSubjectId = "admin" },
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000002"), DisplayName = "Impersonated incident administrator", ExternalSubjectId = "incident" },
             new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000003"), DisplayName = "Impersonated service desk", ExternalSubjectId = "desk" },
-            new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000004"), DisplayName = "Impersonated federated partner", ExternalSubjectId = "partner" });
+            new User { Id = Guid.Parse("20000000-0000-0000-0000-000000000004"), DisplayName = "Impersonated federated partner",
+                ExternalSubjectId = "partner", Email = "partner@example.test", PartnerOutageAlerts = true });
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         logger.LogInformation("Initialized an empty database with an org unit and impersonation identities.");

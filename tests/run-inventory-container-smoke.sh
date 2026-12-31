@@ -9,7 +9,7 @@ if [ "${1:-}" = "--inside" ]; then
     api_log=$3
     test_script=$4
     case "$test_script" in
-        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs|tests/ui-smoke.cjs|tests/inventory-update-smoke.cjs) ;;
+        tests/inventory-ui-smoke.cjs|tests/dependency-map-smoke.cjs|tests/ui-smoke.cjs|tests/inventory-update-smoke.cjs|tests/mailpit-smoke.cjs) ;;
         *) echo "Invalid browser test script." >&2; exit 2 ;;
     esac
     ip link set lo up
@@ -26,7 +26,15 @@ if [ "${1:-}" = "--inside" ]; then
 
     dotnet src/Accord.Api/bin/Debug/net10.0/Accord.Api.dll > "$api_log" 2>&1 &
     api_pid=$!
+    worker_pid=
+    mailpit_pid=
     cleanup_api() {
+        for child in "$worker_pid" "$mailpit_pid"; do
+            if [ -n "$child" ]; then
+                kill "$child" 2>/dev/null || true
+                wait "$child" 2>/dev/null || true
+            fi
+        done
         if kill -0 "$api_pid" 2>/dev/null; then
             kill "$api_pid"
         fi
@@ -49,7 +57,21 @@ if [ "${1:-}" = "--inside" ]; then
         cat "$api_log" >&2
         exit 1
     fi
-    node "$test_script"
+    if [ "$test_script" = tests/mailpit-smoke.cjs ]; then
+        work=$(dirname "$api_log")
+        "$work/mailpit" --disable-version-check > "$work/mailpit.log" 2>&1 &
+        mailpit_pid=$!
+        curl --retry 10 --retry-connrefused --retry-delay 1 -fs http://127.0.0.1:8025/readyz >/dev/null ||
+            { tail -20 "$work/mailpit.log" >&2; exit 1; }
+        Smtp__Host=127.0.0.1 Smtp__Port=1025 Smtp__EnableSsl=false Smtp__FromAddress=accord@example.test \
+            ScheduledOutages__WorkerActorUserId=20000000-0000-0000-0000-000000000001 \
+            DispatchWorker__PollIntervalSeconds=1 PublicStatus__OutputDirectory="$work/public" \
+            dotnet src/Accord.Worker/bin/Debug/net10.0/Accord.Worker.dll > "$work/worker.log" 2>&1 &
+        worker_pid=$!
+        node "$test_script" || { tail -40 "$work/worker.log" >&2; exit 1; }
+    else
+        node "$test_script"
+    fi
     exit
 fi
 
@@ -58,7 +80,8 @@ case "${1:-}" in
     --dependency-map) test_script=tests/dependency-map-smoke.cjs ;;
     --update) test_script=tests/inventory-update-smoke.cjs ;;
     --session) test_script=tests/ui-smoke.cjs ;;
-    *) echo "Usage: $0 [--dependency-map|--update|--session]" >&2; exit 2 ;;
+    --mailpit) test_script=tests/mailpit-smoke.cjs ;;
+    *) echo "Usage: $0 [--dependency-map|--update|--session|--mailpit]" >&2; exit 2 ;;
 esac
 if [ "$#" -gt 1 ]; then echo "Usage: $0 [--dependency-map|--update|--session]" >&2; exit 2; fi
 if ! docker image inspect postgres:16 >/dev/null; then
@@ -85,7 +108,8 @@ cleanup() {
             --mount "type=bind,src=$socket_dir,dst=/socket" --entrypoint rm postgres:16 \
             -f /socket/.s.PGSQL.5432 /socket/.s.PGSQL.5432.lock
     fi
-    rm -f "$temp_dir/api.log"
+    rm -f "$temp_dir/api.log" "$temp_dir/mailpit" "$temp_dir/mailpit.log" "$temp_dir/worker.log" "$temp_dir/public/index.html"
+    if [ -d "$temp_dir/public" ]; then rmdir "$temp_dir/public"; fi
     rmdir "$socket_dir" "$temp_dir"
     exit "$result"
 }
@@ -136,5 +160,20 @@ else
     done
 fi
 
+if [ "$test_script" = tests/mailpit-smoke.cjs ]; then
+    mailpit=$(docker create --network none --pull never axllent/mailpit:latest)
+    docker cp "$mailpit:/mailpit" "$temp_dir/mailpit" || { docker rm -v "$mailpit"; exit 1; }
+    docker rm -v "$mailpit" >/dev/null
+    docker exec -i "$container_id" psql -q -U accord_test -d accord_ui_spec -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO users (id, display_name, email, partner_outage_alerts) VALUES
+('20000000-0000-0000-0000-000000000011', 'Direct partner', 'direct@example.test', true),
+('20000000-0000-0000-0000-000000000012', 'Non-partner', 'unrelated@example.test', false);
+INSERT INTO group_members (group_id, user_id) VALUES
+('30000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000011'),
+('30000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000012');
+INSERT INTO node_group_permissions (node_id, group_id, access_level) VALUES
+('40000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000003',2);
+SQL
+fi
 dotnet build Accord.sln --no-restore -p:EnableSourceControlManagerQueries=false
 unshare --user --map-root-user --net sh "$root/tests/run-inventory-container-smoke.sh" --inside "$socket_dir" "$temp_dir/api.log" "$test_script"

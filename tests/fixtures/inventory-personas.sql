@@ -10,6 +10,9 @@ INSERT INTO users (id, display_name, external_subject_id) VALUES
 ('20000000-0000-0000-0000-000000000003', 'Demo service desk', 'desk'),
 ('20000000-0000-0000-0000-000000000004', 'Demo partner', 'partner');
 
+UPDATE users SET email = 'partner@example.test', partner_outage_alerts = true
+WHERE id = '20000000-0000-0000-0000-000000000004';
+
 INSERT INTO groups (id, org_unit_id, name, can_create_nodes) VALUES
 ('30000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'Demo creators', true),
 ('30000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'Demo readers', false),

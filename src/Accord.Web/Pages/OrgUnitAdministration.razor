@@ -111,7 +111,9 @@ else
         <form class="inventory-form" @onsubmit="SaveUserAsync" @onsubmit:preventDefault
               @oninput="() => _userDirty = true">
             <label for="user-name">Display name</label><input id="user-name" @bind="_userName" maxlength="200" required />
-            <label for="user-email">Email</label><input id="user-email" type="email" @bind="_userEmail" maxlength="256" />
+            <label for="user-email">Email</label><input id="user-email" type="email" @bind="_userEmail" maxlength="256" required="@_partnerAlerts" />
+            <label><input type="checkbox" @bind="_partnerAlerts" /> Federated partner outage alerts</label>
+            <small>Send updates for components this user's groups can read. Does not grant access.</small>
             <label for="user-subject">External subject ID</label><input id="user-subject" @bind="_userSubject" maxlength="200" />
             <button type="submit" disabled="@_busy">@(_userId is null ? "Add user" : "Save user")</button>
         </form>
@@ -125,6 +127,7 @@ else
     private string _orgName = "", _groupName = "", _groupSourceKey = "", _userName = "", _userEmail = "", _userSubject = "";
     private string? _orgExpectedName, _groupExpectedName, _groupExpectedSourceKey;
     private AdminUser? _userExpected;
+    private bool _partnerAlerts;
     private bool _groupCanCreate, _groupExpectedCanCreate;
     private bool _orgDirty, _groupDirty, _userDirty, _loading = true, _busy;
     private int _orgSelectionVersion, _groupSelectionVersion, _userSelectionVersion;
@@ -287,17 +290,18 @@ else
         _userName = _userExpected?.DisplayName ?? "";
         _userEmail = _userExpected?.Email ?? "";
         _userSubject = _userExpected?.ExternalSubjectId ?? "";
+        _partnerAlerts = _userExpected?.PartnerOutageAlerts == true;
         _userDirty = false;
     }
 
     private Task SaveUserAsync() => RunAsync(async () =>
     {
-        var result = await Api.SaveAdminUserAsync(_userId, new(_userName, _userEmail, _userSubject, _userExpected));
+        var result = await Api.SaveAdminUserAsync(_userId, new(_userName, _userEmail, _userSubject, _userExpected, _partnerAlerts));
         if (!Check(result) || result.Value is null) return;
         _userId = result.Value.Id;
         _userDirty = false;
         _userExpected = new(_userId.Value, _userName.Trim(), string.IsNullOrWhiteSpace(_userEmail) ? null : _userEmail.Trim(),
-            string.IsNullOrWhiteSpace(_userSubject) ? null : _userSubject.Trim());
+            string.IsNullOrWhiteSpace(_userSubject) ? null : _userSubject.Trim(), _partnerAlerts);
         _message = "User saved.";
         await RefreshAsync();
         if (_data is not null) LoadUser();

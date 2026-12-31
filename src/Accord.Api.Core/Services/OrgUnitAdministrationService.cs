@@ -21,7 +21,7 @@ public class OrgUnitAdministrationService(
                             select new AdminGroup(grp.Id, grp.OrgUnitId, grp.Name, grp.CanCreateNodes, grp.ExternalSourceKey))
             .ToListAsync(cancellationToken);
         var users = await db.Users.AsNoTracking().OrderBy(user => user.DisplayName)
-            .Select(user => new AdminUser(user.Id, user.DisplayName, user.Email, user.ExternalSubjectId)).ToListAsync(cancellationToken);
+            .Select(user => new AdminUser(user.Id, user.DisplayName, user.Email, user.ExternalSubjectId, user.PartnerOutageAlerts)).ToListAsync(cancellationToken);
         return new(orgUnits, groups, users);
     }
 
@@ -180,8 +180,12 @@ public class OrgUnitAdministrationService(
         if (user is not null && request.Expected is null)
             return new(InventoryResultCode.Invalid, "The original user values are required when editing.");
         if (user is not null && (request.Expected!.Id != user.Id || request.Expected.DisplayName != user.DisplayName ||
-                                 request.Expected.Email != user.Email || request.Expected.ExternalSubjectId != user.ExternalSubjectId))
+                                 request.Expected.Email != user.Email || request.Expected.ExternalSubjectId != user.ExternalSubjectId ||
+                                 request.Expected.PartnerOutageAlerts != user.PartnerOutageAlerts))
             return new(InventoryResultCode.Conflict, $"User '{user.DisplayName}' changed. Reload before saving.");
+        var alerts = request.PartnerOutageAlerts ?? user?.PartnerOutageAlerts ?? false;
+        if (alerts && email is null)
+            return new(InventoryResultCode.Invalid, "Enter an email address for federated partner outage alerts.");
         if (user?.Id == actor && user.ExternalSubjectId != subject)
             return new(InventoryResultCode.Invalid, "You cannot change your own external subject ID.");
         if (subject is not null && await db.Users.AnyAsync(item => item.Id != id && item.ExternalSubjectId == subject, cancellationToken))
@@ -190,6 +194,7 @@ public class OrgUnitAdministrationService(
         user.DisplayName = name;
         user.Email = email;
         user.ExternalSubjectId = subject;
+        user.PartnerOutageAlerts = alerts;
         await audit.RecordAsync(principal, user.Id, id is null ? "user.create" : "user.edit", cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

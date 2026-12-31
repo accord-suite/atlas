@@ -282,6 +282,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         entity.Property(user => user.DisplayName).HasColumnName("display_name").HasMaxLength(200).IsRequired();
         entity.Property(user => user.Email).HasColumnName("email").HasMaxLength(256);
         entity.Property(user => user.ExternalSubjectId).HasColumnName("external_subject_id").HasMaxLength(200);
+        entity.Property(user => user.PartnerOutageAlerts).HasColumnName("partner_outage_alerts").HasDefaultValue(false);
         entity.HasIndex(user => user.ExternalSubjectId).IsUnique().HasFilter("deleted_at IS NULL AND external_subject_id IS NOT NULL");
     }
 }

@@ -22,6 +22,13 @@ public class NodeAuthorizationService(InventoryDbContext db)
     {
         var privileged = IsInventoryManager(principal) || principal.IsInRole("IncidentAdmin") ||
                          principal.IsInRole("ServiceDesk") || principal.IsInRole("GovernanceAdmin");
+        return VisibleNodes(userId, privileged);
+    }
+
+    public IQueryable<VisibleInventoryNode> MemberNodes(Guid userId) => VisibleNodes(userId, false);
+
+    private IQueryable<VisibleInventoryNode> VisibleNodes(Guid userId, bool privileged)
+    {
         return from node in db.Nodes.AsNoTracking()
                join nodeOrg in db.OrgUnits.AsNoTracking() on node.OrgUnitId equals nodeOrg.Id
                let grant = (from permission in db.NodeGroupPermissions.AsNoTracking()

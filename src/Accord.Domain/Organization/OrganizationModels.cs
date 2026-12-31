@@ -15,6 +15,7 @@ public class User : SoftDeletableEntity
     public string DisplayName { get; set; } = "";
     public string? Email { get; set; }
     public string? ExternalSubjectId { get; set; }
+    public bool PartnerOutageAlerts { get; set; }
 }
 
 public class Group : SoftDeletableEntity

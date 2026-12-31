@@ -1653,6 +1653,12 @@ namespace Accord.Infrastructure.Inventory.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("external_subject_id");
 
+                    b.Property<bool>("PartnerOutageAlerts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("partner_outage_alerts");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DeletedByUserId");

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Accord.Api.Core.Services;
 using Accord.Domain.Inventory;
 using Accord.Infrastructure.Inventory;
 using Accord.Worker.Email;
@@ -8,11 +9,12 @@ namespace Accord.Worker.Notifications;
 
 public sealed class DispatchNotificationProcessor(
     InventoryDbContext db,
+    NodeAuthorizationService authorization,
     IEmailDispatcher emailDispatcher)
 {
     public async Task ProcessAsync(DispatchControlRecord record, CancellationToken cancellationToken)
     {
-        var payload = JsonDocument.Parse(record.Payload);
+        using var payload = JsonDocument.Parse(record.Payload);
         var healthCheck = record.EventType is "health-check.requested" or "health-check.responded";
         var outageChange = record.EventType is "outage.created" or "outage.updated" or
             "outage.started" or "outage.resolved" or "outage.impact-corrected";
@@ -42,6 +44,10 @@ public sealed class DispatchNotificationProcessor(
                     (mute.MutedUntil == null || mute.MutedUntil > DateTimeOffset.UtcNow))
                 .Select(mute => mute.UserId).ToListAsync(cancellationToken);
         var messageDetails = await GetMessageDetailsAsync(record, outage, payload.RootElement, cancellationToken);
+        var roots = healthCheck ? [] : await db.OutageComponents.Where(c => c.OutageId == outage.Id)
+            .Select(c => c.NodeId).ToListAsync(cancellationToken);
+        var relevantNodes = nodeIds.Union(roots).ToArray();
+        Exception? deliveryError = null;
 
         foreach (var user in users.Where(user => !mutedIds.Contains(user.Id)))
         {
@@ -72,6 +78,20 @@ public sealed class DispatchNotificationProcessor(
                 continue;
             }
 
+            var (subject, body) = messageDetails;
+            if (!healthCheck)
+            {
+                var readable = await authorization.MemberNodes(user.Id)
+                    .Where(n => relevantNodes.Contains(n.Id) && n.CanRead)
+                    .OrderBy(n => n.Name).Select(n => new { n.Id, n.Name }).ToListAsync(cancellationToken);
+                if (roots.Count == 0 || roots.Except(readable.Select(n => n.Id)).Any())
+                {
+                    subject = "Accord incident notification";
+                    body = $"Incident update: {record.EventType}\nDetails restricted.";
+                }
+                var names = readable.Where(n => nodeIds.Contains(n.Id)).Select(n => n.Name).ToArray();
+                if (names.Length > 0) body += $"\nAffected inventory: {string.Join(", ", names)}";
+            }
             log.Status = NotificationDeliveryStatus.Pending;
             log.AttemptCount++;
             log.LastError = null;
@@ -81,8 +101,8 @@ public sealed class DispatchNotificationProcessor(
                 await emailDispatcher.SendAsync(new EmailMessage(
                     log.Id.ToString("N"),
                     user.Email,
-                    messageDetails.Subject,
-                    messageDetails.Body), cancellationToken);
+                    subject,
+                    body), cancellationToken);
                 log.Status = NotificationDeliveryStatus.Sent;
                 log.SentAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(cancellationToken);
@@ -97,9 +117,11 @@ public sealed class DispatchNotificationProcessor(
                 log.Status = NotificationDeliveryStatus.Failed;
                 log.LastError = error.Length <= 2000 ? error : error[..2000];
                 await db.SaveChangesAsync(cancellationToken);
-                throw;
+                deliveryError ??= exception;
             }
         }
+        if (deliveryError is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(deliveryError);
     }
 
     private async Task<List<Guid>> GetCandidateRecipientsAsync(
@@ -120,7 +142,21 @@ public sealed class DispatchNotificationProcessor(
                                     !preferences.Any(preference =>
                                         preference.NodeId == owner.NodeId && preference.UserId == owner.UserId)
                               select owner.UserId;
-        return await ownerRecipients.Union(enabled.Select(subscription => subscription.UserId))
+        var recipients = ownerRecipients.Union(enabled.Select(subscription => subscription.UserId));
+        if (!healthCheck)
+        {
+            var partners = from grant in db.NodeGroupPermissions
+                           join groupRecord in db.Groups on grant.GroupId equals groupRecord.Id
+                           join org in db.OrgUnits on groupRecord.OrgUnitId equals org.Id
+                           join member in db.GroupMembers on groupRecord.Id equals member.GroupId
+                           join user in db.Users on member.UserId equals user.Id
+                           where user.PartnerOutageAlerts && nodeIds.Contains(grant.NodeId) &&
+                               grant.AccessLevel >= NodeAccessLevel.Read &&
+                               !preferences.Any(p => p.NodeId == grant.NodeId && p.UserId == user.Id)
+                           select user.Id;
+            recipients = recipients.Union(partners);
+        }
+        return await recipients
             .Distinct().ToListAsync(cancellationToken);
     }
 
@@ -129,15 +165,17 @@ public sealed class DispatchNotificationProcessor(
     {
         if (record.EventType is not ("health-check.requested" or "health-check.responded"))
         {
-            var nodeIds = await db.OutageImpactSnapshots.AsNoTracking()
-                .Where(snapshot => snapshot.OutageId == outage.Id && !snapshot.IsNotActuallyAffected)
-                .Select(snapshot => snapshot.ImpactedNodeId).Distinct().ToListAsync(cancellationToken);
-            var names = await db.Nodes.AsNoTracking().Where(node => nodeIds.Contains(node.Id))
-                .OrderBy(node => node.Name).Select(node => node.Name).ToListAsync(cancellationToken);
+            var updateId = ReadGuid(payload, "id");
+            var note = "";
+            if (record.EventType == "outage.updated" && updateId != Guid.Empty)
+            {
+                note = await db.OutageUpdates.Where(update => update.Id == updateId && update.OutageId == outage.Id)
+                    .Select(update => update.Message).SingleAsync(cancellationToken);
+            }
             return ($"Accord incident: {outage.Title}",
-                $"Incident update: {record.EventType}\n\n{outage.Title}\n{outage.Description ?? ""}\n" +
-                $"Starts: {outage.StartsAt:O}\nEnds: {outage.EndsAt:O}\nResolved: {outage.ResolvedAt:O}\n" +
-                $"Affected inventory: {string.Join(", ", names)}");
+                $"Incident update: {record.EventType}\n{note}\n{outage.Title}\n{outage.Description ?? ""}\n" +
+                $"Severity: {outage.Severity}\nFrequency: {outage.Frequency}\n" +
+                $"Starts: {outage.StartsAt:O}\nEnds: {outage.EndsAt:O}\nResolved: {outage.ResolvedAt:O}");
         }
 
         var nodeId = ReadGuid(payload, "nodeId");

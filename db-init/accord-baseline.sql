@@ -1320,3 +1320,31 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231190835_PartnerOutageAlerts') THEN
+    ALTER TABLE users ADD partner_outage_alerts boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231190835_PartnerOutageAlerts') THEN
+    UPDATE users SET partner_outage_alerts = true,
+        email = COALESCE(NULLIF(btrim(email), ''), 'partner@example.test')
+    WHERE id = '20000000-0000-0000-0000-000000000004'
+        AND external_subject_id = 'partner' AND deleted_at IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261231190835_PartnerOutageAlerts') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261231190835_PartnerOutageAlerts', '10.0.15');
+    END IF;
+END $EF$;
+COMMIT;
+

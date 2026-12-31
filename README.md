@@ -192,6 +192,21 @@ credential-free loopback development sink such as Mailpit. The current
 severity/frequency-to-status matrix remains provisional and requires
 product-owner confirmation.
 
+For demo delivery, run the **worker** alongside the API and Mailpit (the
+example Compose file wires these together). In **Groups and users → Users**,
+set a fictional email and enable **Federated partner outage alerts**. The
+seeded partner uses `partner@example.test`. Grant a group containing that user
+Read or higher on an affected component. The worker sends one email per
+recipient per incident event, including each timeline update and downstream
+impact. Explicit node opt-outs and outage mutes still apply. A Reference grant
+alone does not subscribe a partner. Check `http://127.0.0.1:8025` for messages;
+an API success means queued, not SMTP acceptance.
+
+With the local `postgres:16` and `axllent/mailpit:latest` images and the
+browser test dependencies, run `sh tests/run-inventory-container-smoke.sh --mailpit`
+on Linux to exercise the API and worker and inspect the captured emails in
+an isolated Mailpit instance. It does not send mail to your configured server.
+
 ## Safety and scope
 
 This is **not real authentication**. Anyone who can access the local machine

@@ -250,7 +250,7 @@ public sealed class WorkerWorkflowTests
         await db.SaveChangesAsync();
 
         var sender = new RecordingEmailDispatcher();
-        var processor = new DispatchNotificationProcessor(db, sender);
+        var processor = new DispatchNotificationProcessor(db, new NodeAuthorizationService(db), sender);
         await processor.ProcessAsync(mutedNotice, default);
         await processor.ProcessAsync(disabledNotice, default);
         Assert.Empty(sender.Messages);
@@ -271,7 +271,7 @@ public sealed class WorkerWorkflowTests
         Assert.Contains("Service recovered.", sender.Messages.Last().Body);
 
         var flakySender = new FailOnceEmailDispatcher();
-        var retryProcessor = new DispatchNotificationProcessor(db, flakySender);
+        var retryProcessor = new DispatchNotificationProcessor(db, new NodeAuthorizationService(db), flakySender);
         await Assert.ThrowsAsync<InvalidOperationException>(() => retryProcessor.ProcessAsync(retryNotice, default));
         var retryLog = await db.NotificationLogs.SingleAsync(item =>
             item.DispatchControlRecordId == retryNotice.Id && item.RecipientUserId == owner.Id);
@@ -344,6 +344,7 @@ public sealed class WorkerWorkflowTests
                 .AddSingleton<IDbContextFactory<InventoryDbContext>>(factory)
                 .AddScoped(_ => factory.CreateDbContext())
                 .AddScoped<DispatchQueue>()
+                .AddScoped<NodeAuthorizationService>()
                 .AddScoped<DispatchNotificationProcessor>()
                 .AddScoped<PublicStatusSnapshotService>()
                 .AddScoped<PublicStatusPublicationProcessor>()
