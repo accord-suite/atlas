@@ -594,6 +594,18 @@ record directly. The redundant “Dependency” arrow label was removed while
 line styles and hosting labels remain. The solution build, focused directory
 and dependency-map checks, and full isolated inventory browser workflow passed.
 
+Inventory status changes now use outages or maintenance, with past start and
+end times supported for historical incidents. Existing manual status history
+is retained and active legacy sources can be explicitly cleared. Inventory and
+component status pages show 90- and 365-day recorded uptime; planned periods
+are excluded and overlapping visible unplanned incidents and legacy manual
+periods are counted once. Catalogue rows highlight non-healthy status and link
+to component status. The solution build, four uptime tests, three isolated
+PostgreSQL workflow tests, focused status and catalogue browser checks, and
+the full isolated inventory browser workflow passed. These figures reflect
+authorized recorded history, not measured availability. Production identity
+and manual accessibility gates remain open.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
