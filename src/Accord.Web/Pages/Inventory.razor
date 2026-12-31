@@ -392,8 +392,7 @@
                     </div>
                 }
                 <p>Effective status: <AccordStatus Status="@detail.EffectiveStatus" />@if (detail.DirectStatus is not null) { <text>; direct status: </text><strong>@detail.DirectStatus</strong> }.</p>
-                <p><a href="@($"/inventory/{detail.Id}/status")">View component status</a>
-                    | <a href="@($"/outages?nodeId={detail.Id}")">Record outage or maintenance</a></p>
+                <p><a href="@($"/inventory/{detail.Id}/status")">View component status</a></p>
                 @if (!string.IsNullOrWhiteSpace(detail.Description)) { <p>@detail.Description</p> }
                 <dl>
                     @if (!string.IsNullOrWhiteSpace(detail.PublicDisplayName)) { <dt>Public display name</dt><dd>@detail.PublicDisplayName</dd> }
@@ -416,6 +415,7 @@
                     <button type="button" class="secondary" @onclick='() => Navigation.NavigateTo($"/inventory/{detail.Id}/dependency-map/downstream")'>Show all downstream components</button>
                 </div>
                 <nav class="section-navigation" aria-label="Inventory record sections">
+                    <a href="#inventory-outages">Outages</a>
                     <a href="#inventory-dependencies">Dependencies</a>
                     @if (CanWrite(detail)) { <a href="#inventory-edit">Overview and ownership</a><a href="#inventory-history">Status and history</a> }
                     @if (_profile is not null && (CanWrite(detail) || ProfileValues(detail.Profile).Any())) { <a href="#inventory-profile">Profile</a> }

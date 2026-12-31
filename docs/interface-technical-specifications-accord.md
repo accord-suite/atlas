@@ -209,8 +209,10 @@ incident intervals and legacy non-healthy manual status periods affecting the
 component, including propagated and degraded impact. Planned maintenance is
 excluded. Upstream manual history follows currently approved dependencies;
 this is recorded history, not a measured availability guarantee.
-Inventory links to a preselected outage creation form. Incident administrators
-record status changes as outages or maintenance,
+The inventory Outages section lists visible current, scheduled, and past
+incidents affecting the component, including propagated impact. Its Add outage
+button opens the creation form with the component preselected. Incident
+administrators record status changes as outages or maintenance,
 including past start and end times for already resolved incidents. Legacy manual
 statuses remain visible and may be explicitly cleared by an authorized editor;
 new manual statuses cannot be set.

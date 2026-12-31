@@ -526,13 +526,15 @@ async function verifyComponentStatus(page) {
     assert.deepEqual(initial.upstream.map(node => node.name).sort(), [middleName, sourceName].sort());
     await page.goto(`${origin}/inventory/${root}`);
     await page.getByText("100.00% recorded uptime over 90 days", { exact: false }).waitFor();
+    const outageSection = page.getByRole("region", { name: "Outages", exact: true });
+    await outageSection.getByText("No visible outages or maintenance affect this component.").waitFor();
     const changedAt = new Date(Date.now() - 60 * 60 * 60 * 1000);
     changedAt.setSeconds(0, 0);
     const localInput = new Date(changedAt.getTime() - changedAt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     const endedAt = new Date(changedAt.getTime() + 12 * 60 * 60 * 1000);
     const localEnd = new Date(endedAt.getTime() - endedAt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     assert.equal((await post(`/api/v1/nodes/${root}/status`, { status: 2 })).status(), 409);
-    await page.getByRole("link", { name: "Record outage or maintenance" }).click();
+    await outageSection.getByRole("button", { name: "Add outage" }).click();
     await page.locator("#outage-title").fill(`Past outage ${stamp}`);
     await page.locator("#outage-severity").selectOption("3");
     await page.locator("#outage-frequency").selectOption("3");
@@ -549,6 +551,9 @@ async function verifyComponentStatus(page) {
     await page.goto(`${origin}/inventory/${root}`);
     await page.getByText("99.44% recorded uptime over 90 days", { exact: false }).waitFor();
     await page.getByText("99.86% over 365 days", { exact: false }).waitFor();
+    const pastLink = outageSection.getByRole("link", { name: `Past outage ${stamp}` });
+    await pastLink.waitFor();
+    assert.match(await pastLink.getAttribute("href"), new RegExp(`outageId=${past.id}`));
     await page.getByRole("button", { name: "Show all upstream components" }).click();
     await page.getByRole("heading", { name: "Upstream dependency map" }).waitFor();
     let mapNodes = page.getByRole("region", { name: "Dependency map nodes" });
@@ -586,6 +591,9 @@ async function verifyComponentStatus(page) {
         const partnerPage = await partner.newPage();
         await partnerPage.goto(`${origin}/inventory/${root}/dependency-map/upstream`);
         await partnerPage.getByRole("alert").getByText("This component is unavailable or you do not have permission to view its dependency map.").waitFor();
+        await partnerPage.goto(`${origin}/outages?nodeId=${root}`);
+        await partnerPage.getByText("This component is not available to your account.").waitFor();
+        assert.equal(await partnerPage.getByRole("checkbox", { name: `${rootName} (UserApplication)` }).count(), 0);
     } finally { await partner.close(); }
     const outage = await post("/api/v1/outages", {
         title: `Network maintenance ${stamp}`, type: 1, severity: 3, frequency: 3,
@@ -601,6 +609,11 @@ async function verifyComponentStatus(page) {
         startsAt: new Date(Date.now() + 86400000).toISOString(), endsAt: null, affectedNodeIds: [middle]
     });
     assert.equal(scheduled.status(), 201, await scheduled.text());
+    const unrelated = await post("/api/v1/outages", {
+        title: `Unrelated outage ${stamp}`, type: 2, severity: 1, frequency: 1,
+        startsAt: new Date().toISOString(), endsAt: null, affectedNodeIds: [proposed]
+    });
+    assert.equal(unrelated.status(), 201, await unrelated.text());
     const planned = await status();
     assert.equal(planned.component.effectiveStatus, "Planned");
     assert.ok(planned.upstream.every(node => node.effectiveStatus === "Planned"));
@@ -623,6 +636,11 @@ async function verifyComponentStatus(page) {
         assert.equal(visible.upstream[0].effectiveStatus, "Outage");
         assert.equal(visible.component.effectiveStatus, "Outage");
         assert.equal((await restricted.request.get(`${origin}/api/v1/nodes/${middle}/status-page`)).status(), 404);
+        const readerPage = await restricted.newPage();
+        await readerPage.goto(`${origin}/inventory/${root}`);
+        const readerOutages = readerPage.getByRole("region", { name: "Outages", exact: true });
+        await readerOutages.getByRole("link", { name: `Past outage ${stamp}` }).waitFor();
+        assert.equal(await readerOutages.getByRole("link", { name: `Network maintenance ${stamp}` }).count(), 0);
         for (const id of [source, proposed]) {
             const grant = await post(`/api/v1/nodes/${id}/groups/${group}/checked`, { accessLevel: 2, expectedAccessLevel: null });
             assert.equal(grant.status(), 204, await grant.text());
@@ -633,12 +651,18 @@ async function verifyComponentStatus(page) {
         assert.equal(restrictedOutage.status(), 200, await restrictedOutage.text());
         const redacted = await restrictedOutage.json();
         assert.equal(redacted.affectedNodes.find(node => node.id === middle).rootNodeIds, null);
-        const readerPage = await restricted.newPage();
         await readerPage.goto(`${origin}/inventory/${root}/status`);
         await readerPage.getByRole("heading", { name: rootName }).waitFor();
         await readerPage.getByText("Outage history requires Read access.").waitFor();
         assert.equal(await readerPage.getByRole("group", { name: `Recorded outage history for ${middleName}` }).count(), 0);
     } finally { await restricted.close(); }
+    await page.goto(`${origin}/inventory/${root}`);
+    await outageSection.getByRole("link", { name: `Network maintenance ${stamp}` }).waitFor();
+    await outageSection.getByRole("link", { name: `Upcoming maintenance ${stamp}` }).waitFor();
+    assert.equal(await outageSection.getByRole("link", { name: `Past outage ${stamp}` }).count(), 1);
+    assert.equal(await outageSection.getByRole("link", { name: `Unrelated outage ${stamp}` }).count(), 0);
+    await outageSection.getByRole("link", { name: `Network maintenance ${stamp}` }).click();
+    await page.getByRole("heading", { name: `Network maintenance ${stamp}` }).waitFor();
     await page.goto(`${origin}/inventory/${root}`);
     const inventoryTimeline = page.getByRole("group", { name: `Recorded outage history for ${rootName}` });
     await inventoryTimeline.locator("button.component-timeline-bar.planned").hover();
@@ -651,6 +675,8 @@ async function verifyComponentStatus(page) {
     await page.route("**/api/v1/outages", route => route.fulfill({ status: 403 }));
     await page.getByRole("button", { name: "Refresh timeline" }).click();
     await page.getByRole("alert").getByText("You no longer have permission to view outage history.").waitFor();
+    await outageSection.getByText("Outages could not be loaded. See the error above.").waitFor();
+    assert.equal(await outageSection.getByRole("link", { name: `Network maintenance ${stamp}` }).count(), 0);
     assert.equal(await page.getByRole("group", { name: `Recorded outage history for ${rootName}` }).count(), 0);
     await page.unroute("**/api/v1/outages");
     await page.getByRole("button", { name: "Refresh timeline" }).click();

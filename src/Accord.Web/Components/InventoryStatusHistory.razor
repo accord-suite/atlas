@@ -2,6 +2,7 @@
 @using System.Net
 @using System.Text.Json
 @inject Accord.Web.Core.Services.InventoryApiService Api
+@inject NavigationManager Navigation
 
 <section aria-labelledby="inventory-outage-history-heading">
     <h3 id="inventory-outage-history-heading">Component status timeline</h3>
@@ -15,6 +16,30 @@
             &nbsp; <strong>@RecordedUptime.Percentage(Node.Id, _outages, DateTimeOffset.UtcNow, 365, _manualIntervals).ToString("F2")%</strong> over 365 days</p>
         <p>Based on visible unplanned incidents and legacy non-healthy manual status periods, including degraded impact. Planned maintenance is excluded. Upstream manual history follows currently approved dependencies. The timeline below shows incidents only.</p>
         <ComponentOutageTimeline Node="Reference" Outages="_outages" />
+    }
+</section>
+
+<section id="inventory-outages" aria-labelledby="inventory-outages-heading">
+    <h3 id="inventory-outages-heading">Outages</h3>
+    <button type="button" @onclick='() => Navigation.NavigateTo($"/outages?nodeId={Node.Id}")'>Add outage</button>
+    @if (_loading && _outages is null) { <p role="status">Loading outages...</p> }
+    else if (_error is not null) { <p>Outages could not be loaded. See the error above.</p> }
+    else if (_outages is not null)
+    {
+        var affecting = _outages.Where(outage => outage.AffectedNodes.Any(node => node.Id == Node.Id))
+            .OrderByDescending(outage => outage.StartsAt).ThenBy(outage => outage.Id).ToArray();
+        @if (affecting.Length == 0) { <p>No visible outages or maintenance affect this component.</p> }
+        else
+        {
+            <p>Includes visible current, scheduled, and past outages affecting this component.</p>
+            <ul>
+                @foreach (var outage in affecting)
+                {
+                    <li><a href="@($"/outages?outageId={outage.Id}")">@outage.Title</a> — @outage.Type, @outage.Status,
+                        <time datetime="@outage.StartsAt.ToString("O")">@outage.StartsAt.ToLocalTime().ToString("g")</time></li>
+                }
+            </ul>
+        }
     }
 </section>
 
