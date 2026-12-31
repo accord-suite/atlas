@@ -630,6 +630,13 @@ revocation, stale/duplicate responses, progress and deletion guards. Apply
 GovernanceCampaigns through the backed-up update flow. Email campaigns and
 scheduled dispatch are not included.
 
+Role-specific landing pages and navigation now separate personal services,
+triage, notifications/exports and layered flow. Inventory editing keeps
+saved profile values stable during input. Outage details replace the list
+and gate actions by role and component access. The solution build, all five
+demo sessions, focused outage checks and full isolated inventory browser
+workflow passed, including automated accessibility and mobile checks.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root

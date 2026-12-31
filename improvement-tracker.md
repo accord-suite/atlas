@@ -1,0 +1,37 @@
+# Accord improvement tracker
+
+Work proceeds one item at a time. Implementation and development-plan updates
+are separate commits. Browser checks use an isolated database and demo roles,
+not live user data. No production identity work or shared database upgrades.
+
+## Current work
+
+- [x] IT Analyst and node review — `c62ffe3`, plan `8535bcc`. Analyst and migration checks passed.
+- [x] Governance campaigns and federated dashboard — `1981b1c`, plan `7b5c043`. Five-role campaign workflow passed.
+- [x] Role-based workspace — `adc3a32`. Five-persona navigation, profile saves, outage details and integrated browser workflow passed.
+- [ ] **In progress:** Verify Mailpit delivery for successive active outage updates, including indirect impact.
+- [ ] Public status and preview parity without private data.
+- [ ] Health-first dependency explorer.
+- [ ] Initial feature recommendations, persona critiques and implementation.
+
+## Persona improvement cycles
+
+Each cycle signs in as System Admin, IT Analyst, Incident Admin, Service Desk
+and Federated Partner. Record observations and changes in recommendations.md,
+apply the change and retest it before marking the cycle complete.
+
+- [ ] 01
+- [ ] 02
+- [ ] 03
+- [ ] 04
+- [ ] 05
+- [ ] 06
+- [ ] 07
+- [ ] 08
+- [ ] 09
+- [ ] 10
+
+## Release checks
+
+- [ ] Final build and integration checks.
+- [ ] Push the branch and verify synchronization.
