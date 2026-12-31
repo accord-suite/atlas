@@ -792,6 +792,7 @@ Each pass below includes a solution build and the cumulative five-role check.
    redesign test also confirmed that hidden ownership is not unassigned.
 2. Cross-field inventory lookup passed for names, owners and org units.
 3. All five roles returned to the same second page; new searches reset paging.
+4. Direct diagram controls passed measured zoom and fit checks in Chromium.
 
 **Remaining gates:** Task 8 is not complete. The simulated persona
 passes do not replace manual accessibility or human workflow review.

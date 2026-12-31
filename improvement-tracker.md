@@ -40,7 +40,7 @@ record, direct diagram, directional traces and dependency explorer.
 - [x] 01 `0a0f6cc` Inventory work queues and restricted ownership checks passed.
 - [x] 02 `43ba88c` Multi-term lookup and conflicting owner passed.
 - [x] 03 `0c2efbc` Return to a paged list and query reset passed.
-- [ ] 04 Direct diagram navigation
+- [x] 04 `61ec5de` Direct diagram keyboard zoom and fit passed.
 - [ ] 05 Finding a dependency on a record
 - [ ] 06 Searching neighbors without moving the focus
 - [ ] 07 Prioritizing high-impact providers
