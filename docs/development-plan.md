@@ -749,6 +749,8 @@ missing owner email. The following checks use that same workflow unless noted.
 7. Scoped recommendation counts link to the matching decisions. The five
    sessions and focused governance checks passed, including confirmation,
    update and retirement responses, revocation and conflicts.
+8. Five roles traced affected neighbors. The isolated map suite verified
+   soft and redacted relationships, filters, traces, reflow and accessibility.
 
 **Remaining gates:** Task 8 is not complete. Remaining layered-flow
 interactions are outstanding; encryption

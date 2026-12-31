@@ -27,8 +27,8 @@ apply the change and retest it before marking the cycle complete.
 - [x] 05 — `0836d3e` Severity sort, combined filter and history links passed.
 - [x] 06 — `e7924b5` Assignment queues and partner submission passed.
 - [x] 07 — `2356926` Scoped recommendation counts and links passed.
-- [ ] 08 — In progress: dependency impact cues.
-- [ ] 09
+- [x] 08 — `a94b892` Relationship cues, redaction and affected neighbors passed.
+- [ ] 09 — In progress: open a specific neighborhood from a record.
 - [ ] 10
 
 ## Release checks
