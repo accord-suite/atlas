@@ -53,7 +53,7 @@
 {
     <section aria-labelledby="reviews-heading">
         <h2 id="reviews-heading">Governance campaigns</h2>
-        @if (_campaigns.Count == 0) { <p>No campaigns yet.</p> }
+        @if (_campaigns.Count == 0) { <p>@(IsDashboard ? "No campaigns yet." : "No reviews assigned to you.")</p> }
         else
         {
             <ul class="component-status-list">
@@ -95,8 +95,22 @@
 {
     <a href="/attestations">All campaigns</a>
     <p>@details.Campaign.Scope · Due @details.Campaign.DueDate.ToString("d") · @Progress(details.Campaign)</p>
-    <ul class="component-status-list">
-        @foreach (var item in details.Items)
+    <div class="inventory-filters">
+        <div><label for="review-search">Find component</label>
+            <input id="review-search" type="search" @bind="_reviewSearch" @bind:event="oninput" disabled="@(_reviewing is not null)" /></div>
+        <div><label for="review-queue">Review queue</label>
+            <select id="review-queue" @bind="_queue" disabled="@(_reviewing is not null)">
+                <option value="">All (@details.Items.Count)</option>
+                <option value="mine">Ready for my response (@details.Items.Count(item => item.CanRespond))</option>
+                <option value="pending">Pending (@details.Campaign.Outstanding)</option>
+                <option value="reviewed">Reviewed (@details.Campaign.Answered)</option>
+            </select>
+        </div>
+    </div>
+    var reviews = details.Items.Where(MatchesQueue).ToList();
+    @if (reviews.Count == 0) { <p role="status">No matching reviews.</p> }
+    <ul class="component-status-list" aria-label="Matching reviews">
+        @foreach (var item in reviews)
         {
             <li @key="item.NodeId">
                 <div><a href="@($"/inventory/{item.NodeId}")">@item.Name</a><br />
@@ -135,6 +149,7 @@
     private string Title => IsDashboard ? "Federated partner dashboard" : _details?.Campaign.Title ?? "My reviews";
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
     private string _name = "", _filter = "", _decision = "", _comments = "";
+    private string _queue = "", _reviewSearch = "";
     private DateOnly _due = Today.AddDays(14);
     private Guid? _org, _reviewing;
     private PartnerDashboard? _dashboard;
@@ -145,6 +160,14 @@
     private int _version;
 
     private bool Matches(string text) => text.Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase);
+    private bool MatchesQueue(CampaignItem item) =>
+        item.Name.Contains(_reviewSearch.Trim(), StringComparison.OrdinalIgnoreCase) && (_queue switch
+        {
+            "mine" => item.CanRespond,
+            "pending" => item.Decision is null && !item.Withdrawn,
+            "reviewed" => item.Decision is not null,
+            _ => true
+        });
     private static string Progress(CampaignSummary campaign) =>
         $"{campaign.Answered} / {campaign.Total - campaign.Withdrawn} reviewed" +
         (campaign.Withdrawn == 0 ? "" : $" · {campaign.Withdrawn} withdrawn");
@@ -169,7 +192,7 @@
     protected override Task OnParametersSetAsync()
     {
         ResetReview();
-        _name = _filter = "";
+        _name = _filter = _queue = _reviewSearch = "";
         _org = null;
         return ReloadAsync();
     }

@@ -66,3 +66,12 @@ the public service with a contact and retained the internal service without one.
   Incident Admin and Partner should reach the history without opening the
   editor. All five now saw the outage first, filtered to the two affected
   services and followed the readable badge to recorded history.
+
+### 06 — Distinguish my work from campaign progress
+
+- [x] Admin and Analyst saw three pending records but could answer none;
+  Partner saw two actionable records. Desk and Incident Admin saw “No
+  campaigns yet” despite an active campaign. Distinguish unassigned from
+  nonexistent. Both managers searched pending work without response rights,
+  Partner submitted a change request and saw one remaining assignment;
+  the two unassigned sessions saw no campaign names. Filters lock while editing.

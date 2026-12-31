@@ -109,6 +109,37 @@ async function exercise(browser, role) {
         assert.equal(await inventory.locator("tbody tr").count(), 2);
         await inventory.getByRole("link", { name: "Outage status for Demo public application" }).click();
         await page.locator("#component-history-heading").waitFor();
+        await go(manager ? "/governance" : "/attestations");
+        await page.locator("#reviews-heading").waitFor();
+        if (manager || role === "partner") {
+            const campaign = page.getByRole("link", { name: "Campus review" });
+            const progress = role === "partner" ? "0 / 2" : role === "analyst" ? "1 / 3" : "0 / 3";
+            assert.ok((await campaign.locator("..").innerText()).includes(`${progress} reviewed`));
+            await campaign.click();
+            const queue = page.locator("#review-queue");
+            const reviews = page.getByRole("list", { name: "Matching reviews" });
+            await queue.selectOption("mine");
+            if (manager) {
+                await page.getByText("No matching reviews.").waitFor();
+                await queue.selectOption("pending");
+                await page.locator("#review-search").fill("internal");
+                assert.equal(await reviews.getByRole("link").innerText(), "Demo internal application");
+                assert.equal(await reviews.getByRole("button").count(), 0);
+            } else {
+                assert.equal(await reviews.getByRole("button").count(), 2);
+                await reviews.getByRole("button", { name: "Review Demo public application" }).click();
+                await page.locator("#decision").selectOption("NeedsUpdate");
+                assert.ok(await queue.isDisabled());
+                await page.getByRole("button", { name: "Submit review" }).click();
+                await page.getByText("Review submitted.").waitFor();
+                assert.equal(await reviews.getByRole("button").count(), 1);
+                await queue.selectOption("reviewed");
+                await reviews.getByText("Needs update", { exact: true }).waitFor();
+            }
+        } else {
+            await page.getByText("No reviews assigned to you.").waitFor();
+            assert.equal(await page.getByRole("link", { name: "Campus review" }).count(), 0);
+        }
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {
@@ -122,7 +153,7 @@ async function main() {
         ? { executablePath: process.env.ACCORD_BROWSER_PATH }
         : { channel: process.env.ACCORD_BROWSER_CHANNEL || "msedge" });
     try {
-        for (const role of ["admin", "analyst", "incident", "desk", "partner"]) await exercise(browser, role);
+        for (const role of ["admin", "partner", "analyst", "incident", "desk"]) await exercise(browser, role);
         console.log("All five persona workflows passed.");
     } finally { await browser.close(); }
 }
