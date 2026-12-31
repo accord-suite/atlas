@@ -54,7 +54,7 @@ else if (_lastUpdated is not null)
                                         <time datetime="@day.ToString("yyyy-MM-dd")">@day.Day</time>
                                         @foreach (var outage in EventsOn(day))
                                         {
-                                            <a href="#calendar-event-@outage.Id">@outage.Title <span>(@outage.Type, @outage.Status)</span></a>
+                                            <a href="/outages/calendar#calendar-event-@outage.Id">@outage.Title <span>(@outage.Type, @outage.Status)</span></a>
                                         }
                                     }
                                 </td>

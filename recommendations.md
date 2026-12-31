@@ -33,3 +33,11 @@ the public service with a contact and retained the internal service without one.
   Opened the authorized detail route instead. All five reached the right
   title and only the two managers of incidents saw the update form. The
   owned-services shortcut also stayed on the dashboard.
+
+### 02 — Stay on the inventory record
+
+- [x] Following Outages on the affected record returned every role to Home.
+  Desk and Incident Admin need the incident list, Partner needs dependencies,
+  and Admin and Analyst need a reliable way back into a collapsed editor.
+  Section links now retain the page. Five roles reached Outages and expanded
+  Dependencies; both managers reopened Edit after manually closing it.

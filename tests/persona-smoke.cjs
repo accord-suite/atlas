@@ -65,7 +65,18 @@ async function exercise(browser, role) {
         assert.equal(await page.locator("#outage-update").count(), responder ? 1 : 0);
         await page.locator(`main a[href="/inventory/${consumer}"]`).first().click();
         const sections = page.getByRole("navigation", { name: "Inventory record sections" });
-        await sections.waitFor();
+        await sections.getByRole("link", { name: "Outages" }).click();
+        await page.waitForURL(`**/inventory/${consumer}#inventory-outages`);
+        await page.locator("#inventory-outages").getByRole("link", { name: incidentTitle }).waitFor();
+        await sections.getByRole("link", { name: "Dependencies" }).click();
+        await page.locator("#inventory-dependencies[open]").waitFor();
+        if (manager) {
+            const edit = page.getByRole("link", { name: "Edit item" });
+            await edit.click();
+            await page.locator("#inventory-edit[open] > summary").click();
+            await edit.click();
+            await page.locator("#inventory-edit[open]").waitFor();
+        }
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {

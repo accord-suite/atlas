@@ -84,7 +84,17 @@ public partial class Inventory
     private int? _editDependencyPort;
     private short _editEnvironment, _editLifecycle, _editCriticality, _editVisibility;
     private bool _loading = true, _loadFailed, _signedIn, _busy, _isAdmin, _canApprove, _inventoryManager;
-    private bool _openEdit;
+    private string SectionUrl(string section) => $"{Navigation.Uri.Split('#')[0]}#inventory-{section}";
+
+    private async Task RevealAsync(string section)
+    {
+        try
+        {
+            await using var browser = await Js.InvokeAsync<IJSObjectReference>("import", "./browserUtils.js");
+            await browser.InvokeVoidAsync("revealSection", $"inventory-{section}");
+        }
+        catch (JSException) { _error = "Could not expand the section. Select its heading to open it."; }
+    }
     private IReadOnlyList<(string Label, string Value)> _savedProfile = [];
     private bool _upstreamContextUnavailable, _showHiddenCreate, _showHiddenEdit;
     private bool _addingUpstream, _addingDownstream;
@@ -290,7 +300,6 @@ public partial class Inventory
         _nodes = [];
         _inventory = [];
         _options = null;
-        _openEdit = false;
         _vendors = [];
         _taxonomy = null;
         _dependencies.Clear();

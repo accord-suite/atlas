@@ -191,8 +191,8 @@
         {
             <nav class="section-navigation" aria-label="Inventory administration">
                 <a href="/inventory">Back to inventory</a>
-                <a href="#component-options-heading">Values</a><a href="#hosting-rules-heading">Hosting</a>
-                <a href="#vendor-heading">Vendors</a><a href="#taxonomy-heading">Presets</a>
+                <a href="/administration/inventory#component-options-heading">Values</a><a href="/administration/inventory#hosting-rules-heading">Hosting</a>
+                <a href="/administration/inventory#vendor-heading">Vendors</a><a href="/administration/inventory#taxonomy-heading">Presets</a>
                 <a href="/administration/org-units">Manage org units and groups</a>
                 <a href="/administration/customization">Manage custom fields and edit taxonomy</a>
             </nav>
@@ -369,16 +369,16 @@
                         <AccordStatus Status="@detail.EffectiveStatus" />
                         <a href="@($"/inventory/{detail.Id}/status")">View component status</a>
                         @if (CanWrite(detail))
-                        { <a href="#inventory-edit" class="inventory-primary-action" @onclick="() => _openEdit = true">Edit item</a> }
+                        { <a href="@SectionUrl("edit")" class="inventory-primary-action" @onclick='() => RevealAsync("edit")'>Edit item</a> }
                     </div>
                 </div>
                 <nav class="section-navigation" aria-label="Inventory record sections">
-                    <a href="#inventory-outages">Outages</a>
-                    <a href="#inventory-dependencies">Dependencies</a>
-                    @if (CanWrite(detail)) { <a href="#inventory-history">Status and history</a> }
-                    @if (_profile is not null && (CanWrite(detail) || _savedProfile.Count > 0)) { <a href="#inventory-profile">Profile</a> }
-                    <a href="#inventory-governance">Governance</a>
-                    @if (detail.AccessLevel == "Owner") { <a href="#inventory-group-access">Group access</a><a href="#inventory-visibility">Visibility and retirement</a> }
+                    <a href="@SectionUrl("outages")">Outages</a>
+                    <a href="@SectionUrl("dependencies")" @onclick='() => RevealAsync("dependencies")'>Dependencies</a>
+                    @if (CanWrite(detail)) { <a href="@SectionUrl("history")" @onclick='() => RevealAsync("history")'>Status and history</a> }
+                    @if (_profile is not null && (CanWrite(detail) || _savedProfile.Count > 0)) { <a href="@SectionUrl("profile")" @onclick='() => RevealAsync("profile")'>Profile</a> }
+                    <a href="@SectionUrl("governance")" @onclick='() => RevealAsync("governance")'>Governance</a>
+                    @if (detail.AccessLevel == "Owner") { <a href="@SectionUrl("group-access")" @onclick='() => RevealAsync("group-access")'>Group access</a><a href="@SectionUrl("visibility")" @onclick='() => RevealAsync("visibility")'>Visibility and retirement</a> }
                 </nav>
                 @if (detail.NeedsApproval)
                 {
@@ -587,7 +587,7 @@
                 }
                 @if (CanWrite(detail))
                 {
-                    <details id="inventory-edit" class="inventory-detail-section" open="@_openEdit">
+                    <details id="inventory-edit" class="inventory-detail-section">
                     <summary><h3>Overview and ownership</h3></summary>
                     <form class="inventory-form" @onsubmit="SaveAsync" @onsubmit:preventDefault
                           @oninput='() => MarkDirty("edit")' @onchange='() => MarkDirty("edit")'>

@@ -4,7 +4,7 @@
 @using Accord.Shared
 @inject Accord.Web.Core.Services.DemoApiService Sessions
 
-<a class="skip-link" href="#main-content">Skip to main content</a>
+<a class="skip-link" href="@(Navigation.Uri.Split('#')[0])#main-content">Skip to main content</a>
 <svg class="icon-definitions" aria-hidden="true" focusable="false">
     <symbol id="icon-workspace" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7M5 10v10h14V10M9 20v-6h6v6" /></symbol>
     <symbol id="icon-layers" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5" /></symbol>
