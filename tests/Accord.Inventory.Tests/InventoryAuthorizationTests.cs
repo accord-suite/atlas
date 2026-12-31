@@ -624,15 +624,17 @@ public sealed class InventoryAuthorizationTests
         var user = new User { DisplayName = "Service owner", ExternalSubjectId = subject };
         var outsider = new User { DisplayName = "Unrelated user", ExternalSubjectId = outsiderSubject };
         var node = NewNode(org.Id);
+        var started = DateTimeOffset.UtcNow;
         var outage = new Outage
         {
             Title = "Fictional service interruption",
             Type = OutageType.Planned,
             Severity = IncidentSeverity.Minor,
             Frequency = IncidentFrequency.Rare,
-            StartsAt = DateTimeOffset.UtcNow,
+            StartsAt = started,
+            ActivatedAt = started,
             CreatedByUserId = user.Id,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = started
         };
         db.AddRange(org, user, outsider, node, outage,
             new NodeOwner { NodeId = node.Id, UserId = user.Id, OwnerType = NodeOwnerType.Technical },
