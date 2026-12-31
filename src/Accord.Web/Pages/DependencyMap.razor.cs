@@ -18,6 +18,7 @@ public partial class DependencyMap
     [SupplyParameterFromQuery(Name = "focus")] public string? Focus { get; set; }
 
     private DependencyMapResponse? _map;
+    private DependencyExplorer? _explorer;
     private HashSet<Guid>? _scopedIds;
     private string _search = "", _kind = "", _status = "", _lens = "dependency", _scope = "overview";
     private readonly List<Guid?> _pageCursors = [null];
@@ -191,6 +192,7 @@ public partial class DependencyMap
                 _error = response.Detail ?? $"Unable to load the dependency map (HTTP {(int)response.StatusCode}).";
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
+                    _explorer = null;
                     _map = null;
                     _selectedId = null;
                     _lastUpdated = null;
@@ -239,7 +241,11 @@ public partial class DependencyMap
     {
         if (_scope is "explore" or "overview" && _map is not null && _completeMap)
         {
-            _selectedId = null;
+            if (!Exploring)
+            {
+                _selectedId = _explorer?.FocusedId;
+                _explorer = null;
+            }
             _graphError = null;
             ResetFilters();
             return;
@@ -269,6 +275,7 @@ public partial class DependencyMap
 
     private void ResetPage()
     {
+        _explorer = null;
         _completeMap = false;
         _map = null;
         _selectedId = null;

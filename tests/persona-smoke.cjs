@@ -116,6 +116,15 @@ async function inventoryJourney(page, role) {
     assert.equal(await focus.innerText(), "Campus service 02");
     await order.selectOption("name");
     assert.match(await picker.nth(1).innerText(), /Campus service 02/);
+    const scope = page.getByLabel("Map scope");
+    await scope.selectOption("overview");
+    await page.getByRole("heading", { name: "Selected node: Campus service 02" }).waitFor();
+    await page.waitForFunction(id => document.querySelector(".dependency-map-canvas")?._cyreg?.cy
+        ?.getElementById(id).selected(), campus(2));
+    await page.getByRole("button", { name: "Select Demo internal application" }).press("Enter");
+    await page.getByRole("heading", { name: "Selected node: Demo internal application" }).waitFor();
+    await scope.selectOption("explore");
+    assert.equal(await focus.innerText(), "Demo internal application");
 }
 
 async function exercise(browser, role) {

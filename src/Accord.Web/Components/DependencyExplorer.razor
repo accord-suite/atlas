@@ -97,6 +97,7 @@
 @code {
     [Parameter, EditorRequired] public DependencyMapResponse Map { get; set; } = default!;
     [Parameter] public Guid? InitialId { get; set; }
+    public Guid? FocusedId => _focus?.Id;
     private DependencyMapResponse? _loaded;
     private Dictionary<Guid, NodeReferenceResponse> _byId = [];
     private List<NodeReferenceResponse> _nodes = [], _matches = [];

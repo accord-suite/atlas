@@ -61,11 +61,11 @@ else if (_map is not null)
     {
         @if (Focus is null)
         {
-            <DependencyExplorer Map="_map" />
+            <DependencyExplorer @ref="_explorer" Map="_map" InitialId="_selectedId" />
         }
         else if (Guid.TryParse(Focus, out var id) && _map.Nodes.Any(node => node.Id == id))
         {
-            <DependencyExplorer Map="_map" InitialId="id" />
+            <DependencyExplorer @ref="_explorer" Map="_map" InitialId="_selectedId ?? id" />
         }
         else
         {
@@ -119,6 +119,14 @@ else if (_map is not null)
         </details>
         <MapControls Graph="_graph" />
         <div class="dependency-map-canvas" @ref="_canvas" aria-hidden="true"></div>
+        @if (_selectedId is Guid selectedId && _map.Nodes.FirstOrDefault(node => node.Id == selectedId) is { } selected)
+        {
+            <div class="workspace-bar">
+                <h3 tabindex="-1" @ref="_selectedHeading">Selected node: @selected.Name</h3>
+                <span>@selected.NodeKind — <AccordStatus Status="@selected.EffectiveStatus" /></span>
+                <a href="@($"/inventory/{selected.Id}")">Open inventory record for @selected.Name</a>
+            </div>
+        }
         @if (VisibleNodes.Count == 0)
         {
             <p>No visible nodes match the current filters.</p>
@@ -140,12 +148,6 @@ else if (_map is not null)
                     </tbody>
                 </table>
             </div>
-        }
-        @if (_selectedId is Guid selectedId && _map.Nodes.FirstOrDefault(node => node.Id == selectedId) is { } selected)
-        {
-            <h3 tabindex="-1" @ref="_selectedHeading">Selected node: @selected.Name</h3>
-            <p>@selected.NodeKind — <AccordStatus Status="@selected.EffectiveStatus" /></p>
-            <p><a href="@($"/inventory/{selected.Id}")">Open inventory record for @selected.Name</a></p>
         }
         <h3>Visible relationships</h3>
         @if (VisibleEdges.Count == 0)

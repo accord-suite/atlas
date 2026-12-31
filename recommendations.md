@@ -172,3 +172,10 @@ keyboard activation opened the exact downstream neighborhood.
   Admin. Give Admin and Analyst a reach sort and Partner alphabetical lookup.
   All five verified both orders without moving the center. Counts describe
   visible, approved direct connections, not total incident impact.
+
+- [x] **08 — Change map scope.** After moving to a provider, all five
+  sessions saw no selected node on the full map. Admin and Analyst need to
+  locate it in context; Desk, Partner and Incident Admin need the return trip.
+  The selection now sits above the long tables. All five verified the graph
+  selection and returned to the newly keyboard-selected service, not the
+  original deep link. Paged scopes still load independently.
