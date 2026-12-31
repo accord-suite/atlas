@@ -606,6 +606,13 @@ the full isolated inventory browser workflow passed. These figures reflect
 authorized recorded history, not measured availability. Production identity
 and manual accessibility gates remain open.
 
+The inventory Outages section now lists authorized current, scheduled and past
+incidents affecting the record, including propagated impact, and links to
+incident details. Add outage opens the creation form with the component
+preselected. The solution build and isolated component-status browser checks
+passed, including empty and error states, direct and upstream impacts,
+unrelated-incident filtering, access redaction and creation navigation.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
