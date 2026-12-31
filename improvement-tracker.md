@@ -9,8 +9,8 @@ not live user data. No production identity work or shared database upgrades.
 - [x] IT Analyst and node review — `c62ffe3`, plan `8535bcc`. Analyst and migration checks passed.
 - [x] Governance campaigns and federated dashboard — `1981b1c`, plan `7b5c043`. Five-role campaign workflow passed.
 - [x] Role-based workspace — `adc3a32`. Five-persona navigation, profile saves, outage details and integrated browser workflow passed.
-- [ ] **In progress:** Verify Mailpit delivery for successive active outage updates, including indirect impact.
-- [ ] Public status and preview parity without private data.
+- [x] Mailpit — `d3a763f`. Six actual messages: create + two updates to a direct and a downstream partner. Seven worker/SMTP checks and migration checks passed.
+- [ ] **In progress:** Public status and preview parity without private data.
 - [ ] Health-first dependency explorer.
 - [ ] Initial feature recommendations, persona critiques and implementation.
 

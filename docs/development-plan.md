@@ -637,6 +637,13 @@ and gate actions by role and component access. The solution build, all five
 demo sessions, focused outage checks and full isolated inventory browser
 workflow passed, including automated accessibility and mobile checks.
 
+PartnerOutageAlerts adds an administrator-managed delivery setting and a
+fictional demo mailbox. The isolated API/worker/Mailpit test captured six
+messages (creation and two distinct updates to two partners), verifying
+propagation, deduplication and restricted name filtering. Seven worker and
+SMTP checks plus migration rollback/retry passed. The worker must be running;
+the check does not establish delivery from a separately deployed instance.
+
 Service-desk details now show already-authorized related-incident updates,
 directly affected visible records, and incident impact snapshots separately
 from current status, without presenting affected records as confirmed root
