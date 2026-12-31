@@ -94,7 +94,7 @@ th { background: #edf2f8; }
 .inventory-add-choices { position: relative; }
 .inventory-add-choices ul { margin: .5rem 0; padding-left: 1.25rem; }
 .inventory-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin: 1rem 0; }
-.inventory-filters input, .inventory-filters select { box-sizing: border-box; width: 100%; }
+.inventory-filters input:not([type="checkbox"]), .inventory-filters select { box-sizing: border-box; width: 100%; }
 .inventory-section .table-container table { min-width: 58rem; }
 .inventory-pagination { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .inventory-form { display: grid; grid-template-columns: minmax(0, 40rem); gap: .5rem; }

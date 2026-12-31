@@ -179,3 +179,10 @@ keyboard activation opened the exact downstream neighborhood.
   The selection now sits above the long tables. All five verified the graph
   selection and returned to the newly keyboard-selected service, not the
   original deep link. Paged scopes still load independently.
+
+- [x] **09 — Orient a trace.** Name, kind and status alone did not show
+  distance. Desk and Partner need the starting point; Incident Admin needs
+  direct impact; Admin and Analyst need indirect paths and a direction switch.
+  All five traced three direct and one two-hop provider, hid the indirect
+  provider, reversed direction and returned to all five rows. Distances use
+  the shortest visible approved path, not latency or outage severity.

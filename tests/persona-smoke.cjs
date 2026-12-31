@@ -125,6 +125,24 @@ async function inventoryJourney(page, role) {
     await page.getByRole("heading", { name: "Selected node: Demo internal application" }).waitFor();
     await scope.selectOption("explore");
     assert.equal(await focus.innerText(), "Demo internal application");
+    await page.locator(".downstream .neighbor").click();
+    await page.getByRole("link", { name: "Trace all upstream" }).click();
+    const trace = page.getByRole("region", { name: "Dependency map nodes" });
+    const traceRows = trace.locator("tbody tr");
+    await trace.waitFor();
+    assert.equal(await traceRows.count(), 5);
+    assert.match(await traceRows.first().innerText(), /Demo public application.*Starting point/s);
+    assert.match(await traceRows.last().innerText(), /Campus service 01.*2 hops/s);
+    await page.getByLabel("Direct connections only").check();
+    assert.equal(await traceRows.count(), 4);
+    assert.equal(await trace.getByText("Direct", { exact: true }).count(), 3);
+    await page.getByRole("link", { name: "Trace downstream instead" }).click();
+    await page.waitForURL(`**/inventory/${consumer}/dependency-map/downstream`);
+    await trace.waitFor();
+    assert.equal(await traceRows.count(), 1);
+    await page.getByRole("link", { name: "Trace upstream instead" }).click();
+    await trace.waitFor();
+    assert.equal(await traceRows.count(), 5);
 }
 
 async function exercise(browser, role) {

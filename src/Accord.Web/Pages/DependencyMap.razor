@@ -12,7 +12,12 @@
 {
     <p><a href="@($"/inventory/{rootId}")">Back to inventory record</a></p>
     @if (_map?.Nodes.FirstOrDefault(node => node.Id == rootId) is { } root)
-    { <p>Showing all visible approved @(Direction == "upstream" ? "upstream providers" : "downstream consumers") of <strong>@root.Name</strong>. Select a node to open its inventory record.</p> }
+    {
+        <div class="workspace-bar">
+            <strong>@root.Name</strong>
+            <a href="@($"/inventory/{rootId}/dependency-map/{(Direction == "upstream" ? "downstream" : "upstream")}")">Trace @(Direction == "upstream" ? "downstream" : "upstream") instead</a>
+        </div>
+    }
 }
 @if (_error is not null)
 {
@@ -84,7 +89,7 @@ else if (_map is not null)
         <label for="map-kind">Filter by node kind</label>
         <select id="map-kind" @bind="_kind" @bind:after="FiltersChanged">
             <option value="">All node kinds</option>
-            @foreach (var kind in _map.Nodes.Select(node => node.NodeKind).Distinct().Order())
+            @foreach (var kind in ScopeNodes.Select(node => node.NodeKind).Distinct().Order())
             {
                 <option value="@kind">@kind</option>
             }
@@ -105,6 +110,10 @@ else if (_map is not null)
             <option value="network">Network / Request</option>
         </select>
         </div>
+        @if (IsScoped)
+        {
+            <label><input type="checkbox" @bind="_directOnly" @bind:after="FiltersChanged" /> Direct connections only</label>
+        }
         </div>
         <FluentButton Appearance="Appearance.Neutral" OnClick="ResetFilters">Reset filters</FluentButton>
     </section>
@@ -136,12 +145,15 @@ else if (_map is not null)
             <h3>Visible nodes</h3>
             <div class="table-container" role="region" aria-label="Dependency map nodes" tabindex="0">
                 <table>
-                    <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Status</th>
+                        @if (IsScoped) { <th scope="col">Distance</th> }
+                        <th scope="col">Action</th></tr></thead>
                     <tbody>
                         @foreach (var node in VisibleNodes)
                         {
                             <tr>
                                 <td>@node.Name</td><td>@node.NodeKind</td><td><AccordStatus Status="@node.EffectiveStatus" /></td>
+                                @if (IsScoped) { <td>@DistanceLabel(node.Id)</td> }
                                 <td><button class="link-button map-node-select" @onclick="() => SelectNodeFromTableAsync(node.Id)">@(IsScoped ? "Open" : "Select")<span class="visually-hidden"> @node.Name</span></button></td>
                             </tr>
                         }
