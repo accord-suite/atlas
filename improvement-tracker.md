@@ -38,7 +38,7 @@ record, direct diagram, directional traces and dependency explorer.
 
 - [x] Initial — `c6a6b57` Health totals, filters and keyboard map links passed.
 - [x] 01 `0a0f6cc` Inventory work queues and restricted ownership checks passed.
-- [ ] 02 Multi-term lookup
+- [x] 02 `43ba88c` Multi-term lookup and conflicting owner passed.
 - [ ] 03 Return to a paged list
 - [ ] 04 Direct diagram navigation
 - [ ] 05 Finding a dependency on a record
