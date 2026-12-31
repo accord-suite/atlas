@@ -96,6 +96,15 @@ async function main() {
         await page.getByRole("button", { name: "Degraded 1" }).click();
         assert.equal(await page.locator(".component-picker button").count(), 1);
         assert.equal(await page.locator(".downstream .neighbor").count(), 2);
+        assert.match(await page.locator(".downstream .neighbor").filter({ hasText: "Readable consumer" }).innerText(), /Soft dependency/);
+        const restricted = await page.locator(".downstream .neighbor").filter({ hasText: "Reference node" }).innerText();
+        assert.match(restricted, /Relationship type unavailable/);
+        assert.doesNotMatch(restricted, /Hard|Soft/);
+        await page.getByLabel("Affected neighbors only").check();
+        await page.getByText("No affected neighbors").waitFor();
+        await page.getByRole("link", { name: "Trace all downstream" }).waitFor();
+        await page.getByRole("button", { name: "Clear filters" }).click();
+        assert.equal(await page.locator(".downstream .neighbor").count(), 2);
         await page.setViewportSize({ width: 320, height: 800 });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         const explorerAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

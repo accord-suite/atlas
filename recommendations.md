@@ -84,3 +84,12 @@ the public service with a contact and retained the internal service without one.
   Incident Admin must not infer totals. Scoped counts now link to responses.
   Partner and Analyst reached the one recommendation; zero counts had no link.
   Separate campaign tests covered confirmation exclusion and retirement inclusion.
+
+### 08 — Explain why a neighbor matters
+
+- [x] All five saw only the downstream name and “Outage”. Analyst and
+  Partner need to check the dependency strength. Incident Admin and Desk need
+  to isolate disruption, and Admin needs to distinguish hidden metadata from
+  a hard connection. All five traversed a hard connection with the affected
+  filter enabled. Map tests covered soft links, restricted details, healthy
+  neighbors, clear and the full directional trace.

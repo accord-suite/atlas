@@ -152,6 +152,14 @@ async function exercise(browser, role) {
             await page.getByText("No reviews assigned to you.").waitFor();
             assert.equal(await page.getByRole("link", { name: "Campus review" }).count(), 0);
         }
+        await go("/dependencies");
+        await page.getByLabel("Affected neighbors only").check();
+        const downstream = page.locator(".downstream .neighbor");
+        assert.match(await downstream.innerText(), /Hard dependency.*Outage/);
+        await downstream.click();
+        assert.equal(await page.locator(".environment-focus h2").innerText(), "Demo public application");
+        await page.getByRole("link", { name: "Open inventory record" }).click();
+        await page.locator("#details-heading").waitFor();
         assert.deepEqual(errors, []);
         console.log(`${role}: passed`);
     } catch (error) {

@@ -34,17 +34,20 @@
             <h2 tabindex="-1" @ref="_heading">@focus.Name</h2>
             <AccordStatus Status="@focus.EffectiveStatus" />
             <a href="@($"/inventory/{focus.Id}")">Open inventory record</a>
+            <label><input type="checkbox" @bind="_affectedOnly" /> Affected neighbors only</label>
         </div>
         @foreach (var upstream in new[] { true, false })
         {
             var title = upstream ? "Upstream providers" : "Downstream consumers";
             var direction = upstream ? "upstream" : "downstream";
-            var nearby = (upstream ? _upstream : _downstream)[focus.Id]
+            var connections = (upstream ? _upstream : _downstream)[focus.Id];
+            var nearby = connections
                 .Select(edge => (Edge: edge, Node: _byId[upstream ? edge.ProviderNodeId : edge.ConsumerNodeId]))
+                .Where(pair => !_affectedOnly || Health(pair.Node) is "Outage" or "Degraded")
                 .OrderBy(pair => Rank(pair.Node)).ThenBy(pair => pair.Node.Name).ToList();
             <div class="environment-lane @direction" role="group" aria-label="@title">
                 <h3>@title (@nearby.Count)</h3>
-                @if (nearby.Count == 0) { <small>None visible</small> }
+                @if (nearby.Count == 0) { <small>@(connections.Any() ? "No affected neighbors" : "None visible")</small> }
                 else
                 {
                     <div class="neighbor-list">
@@ -53,12 +56,12 @@
                             <button class="secondary neighbor" data-health="@Health(pair.Node)"
                                     @onclick="() => Explore(pair.Node)">
                                 <span>@pair.Node.Name</span>
-                                <small>@(pair.Edge.RelationshipType == 2 ? "Hosting · " : "")@AccordStatus.LabelForStatus(pair.Node.EffectiveStatus)</small>
+                                <small>@RelationshipLabel(pair.Edge) · @AccordStatus.LabelForStatus(pair.Node.EffectiveStatus)</small>
                             </button>
                         }
                     </div>
-                    <a href="@($"/inventory/{focus.Id}/dependency-map/{direction}")">Trace all @direction</a>
                 }
+                @if (connections.Any()) { <a href="@($"/inventory/{focus.Id}/dependency-map/{direction}")">Trace all @direction</a> }
             </div>
         }
     </section>
@@ -98,7 +101,15 @@
     private int _page;
     private string _kind = "", _health = "", _search = "";
     private ElementReference _heading;
-    private bool _moveFocus;
+    private bool _moveFocus, _affectedOnly;
+
+    public static string RelationshipLabel(DependencyResponse edge) => (edge.RelationshipType, edge.Severity) switch
+    {
+        (2, _) => "Hosting",
+        (1, 1) => "Hard dependency",
+        (1, 2) => "Soft dependency",
+        _ => "Relationship type unavailable"
+    };
 
     protected override void OnParametersSet()
     {
@@ -134,6 +145,7 @@
     private void Clear()
     {
         _kind = _health = _search = "";
+        _affectedOnly = false;
         Find();
     }
 

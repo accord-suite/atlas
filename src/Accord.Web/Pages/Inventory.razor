@@ -462,7 +462,7 @@
                         {
                             <li>
                                 <a href="@($"/inventory/{(upstream ? dependency.ProviderNodeId : dependency.ConsumerNodeId)}")">@(upstream ? dependency.ProviderName : dependency.ConsumerName)</a>
-                                (@(dependency.RelationshipType is null ? "Relationship type unavailable" : dependency.RelationshipType == 2 ? "Hosting" : dependency.Severity == 1 ? "Hard dependency" : "Soft dependency")@if (pending) { <text>, @ApprovalLabel(dependency.ApprovalStatus)</text> })
+                                (@DependencyExplorer.RelationshipLabel(dependency)@if (pending) { <text>, @ApprovalLabel(dependency.ApprovalStatus)</text> })
                                 @if (_canApprove && dependency.ConsumerNodeId == detail.Id && dependency.ApprovalStatus != 1)
                                 { <button @onclick="() => ApproveDependencyAsync(dependency)" disabled="@_busy">Approve dependency</button> }
                                 @if (CanWrite(detail) && dependency.ConsumerNodeId == detail.Id)
