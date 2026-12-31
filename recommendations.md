@@ -50,3 +50,11 @@ the public service with a contact and retained the internal service without one.
   maintenance from interruptions. Match visible affected names as well as
   titles. All roles found both names, excluded planned work, returned to
   their search and cleared the filters.
+
+### 04 — Separate direct from downstream impact
+
+- [x] The incident detail showed one combined list and no component search
+  in any role. Incident Admin and Admin need the direct set before a correction,
+  Analyst needs downstream scope, and Desk and Partner need a fast name check.
+  Verified one direct and one propagated service, including no matches for a
+  conflicting name, in all five sessions. Filtering never mutates impact.

@@ -157,8 +157,26 @@ else
                 <p>Root component: <a href="@($"/inventory/{root.Id}")">@root.Name</a></p>
             }
             <h3>Impact snapshot</h3>
-            <ul class="component-status-list">
-                @foreach (var node in _selected.AffectedNodes)
+            @{
+                var affected = _selected.AffectedNodes;
+                var direct = affected.Count(node => node.IsDirectlyAffected);
+                var matches = affected.Where(node => (_impactPath == "" || node.IsDirectlyAffected == (_impactPath == "direct")) &&
+                    node.Name.Contains(_impactSearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+            <div class="inventory-filters">
+                <div><label for="impact-search">Find affected component</label>
+                    <input id="impact-search" type="search" @bind="_impactSearch" @bind:event="oninput" /></div>
+                <div><label for="impact-scope">Impact path</label>
+                    <select id="impact-scope" @bind="_impactPath">
+                        <option value="">All visible (@affected.Count)</option>
+                        <option value="direct">Direct (@direct)</option>
+                        <option value="propagated">Propagated (@(affected.Count - direct))</option>
+                    </select>
+                </div>
+            </div>
+            @if (matches.Count == 0) { <p role="status">No matching visible impacts.</p> }
+            <ul class="component-status-list" aria-label="Matching impacts">
+                @foreach (var node in matches)
                 {
                     <li>
                         <a href="@($"/inventory/{node.Id}")">@node.Name</a>
@@ -289,6 +307,8 @@ else
     private readonly HashSet<Guid> _selectedNodes = [];
     private string _title = "";
     private string _search = "", _statusFilter = "", _typeFilter = "", _nodeSearch = "";
+    private string _impactSearch = "";
+    private string _impactPath = "";
     private string? _description;
     private string _updateMessage = "";
     private short _type = 2;
@@ -439,6 +459,8 @@ else
     {
         if ((_severityDirty || _updateDirty) && !await ConfirmAsync("Discard the unsaved changes to this outage?")) return;
         _selected = null;
+        _impactSearch = "";
+        _impactPath = "";
         _severityDirty = _updateDirty = false;
         _error = _notice = null;
         _updateMessage = "";

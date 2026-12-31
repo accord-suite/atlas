@@ -89,6 +89,14 @@ async function exercise(browser, role) {
         await page.locator("#outage-type-filter").selectOption("Unplanned");
         await view.click();
         await page.locator("#outage-details").waitFor();
+        const impact = page.getByRole("list", { name: "Matching impacts" });
+        const scope = page.getByLabel("Impact path");
+        await scope.selectOption({ label: "Direct (1)" });
+        assert.equal(await impact.getByRole("link").innerText(), "Demo internal application");
+        await page.locator("#impact-search").fill("public");
+        await page.getByText("No matching visible impacts.").waitFor();
+        await scope.selectOption({ label: "Propagated (1)" });
+        assert.equal(await impact.getByRole("link").innerText(), "Demo public application");
         await page.getByRole("button", { name: "Back to outages" }).click();
         assert.equal(await search.inputValue(), "Demo public application");
         await page.getByRole("button", { name: "Clear filters" }).click();
